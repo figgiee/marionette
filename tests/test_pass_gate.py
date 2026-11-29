@@ -16,12 +16,12 @@ def test_export_refused_until_every_step_is_newer_than_the_last_edit():
     pass_ledger.mark("take.casc", "edited", "pose_keys_set")
     with pytest.raises(RuntimeError, match="contacts.*physics.*audit"):
         pass_ledger.gate("take.casc", None)
-    time.sleep(0.01)
+    time.sleep(0.05)
     pass_ledger.mark("take.casc", "contacts", {"points": ["foot_MainPoint_l"]})
     pass_ledger.mark("take.casc", "physics", {"complete": True})
     pass_ledger.mark("take.casc", "audit", {"passed": True})
     assert pass_ledger.gate("take.casc", None) == {"pass_gate": "passed"}
-    time.sleep(0.01)
+    time.sleep(0.05)
     pass_ledger.mark("take.casc", "edited", "retime")
     assert set(pass_ledger.status("take.casc")["missing"]) == {"contacts", "physics", "audit"}
 
@@ -85,19 +85,19 @@ def test_held_jumps_ignore_adjacent_steps():
 def test_audit_must_be_newer_than_the_physics_pass():
     pass_ledger.mark("a.casc", "contacts", {})
     pass_ledger.mark("a.casc", "audit", {"passed": True})
-    time.sleep(0.01)
+    time.sleep(0.05)
     pass_ledger.mark("a.casc", "physics", {"complete": True})
     assert set(pass_ledger.status("a.casc")["missing"]) == {"audit"}
 
 
 def test_physics_settings_after_the_pass_require_physics_again_but_keep_contacts():
     pass_ledger.mark("b.casc", "edited", "pose_keys_set")
-    time.sleep(0.01)
+    time.sleep(0.05)
     pass_ledger.mark("b.casc", "contacts", {})
-    time.sleep(0.01)
+    time.sleep(0.05)
     pass_ledger.mark("b.casc", "physics", {"complete": True})
-    time.sleep(0.01)
+    time.sleep(0.05)
     pass_ledger.mark("b.casc", "physics_inputs", {})
-    time.sleep(0.01)
+    time.sleep(0.05)
     pass_ledger.mark("b.casc", "audit", {"passed": True})
     assert set(pass_ledger.status("b.casc")["missing"]) == {"physics"}

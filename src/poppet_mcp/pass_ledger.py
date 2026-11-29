@@ -23,6 +23,7 @@ from typing import Any
 # physics_pass (it is the step being recorded; take_audit must then be newer than it).
 EDIT_COMMANDS = frozenset(
     {
+        "autophysics_run",
         "autopose_run",
         "bake_range",
         "behaviour_set",
@@ -42,6 +43,7 @@ EDIT_COMMANDS = frozenset(
         "local_rotation_keys_set",
         "object_delete",
         "object_duplicate",
+        "object_duplicate_finish",
         "pose_keys_set",
         "redo",
         "undo",

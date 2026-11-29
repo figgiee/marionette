@@ -137,6 +137,43 @@ def _present(names: list[str]) -> list[str]:
     return [n for n in names if n in have]
 
 
+def _visible_tab_only(tool: str) -> None:
+    """These tools run in-app code on the visible tab; refuse when another scene is pinned."""
+    pinned = pt._target_scene
+    if pinned:
+        tab = _call("scene_info").get("current_tab") or ""
+        if not tab.startswith(pinned):
+            raise RuntimeError(
+                f"{tool} acts on the visible tab {tab!r}, but {pinned!r} is pinned with use_scene. "
+                "Switch to that tab or call use_scene(None)."
+            )
+
+
+_BACKUP_CODE = """
+import csc, os, shutil
+_cur = csc.app.get_application().current_scene()
+_p = _cur.get_path_name() if _cur is not None else ''
+_b = ''
+if _p and os.path.exists(_p):
+    _root, _ext = os.path.splitext(_p)
+    _b = _root + '.before-{tag}' + _ext
+    if not os.path.exists(_b):
+        shutil.copy2(_p, _b)
+result = _b
+"""
+
+
+def _backup(tag: str) -> str | None:
+    """Copy the visible scene's file aside before a tool rewrites its keys.
+
+    Autosave writes every change straight back to the scene's own file, so the copy is the
+    only way back to the take as it was. Made once per tag; later runs keep the first copy.
+    """
+    out = _call("exec_csc", code=_BACKUP_CODE.format(tag=tag), _ledger_edit=False)
+    raw = out.get("repr") if isinstance(out, dict) else None
+    return raw.strip("'\"") if raw and raw not in ("''", "None") else None
+
+
 def _scene_frames() -> int:
     info = pt._scall("scene_timing")
     return int(info["frames"])
@@ -226,6 +263,8 @@ if ok is False:
     raise RuntimeError('prepare step failed; see the Cascadeur event log')
 scene.get_layers_selector().set_full_selection_by_parts(ids, 0, n - 1)
 defaults = ea.get_parameters()
+if len(defaults) != 4:
+    raise RuntimeError('Animation Unbaking expects 4 parameters, Cascadeur gave %d' % len(defaults))
 params = tuple(d if v is None else v for d, v in zip(defaults, {params!r}))
 _orig = ea.get_parameters
 ea.get_parameters = lambda: params
@@ -321,6 +360,8 @@ def unbake_take(
     reply gives keys before and after, the kept key frames, the interpolation counts,
     and the largest drift per checked joint, measured against the take before unbaking.
     """
+    _visible_tab_only("unbake_take")
+    backup = _backup("unbake")
     frames = _scene_frames()
     joints = _present(CHECK_JOINTS)
     before = sample_positions(joints, frames)
@@ -339,6 +380,7 @@ def unbake_take(
             if d > drift.get(n, {}).get("cm", -1):
                 drift[n] = {"cm": round(d, 3), "frame": f}
     report["seeded_fast_frames"] = seeded
+    report["backup"] = backup
     report["next"] = (
         "Unbaking is an edit, not a finished take: pin contacts (setup_contacts), run "
         "physics_pass with autophysics_on, autophysics_snap and collision_cleaning, then "
@@ -486,7 +528,10 @@ def _apply(model, update, scene_updater):
     de = model.data_editor()
     for lid, keys, sections, data, settings in plan:
         targets = set(mapping[f] for f in keys)
-        for f in keys:
+        # Keys moving earlier are written in ascending order and keys moving later in
+        # descending order, so a target frame is only overwritten after its own key moved.
+        order = keys if all(mapping[f] <= f for f in keys) else sorted(keys, reverse=True)
+        for f in order:
             le.set_section(sections[f], mapping[f], lid)
         for f in keys:
             if f not in targets:
@@ -519,9 +564,12 @@ def retime_keys(anchors: list[list[int]]) -> dict:
     the in-between frames follow from the keys and their interpolation. The clip length
     is trimmed to the last key. Acts on the visible tab; run it on a saved copy.
     """
+    _visible_tab_only("retime_keys")
+    backup = _backup("retime")
     keys = sorted(set(pt._scall("keys_report")["key_frames"]))
     mapping = remap_frames(keys, anchors)
     report = _exec_json(_RETIME_CODE.format(mapping=mapping, mark=JSON_MARK))
+    report["backup"] = backup
     report["moved"] = {str(f): g for f, g in mapping.items() if f != g}
     report["next"] = (
         "Retiming changes momentum: re-pin contacts, run physics_pass and take_audit again "
@@ -565,9 +613,13 @@ def export_ue_clip(path: str, skip_pass_reason: str | None = None) -> dict:
     """
     if not Path(path).is_absolute():
         raise ValueError("path must be absolute")
+    _visible_tab_only("export_ue_clip")
     gate = pass_ledger.gate(
         current_scene_name() if pass_ledger.enabled() else None, skip_pass_reason
     )
+    if Path(path).exists():
+        # A file left by an earlier export would make the wait below report success at once.
+        Path(path).unlink()
     report = _exec_json(
         _EXPORT_JOINTS_CODE.format(path=str(Path(path)).replace("\\", "/"), mark=JSON_MARK),
         edits=False,

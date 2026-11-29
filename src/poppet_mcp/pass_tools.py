@@ -240,6 +240,22 @@ def take_audit(
             }
         )
 
+    if not names:
+        problems.append(
+            {
+                "kind": "no_checks",
+                "why": "none of the checked joints exist on this rig, so "
+                "nothing was checked; take_audit knows the UE5 Manny/Quinn joint names",
+            }
+        )
+    if frame_start > 0 or last < n - 1:
+        problems.append(
+            {
+                "kind": "partial_range",
+                "why": f"audited frames {frame_start}-{last} of 0-{n - 1}; "
+                "only a whole-clip audit counts for export",
+            }
+        )
     passed = not problems
     scene = pt.scene_key()
     pass_ledger.mark(scene, "audit", {"passed": passed, "problems": len(problems)})

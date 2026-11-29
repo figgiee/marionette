@@ -662,12 +662,14 @@ def physics_pass(
         if step == "autophysics_on":
             entry.update(_wait_solver(offset, timeout_sec))
             if not entry["solver_finished"]:
-                # The action toggles: no solve means AutoPhysics was already on and is now
-                # off. Toggle back and wait again.
-                offset = _log_offset()
-                _scall("call_action", action_id=PHYSICS_ACTIONS[step], _ledger_edit=False)
-                entry.update(_wait_solver(offset, timeout_sec))
-                entry["toggled_twice"] = True
+                # The action toggles. No solve means either AutoPhysics was already on and is
+                # now off, or the solve is slower than timeout_sec. Toggling back blindly could
+                # switch a slow solve off, so report it and leave the state to the caller.
+                entry["warning"] = (
+                    "No AutoPhysics solve was logged. Either it was already on and this switched "
+                    "it off, or the solve needs a longer timeout_sec. Check the toolbar, then "
+                    "run the pass again."
+                )
         else:
             entry.update(_wait_evidence(offset, STEP_EVIDENCE.get(step), min(timeout_sec, 20.0)))
         lines = _log_since(offset)
@@ -692,17 +694,20 @@ def physics_pass(
         report["warning"] = "A Cascadeur dialog is still open and may be waiting for input."
     not_run = [e["step"] for e in report["steps"] if e.get("ran") is False or e.get("error")]
     report["steps_not_run"] = not_run
-    complete = (
-        "autophysics_snap" in steps
-        and "collision_cleaning" in steps
-        and not open_dialogs
-        and not not_run
+    order_ok = all(
+        s in steps for s in ("autophysics_on", "autophysics_snap", "collision_cleaning")
+    ) and steps.index("autophysics_on") < steps.index("autophysics_snap") < steps.index(
+        "collision_cleaning"
     )
+    clip_frames = int(_scall("scene_timing").get("frames") or 0)
+    whole_clip = frame_start <= 0 and (not clip_frames or frame_end >= clip_frames - 1)
+    complete = order_ok and whole_clip and not open_dialogs and not not_run
     report["counts_as_physics_pass"] = complete
     if not complete:
         report["pass_note"] = (
-            "Not a full physics pass: it needs autophysics_snap (after autophysics_on) and "
-            "collision_cleaning, each confirmed in Cascadeur's log, and no open dialog."
+            "Not a full physics pass: it needs autophysics_on, autophysics_snap and "
+            "collision_cleaning in that order over the whole clip, each confirmed in "
+            "Cascadeur's log, and no open dialog."
         )
     pass_ledger.mark(
         scene_key(),

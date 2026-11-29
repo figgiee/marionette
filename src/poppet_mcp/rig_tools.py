@@ -445,4 +445,7 @@ def set_physics_setting(
     params: dict[str, Any] = {"panel": panel, "label": label, "value": value}
     if group:
         params["group"] = group
-    return pt._scall("settings_panel_set", **params)
+    out = pt._scall("settings_panel_set", **params)
+    # A physics input: the physics pass must run again.
+    pass_ledger.mark(pt.scene_key(), "physics_inputs", {"setting": label})
+    return out

@@ -96,8 +96,11 @@ for _i, _s in enumerate(_sm.scenes()):
         # A read-only base scene or a stock sample: never overwrite it, and never leave
         # Cascadeur's half-written temp copy next to it.
         continue
-    _s.save(_p)
-    _saved.append(_p)
+    try:
+        _s.save(_p)
+        _saved.append(_p)
+    except Exception as _e:
+        _saved.append('FAILED ' + _p + ': ' + str(_e))
 result = _saved
 """
 
@@ -158,9 +161,23 @@ def _call(command: str, **params: Any) -> Any:
 
 
 def current_scene_name() -> str | None:
-    """Name of the visible tab's scene, the key the pass ledger uses."""
+    """The pass ledger's key for the visible tab: its file path, or its name when unsaved.
+
+    A path keeps two files of the same name in different folders apart.
+    """
+    out = _connection().request("exec_csc", {"code": _SCENE_KEY_CODE})
+    raw = out.get("repr") if isinstance(out, dict) else None
+    if raw and raw not in ("None", "''"):
+        return raw.strip("'\"").replace("\\\\", "/").replace("\\", "/")
     info = _connection().request("scene_info", {})
     return info.get("scene_name") if isinstance(info, dict) else None
+
+
+_SCENE_KEY_CODE = """
+import csc
+_cur = csc.app.get_application().current_scene()
+result = (_cur.get_path_name() or _cur.name()) if _cur is not None else None
+"""
 
 
 # ----------------------------------------------------------------------------
