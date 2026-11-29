@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from poppet_mcp import pass_ledger
 from poppet_mcp import pipeline_tools as pt
 from poppet_mcp.server import mcp
 
@@ -192,7 +193,10 @@ def set_point_physics(
     }
     if frames is not None:
         params["frames"] = [int(f) for f in frames]
-    return pt._scall("behaviour_set", **params)
+    out = pt._scall("behaviour_set", _ledger_edit=False, **params)
+    # A physics input, not an animation edit: the physics pass must run again, contacts stay.
+    pass_ledger.mark(pt.scene_key(), "physics_inputs", {"object_names": params.get("object_names")})
+    return out
 
 
 def _span_frames(spans: list[list[int]]) -> list[int]:
@@ -228,6 +232,7 @@ def setup_contacts(
         off = [f for f in range(all_frames) if f not in set(on)]
         pt._scall(
             "behaviour_set",
+            _ledger_edit=False,
             object_names=[point],
             behaviour="AutoPhysicsApply",
             property="keep_global_translation",
@@ -237,6 +242,7 @@ def setup_contacts(
         if off:
             pt._scall(
                 "behaviour_set",
+                _ledger_edit=False,
                 object_names=[point],
                 behaviour="AutoPhysicsApply",
                 property="keep_global_translation",
@@ -246,6 +252,7 @@ def setup_contacts(
         if keep_rotation is not None:
             pt._scall(
                 "behaviour_set",
+                _ledger_edit=False,
                 object_names=[point],
                 behaviour="AutoPhysicsApply",
                 property="keep_global_rotation",
@@ -256,6 +263,7 @@ def setup_contacts(
             if val is not None:
                 pt._scall(
                     "behaviour_set",
+                    _ledger_edit=False,
                     object_names=[point],
                     behaviour="FulcrumPoint",
                     property=prop,
@@ -271,6 +279,7 @@ def setup_contacts(
         )["objects"][p]
         for p, s in contacts.items()
     }
+    pass_ledger.mark(pt.scene_key(), "contacts", {"points": sorted(contacts)})
     return report
 
 
@@ -436,4 +445,7 @@ def set_physics_setting(
     params: dict[str, Any] = {"panel": panel, "label": label, "value": value}
     if group:
         params["group"] = group
-    return pt._scall("settings_panel_set", **params)
+    out = pt._scall("settings_panel_set", **params)
+    # A physics input: the physics pass must run again.
+    pass_ledger.mark(pt.scene_key(), "physics_inputs", {"setting": label})
+    return out

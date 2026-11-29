@@ -23,7 +23,7 @@ from typing import Annotated, Any
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
-from poppet_mcp import __version__
+from poppet_mcp import __version__, pass_ledger
 from poppet_mcp.cascadeur_connection import CascadeurConnection
 from poppet_mcp.runtime import runtime_version
 
@@ -96,8 +96,11 @@ for _i, _s in enumerate(_sm.scenes()):
         # A read-only base scene or a stock sample: never overwrite it, and never leave
         # Cascadeur's half-written temp copy next to it.
         continue
-    _s.save(_p)
-    _saved.append(_p)
+    try:
+        _s.save(_p)
+        _saved.append(_p)
+    except Exception as _e:
+        _saved.append('FAILED ' + _p + ': ' + str(_e))
 result = _saved
 """
 
@@ -144,10 +147,37 @@ def _call(command: str, **params: Any) -> Any:
     scene (``POPPET_AUTOSAVE=0`` turns it off), so Cascadeur can be closed at any
     time without a save prompt.
     """
+    ledger_edit = params.pop("_ledger_edit", True)
     result = _connection().request(command, params)
     if command not in READ_ONLY_COMMANDS and autosave_enabled():
         _autosave()
+    if ledger_edit and pass_ledger.enabled() and command in pass_ledger.EDIT_COMMANDS:
+        try:
+            scene = params.get("scene_name") or current_scene_name()
+            pass_ledger.mark(scene, "edited", command)
+        except Exception as exc:  # pragma: no cover - the ledger must never fail a tool
+            print(f"poppet pass ledger failed: {exc}", file=sys.stderr)
     return result
+
+
+def current_scene_name() -> str | None:
+    """The pass ledger's key for the visible tab: its file path, or its name when unsaved.
+
+    A path keeps two files of the same name in different folders apart.
+    """
+    out = _connection().request("exec_csc", {"code": _SCENE_KEY_CODE})
+    raw = out.get("repr") if isinstance(out, dict) else None
+    if raw and raw not in ("None", "''"):
+        return raw.strip("'\"").replace("\\\\", "/").replace("\\", "/")
+    info = _connection().request("scene_info", {})
+    return info.get("scene_name") if isinstance(info, dict) else None
+
+
+_SCENE_KEY_CODE = """
+import csc
+_cur = csc.app.get_application().current_scene()
+result = (_cur.get_path_name() or _cur.name()) if _cur is not None else None
+"""
 
 
 # ----------------------------------------------------------------------------
@@ -514,13 +544,36 @@ def import_fbx(path: str, target: str = "scene") -> dict:
 
 
 @mcp.tool()
-def export_fbx(path: str) -> dict:
+def export_fbx(path: str, skip_pass_reason: str | None = None) -> dict:
     """Export the current scene to a binary FBX (baked animation, Y-up).
 
+    Refused until the full pass has run after the last animation edit: setup_contacts,
+    physics_pass (AutoPhysics on and snapped, collision cleaning) and a passing
+    take_audit. ``pass_status`` shows what is missing. If a step truly does not apply
+    (a static prop, a pose library), give ``skip_pass_reason``; the reply repeats it and
+    you must tell the user what was skipped.
+
     Large scenes can exceed the script server's ~30s call cap. If the call times
-    out the export may still be in progress — check the file before retrying.
+    out the export may still be in progress: check the file before retrying.
     """
-    return _call("fbx_export", path=path)
+    gate = pass_ledger.gate(
+        current_scene_name() if pass_ledger.enabled() else None, skip_pass_reason
+    )
+    result = _call("fbx_export", path=path)
+    if isinstance(result, dict):
+        result.update(gate)
+    return result
+
+
+@mcp.tool()
+def pass_status() -> dict:
+    """Which steps of the full Cascadeur pass are missing for the visible scene.
+
+    Every take, and every edit of an existing or library clip, needs contacts
+    (setup_contacts), AutoPhysics with collision cleaning (physics_pass) and a passing
+    take_audit, each run after the last edit. The export tools refuse until then.
+    """
+    return pass_ledger.status(current_scene_name())
 
 
 # ----------------------------------------------------------------------------
@@ -555,9 +608,32 @@ def save_scene(path: str) -> dict:
 
 @mcp.tool()
 def load_scene(path: str) -> dict:
-    """Open a ``.casc`` file. Cascadeur opens it in a NEW tab; call ``close_spare_tabs``
-    when a step is finished so tabs do not pile up."""
+    """Open a ``.casc`` file in a new tab, or switch to its tab when it is already open.
+
+    Loading a file that is already open makes a second "<name> (1)" tab whose autosave
+    fails ("already opened in another tab"), so an open file is switched to instead.
+    Call ``close_spare_tabs`` when a step is finished so tabs do not pile up.
+    """
+    switched = _connection().request("exec_csc", {"code": _SWITCH_TAB_CODE.format(path=path)})
+    if isinstance(switched, dict) and "'switched': True" in str(switched.get("repr")):
+        return {"path": path, "loaded": True, "method": "switched to the open tab"}
     return _call("load_scene", path=path)
+
+
+_SWITCH_TAB_CODE = """
+import csc, os
+_sm = csc.app.get_application().get_scene_manager()
+_want = os.path.normcase(os.path.abspath({path!r}))
+_hit = None
+for _s in _sm.scenes():
+    _p = _s.get_path_name() or ''
+    if _p and os.path.normcase(os.path.abspath(_p)) == _want:
+        _hit = _s
+        break
+if _hit is not None:
+    _sm.set_current_scene(_hit)
+result = {{'switched': _hit is not None}}
+"""
 
 
 @mcp.tool()
