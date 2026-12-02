@@ -422,6 +422,7 @@ def belt_slides(
     tolerance_cm: float = 0.0,
     height_tol_cm: float = 3.0,
     floor_cm: float | None = None,
+    trim: int = 0,
 ) -> list[dict[str, Any]]:
     """Planted spans of a point on a belt, and how far it strays from the steady glide.
 
@@ -429,11 +430,15 @@ def belt_slides(
     is taken out and what is left is the slip: 0 for a foot that rides the belt, many
     centimetres for one that is held and then snapped back. Spans that slip more than
     ``tolerance_cm`` are returned as ``{"span": [first, last], "slide_cm": ...}``.
+    ``trim`` leaves that many frames off each end of a span: the frame a heel comes down
+    on and the frame a ball leaves on are low but not yet, or no longer, carried by the
+    floor, and whether they fall inside the height tolerance is chance.
     """
     flags = belt_contacts(track, belt, height_tol_cm, floor_cm)
     still = remove_belt(track, belt)
     out = []
     for first, last in spans(flags, list(range(len(flags)))):
+        first, last = first + trim, last - trim
         if last - first < 3:
             continue
         xs = [still[i][0] for i in range(first, last + 1)]
@@ -516,9 +521,10 @@ def digest_tracks(
             # A heel or ball counts as down only within FLAT_TOL_CM of the floor under it:
             # a heel about to land, a ball still coming down as the foot rolls flat or
             # already lifting onto the toe tip does not carry the foot yet, or any more.
+            # The first and last frame of each stretch are left out for the same reason.
             soles = sole_points(feet)
             slips = {
-                p: belt_slides(tracks[p], found, frames, 0.0, FLAT_TOL_CM, sole_floor(tracks[p]))
+                p: belt_slides(tracks[p], found, frames, 0.0, FLAT_TOL_CM, sole_floor(tracks[p]), 1)
                 for p in soles
             } or {p: belt_slides(tracks[p], found, frames) for p in ankles}
             worst = max(

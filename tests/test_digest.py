@@ -369,7 +369,7 @@ def _live_walks():
     [
         # Cascadeur's AI in-between on a treadmill walk: the stance foot holds, then snaps.
         ("ai_inbetween_9keys", -2.32, 16.0, 18.5),
-        ("ai_inbetween_5keys", -2.58, 20.0, 23.0),
+        ("ai_inbetween_5keys", -2.58, 18.5, 23.0),
         # The same kind of keys left on Bezier: the ankle glides evenly (3 cm of slip when
         # the slip was read at the ankle), but the ball of the foot skates under it while
         # the heel lifts, and the ball is what is on the floor.
@@ -397,3 +397,17 @@ def test_a_walk_that_travels_is_not_taken_for_one_in_place():
     feet = ["foot_MainPoint_l", "foot_MainPoint_r"]
     d = dg.digest_tracks(tracks, frames, FPS, contact_points=feet, in_place=None)
     assert "in_place" not in d
+
+
+def test_the_frame_a_heel_lands_on_is_not_read_as_slip():
+    # Offline at 48 frames a cycle the heel was 0.8 cm over the floor one frame before its
+    # strike, still travelling forward, and read as 4.5 cm of slip; at 32 frames it was
+    # 1.2 cm over and read as none. The ends of a stretch on the floor are left out.
+    belt = [0.0, -4.0]
+    landing = [[0.0, 0.8, 30.0]] + [[0.0, 0.0, 34.0 - 4.0 * f] for f in range(1, 12)]
+    frames = list(range(12))
+    assert dg.belt_slides(landing, belt, frames, 0.0, 1.0, 0.0)[0]["slide_cm"] == 4.0
+    assert dg.belt_slides(landing, belt, frames, 0.0, 1.0, 0.0, trim=1) == []
+    # a foot that skids inside its stance is still caught
+    skid = [[0.0, 0.0, 30.0 - 4.0 * f - (3.0 if f >= 6 else 0.0)] for f in frames]
+    assert dg.belt_slides(skid, belt, frames, 0.0, 1.0, 0.0, trim=1)[0]["slide_cm"] == 3.0
