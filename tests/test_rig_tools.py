@@ -88,7 +88,22 @@ def test_pose_fingers_finds_cascys_finger_names(monkeypatch):
     keys = params["keys"]["24"]
     assert len(keys) == 15 and keys["f_index2_Box_l"] == [0.0, 0.0, 25.0]
     assert keys["f_thumb1_Box_l"] == [0.0, 0.0, 12.0]
-    # Unreal's rest pose does not fit another rig: the angles go on top of the base frame.
+    # Cascy's own rest pose ships (captured live from the untouched sample), so every key
+    # is absolute and a second call cannot stack on the first.
+    assert out["measured_from"] == "cascy" and "note" not in out
+    assert set(params["base_quaternions"]) == set(keys)
+
+
+def test_pose_fingers_on_an_unknown_rig_builds_on_the_base_frame(monkeypatch):
+    names = [n.replace("_Box_", "_ctrl_Box_").replace("_0", "_") for n in UNREAL_HAND]
+    names = ["rig_" + n.replace("_ctrl_Box_", "_Box_") for n in names]  # rig_index_1_Box_l
+    rec = Recorder(
+        {"objects_list": _rig(names), "local_rotation_keys_set": {"frames": 1, "values": 15}}
+    )
+    monkeypatch.setattr(pt, "_call", rec)
+    out = rt.pose_fingers("l", [0], curl=[20, 25, 15])
+    _, params = rec.calls[-1]
+    # No shipped rest pose fits: the angles go on top of the base frame's hand.
     assert "base_quaternions" not in params
     assert out["measured_from"] == "the hand at frame 0"
     # Live: a second call after frame 0 was keyed stacked the curl. The reply says so.

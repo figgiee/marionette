@@ -297,9 +297,12 @@ _app = csc.app.get_application()
 _cur = _app.current_scene()
 if _name:
     _views = list(_app.get_scene_manager().scenes())
-    _m = [v for v in _views if v.name() == _name] or [
-        v for v in _views if v.name().startswith(_name)
-    ]
+    _p = _name.replace(chr(92), "/").lower()
+    _m = (
+        [v for v in _views if (v.get_path_name() or "").replace(chr(92), "/").lower() == _p]
+        or [v for v in _views if v.name() == _name]
+        or [v for v in _views if v.name().startswith(_name)]
+    )
     _cur = _m[0] if len(_m) == 1 else None
 result = (_cur.get_path_name() or _cur.name()) if _cur is not None else None
 """
@@ -472,6 +475,7 @@ def execute_csc_code(code: str) -> dict:
     """Execute Python in Cascadeur's embedded interpreter (typed escape hatch).
 
     Runs through cascadeur-mcp's in-app runtime, so ``csc`` and ``scene`` are available.
+    Nothing else is imported for you: ``import json``, ``math`` and the rest yourself.
     Returns ``repr`` (the expression value, or a ``result`` variable your statements
     set) and ``stdout`` (everything printed, last 20 000 characters). Errors come
     back with the in-app traceback. Prefer ``run_script``
@@ -737,8 +741,12 @@ def _follow_save_as(before_key: str | None, before_tab: str | None, path: str) -
     moved: dict[str, Any] = {"from": before_tab or before_key, "to": new_tab}
     try:
         moved["pass_record_moved"] = pass_ledger.rename(before_key, new_key)
-        if before_tab and pipeline_tools._target_scene == before_tab:
+        pin = pipeline_tools._target_scene
+        if before_tab and pin == before_tab:
             pipeline_tools._target_scene = new_tab
+            moved["pin_moved"] = True
+        elif pin and pin.replace("\\", "/").lower() == before_key.lower():
+            pipeline_tools._target_scene = new_key  # pinned by path: follow the file
             moved["pin_moved"] = True
     except Exception as exc:  # pragma: no cover - bookkeeping must never fail a save
         print(f"poppet save-as bookkeeping failed: {exc}", file=sys.stderr)
