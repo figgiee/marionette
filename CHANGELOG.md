@@ -8,6 +8,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Added
 
+- Cascy's rest pose ships: `block_poses(rest_file="cascy")` poses the Cascy sample from its
+  true rest pose even when frame 0 already has keys. `scene_info` reports `scene_path`, the
+  file the reply is about (the pinned scene, which need not be the tab on screen).
 - Server `instructions`: an onboarding manual sent in the MCP handshake (what AutoPosing,
   AutoPhysics and cleanup do, the order to work in, rules against stiff motion).
 - `cascadeur_guide(topic)` and `cascadeur://guide`, `cascadeur://guide/{topic}` resources:
