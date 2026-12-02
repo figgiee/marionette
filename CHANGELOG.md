@@ -128,6 +128,8 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   (73 cm, 7.7 cm): size is not what the tutorial's walk has over ours. `gait` also has
   `step_mismatch_cm` (one step against the other, mirrored), and the judge is told when the
   steps are mirror images: it called exact mirror keys "asymmetric" in a three-quarter view.
+  `judge.json` carries `judge_version`: one take went from 18 to 21 on that fact alone, so
+  scores made under different versions of the judge's prompt are not comparable.
 - Benchmark judge pages, second pass (found by checking the judge's remarks against
   measured data: it said "the loop pops" on a loop that closes to 0.00 cm):
   - The AI row is labelled with its own frame numbers. It carried the tutorial's
