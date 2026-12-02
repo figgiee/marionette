@@ -192,7 +192,14 @@ def set_point_physics(
             if b != a + 1:
                 edges.update({a + 1, b})
         edges.add(fs[-1] + 1)
-        pt._scall("keys_add", frames=sorted(edges))
+        # No key past the end of the clip: a run that ends on the last frame has no
+        # frame after it, and a key there would make the clip one frame longer.
+        total = int(pt._scall("scene_timing").get("frames") or 0)
+        if total:
+            edges = {e for e in edges if e < total}
+        # These keys hold the pose that is already there. They are a physics input, not
+        # an animation edit, so they must not make the contacts look out of date.
+        pt._scall("keys_add", frames=sorted(edges), _ledger_edit=False)
     params: dict[str, Any] = {
         "object_names": points,
         "behaviour": behaviour,
