@@ -729,3 +729,41 @@ def test_lint_in_place_measures_an_ankle_contact_at_its_heel():
     assert skate and "measured at its heel, foot_Self0Point_l" in skate[0]["why"]
     # standing still is still checked on the point that was named
     assert lint_tracks(tracks, *args, measured_at=heels)[0]["point"] == "foot_MainPoint_l"
+
+
+def test_lint_take_reads_the_clip_and_the_contacts_from_the_scene(monkeypatch):
+    # A sealed agent called lint_take with the contacts block_walk_cycle had just set; with
+    # no arguments it now reads them back.
+    from poppet_mcp import motion_checks as mc
+
+    calls = []
+
+    def fake(command, **params):
+        calls.append((command, params))
+        return {
+            "scene_timing": {"frames": 33, "gravity_per_frame": 1.0889},
+            "objects_list": {
+                "objects": [{"name": n} for n in ("foot_MainPoint_l", "toe_MainPoint_l")]
+            },
+            "fulcrum_spans_get": {"spans": {"foot_MainPoint_l": [[0, 12]], "toe_MainPoint_l": []}},
+        }[command]
+
+    def sample(names, a, b, step):
+        return {n: [[0.0, 94.0 if "pelvis" in n else 10.0, 0.0]] * (b - a + 1) for n in names}
+
+    monkeypatch.setattr(mc, "_scall", fake)
+    monkeypatch.setattr(mc, "_sample", sample)
+    out = mc.lint_take()
+    assert out["contacts_read_from_scene"] == {"foot_MainPoint_l": [[0, 12]]}
+    assert out["clip_frames"] == 33 and out["passed"]
+    assert ("fulcrum_spans_get", {"points": ["foot_MainPoint_l", "toe_MainPoint_l"]}) in calls
+
+    monkeypatch.setattr(
+        mc,
+        "_scall",
+        lambda command, **p: {"fulcrum_spans_get": {"spans": {"foot_MainPoint_l": []}}}.get(
+            command, fake(command, **p)
+        ),
+    )
+    with pytest.raises(ValueError, match="setup_contacts"):
+        mc.lint_take()

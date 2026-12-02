@@ -8,6 +8,8 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Added
 
+- `lint_take` runs with no arguments: the clip's whole range, and the contact spans the
+  scene's feet, balls and hands already have (listed in `contacts_read_from_scene`).
 - The guides and `physics_pass` say that `fulcrum_motion_cleaning` must not be run on a
   walk in place: it pins the gliding feet to the world (live: feet moved up to 39 cm and
   the loop broke).
