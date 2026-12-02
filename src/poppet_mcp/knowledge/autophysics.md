@@ -18,7 +18,7 @@ flight in jumps, and body rotation. **Snap** copies the green result into your a
 | `autophysics_on` | `AutoPhysicsTool.Switch Auto Physics` | Turn AutoPhysics on and solve. The action toggles; the step toggles back if it was already on |
 | `autophysics_snap` | `AutoPhysicsTool.Snap to Auto Physics` | Write the green result into the animation. Dialog: `only_keys` (keep key structure, for blocking) or `all_frames` (bake every frame, for mocap and finals) |
 | `collision_cleaning` | `View.FixCollisions` | Push limbs out of the body and out of collision geometry |
-| `fulcrum_motion_cleaning` | `View.FixFoot` | Remove sliding inside fulcrum spans |
+| `fulcrum_motion_cleaning` | `View.FixFoot` | Remove sliding inside fulcrum spans. It pins the foot to the world: never on a walk in place, whose feet must glide back with the floor (measured: feet moved up to 39 cm and the loop broke) |
 | `freeze_physics` | `Switch Frozen Auto Physics` | Freeze the current physics result |
 
 A full pass is `["autophysics_on", "autophysics_snap", "collision_cleaning"]`, which is the
