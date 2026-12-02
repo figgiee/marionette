@@ -586,7 +586,13 @@ def foot_slides(
     while it is low and not swinging forward (a foot held still on a moving belt slides).
     As in ``take_audit``, a foot counts only when its toe slips in the same frames (a heel
     lifting is not a skate).
-    Returns the slides per foot and the glide removed, in cm per frame ``[x, z]``.
+
+    In place, a rig that carries its heels (``foot_Self0Point``) is read where the foot
+    touches the floor, exactly as the digest reads it: at each heel and each ball while it
+    is within ``FLAT_TOL_CM`` of the floor under it, against the floor speed measured while
+    a foot is flat. The ankle rides over the heel and ahead of the ball, so it strays from
+    the glide by centimetres on a walk whose feet never slip.
+    Returns the slides per point and the glide removed, in cm per frame ``[x, z]``.
     """
     from poppet_mcp import digest as dg
     from poppet_mcp import pass_tools
@@ -594,8 +600,17 @@ def foot_slides(
     mains = [p for p in tracks if dg.is_main_point(p)]
     feet = [p for p in mains if "foot" in p.lower()]
     toes = [p for p in mains if any(w in p.lower() for w in ("toe", "ball"))]
-    belt = dg.estimate_belt(tracks, feet + toes) if in_place else [0.0, 0.0]
+    heels = [p for p in tracks if dg.is_heel_point(p)]
+    belt = dg.estimate_belt(tracks, feet + heels + toes) if in_place else [0.0, 0.0]
     on_belt = math.hypot(*belt) > 1e-6
+    if on_belt and heels and toes:
+        found = {
+            p: dg.belt_slides(
+                tracks[p], belt, frames, tolerance_cm, dg.FLAT_TOL_CM, dg.sole_floor(tracks[p]), 1
+            )
+            for p in heels + toes
+        }
+        return {p: s for p, s in found.items() if s}, [round(v, 2) for v in belt]
 
     def slides(name: str) -> list[dict]:
         if on_belt:
