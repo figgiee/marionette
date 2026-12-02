@@ -66,6 +66,14 @@ def main(argv: list[str] | None = None) -> int:
                 default=3,
                 help="how many times the judge reads the pages; the middle score is kept",
             )
+        if name == "judge":
+            p.add_argument(
+                "--blind",
+                action="store_true",
+                help="control: rows are called A and B, the AI is on top in every second "
+                "read, and the judge is not told which row is the tutorial "
+                "(writes judge_blind.json)",
+            )
         if name == "run":
             p.add_argument("--max-turns", type=int, default=200)
             p.add_argument("--no-score", action="store_true")
@@ -103,6 +111,11 @@ def main(argv: list[str] | None = None) -> int:
         print((run_dir / "report.md").read_text(encoding="utf-8"))
         return 0
     if args.cmd == "judge":
+        if args.blind:
+            # An even number of reads, so each row is on top as often as the other.
+            reads = args.judge_reads + args.judge_reads % 2
+            print(json.dumps(bench.judge_blind(task, run_dir, args.model, reads), indent=1))
+            return 0
         print(json.dumps(bench.judge(task, run_dir, args.model, args.judge_reads), indent=1))
         return 0
     return 1

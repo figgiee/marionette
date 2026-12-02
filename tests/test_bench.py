@@ -544,3 +544,101 @@ def test_the_walk_task_pairs_on_the_tutorials_left_heel_strike():
     assert task["reference"]["gait"] == {"stride_cm": 62, "hip_bob_cm": 2.6}
     rows = bench.gait_against_tutorial(task, {"stride_cm": 62.8, "hip_bob_cm": 2.8})
     assert rows["stride_cm"]["share"] == 1.01 and rows["hip_bob_cm"]["share"] == 1.08
+
+
+def test_the_blind_judge_is_not_told_which_row_is_the_tutorial(monkeypatch, tmp_path):
+    # The named judge is told "the top row was made by a professional, the bottom by an
+    # AI", and eight different walks all scored 20 to 21 against the tutorial's 28. This
+    # control shows the same stills as rows A and B, the AI on top in every second read.
+    from PIL import Image
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    stills = [_walker(tmp_path / f"{i:02d}.png", 300 + i * 10) for i in range(3)]
+    (run_dir / "judge_page-01.png").write_bytes(b"named judge's page")
+    (run_dir / "scores.json").write_text(
+        json.dumps(
+            {
+                "pairing": {"aligned": True},
+                "gait": {
+                    "stride_cm": {"ai": 62.13, "tutorial": 62.0, "share": 1.0},
+                    "hip_bob_cm": {"ai": 2.9, "tutorial": 2.6},
+                    "swing_lift_cm": {"ai": 21.6},
+                },
+                "worst_slip_cm": 0.77,
+                "judge_inputs": {
+                    "ref_stills": [str(p) for p in stills],
+                    "ai_stills": [str(stills[0]), None, str(stills[2])],
+                },
+            }
+        )
+    )
+
+    def answer(a, b, hand_made):
+        scores = {"arcs": {"a": a, "b": b, "why": "col 2"}, "weight": {"a": a, "b": b}}
+        return json.dumps({"scores": scores, "better_row": "A", "hand_made": hand_made})
+
+    # The judge always prefers the top row, whoever is in it.
+    answers = iter([answer(4, 3, "A, clean arcs"), answer(4, 3, "A"), answer(5, 3, "can't tell")])
+    prompts = []
+
+    def run(cmd, **kwargs):
+        prompts.append(cmd[2])
+        return type("Proc", (), {"stdout": next(answers, answer(4, 2, "both"))})()
+
+    monkeypatch.setattr(bench.shutil, "which", lambda name: "claude")
+    monkeypatch.setattr(bench.subprocess, "run", run)
+    data = bench.judge_blind({"title": "Walk", "brief": "walk"}, run_dir, repeats=4)
+
+    assert len(prompts) == 4
+    for prompt in prompts:
+        # (the test's own folder name says "tutorial"; a run folder does not)
+        lowered = prompt.replace(str(run_dir), "RUN").lower()
+        assert "tutorial" not in lowered and "the ai" not in lowered and '"ai"' not in lowered
+        assert "row A" in prompt and "top row is A" in prompt
+        # nothing that was only measured inside Cascadeur
+        assert "slip" not in lowered and "21.6" not in prompt
+    # each row's own size, worded the same way; read 0 has the tutorial on top
+    assert "row A (the stills are too small to show it): the ankles are at most 62 cm" in prompts[0]
+    assert (
+        "row B (the stills are too small to show it): the ankles are at most 62.1 cm" in prompts[0]
+    )
+    assert (
+        "row A (the stills are too small to show it): the ankles are at most 62.1 cm" in prompts[1]
+    )
+    assert "judge_blind-order1-01.png" in prompts[0]
+    assert "judge_blind-order2-01.png" in prompts[1]
+    # A and B are turned back into tutorial and ai, per read
+    reads = data["every_read"]
+    assert [r["ai_row"] for r in reads] == ["B", "A", "B", "A"]
+    assert reads[0]["scores"]["arcs"]["tutorial"] == 4 and reads[0]["scores"]["arcs"]["ai"] == 3
+    assert reads[1]["scores"]["arcs"]["tutorial"] == 3 and reads[1]["scores"]["arcs"]["ai"] == 4
+    assert data["totals"] == {"tutorial": [8, 6, 10, 4], "ai": [6, 8, 6, 8]}
+    assert data["better"] == ["tutorial", "ai", "tutorial", "ai"]  # it followed the row
+    assert data["called_hand_made"] == ["tutorial", "ai", "can't tell", "both"]
+    assert data["judge_version"] == f"{bench.JUDGE_VERSION}-blind"
+    assert json.loads((run_dir / "judge_blind.json").read_text())["reads"] == 4
+    # the named judge's page and verdict are left alone; the pages differ by who is on top
+    assert (run_dir / "judge_page-01.png").read_bytes() == b"named judge's page"
+    assert not (run_dir / "judge.json").exists()
+    top = Image.open(run_dir / "judge_blind-order1-01.png")
+    swapped = Image.open(run_dir / "judge_blind-order2-01.png")
+    assert top.size == swapped.size and top.tobytes() != swapped.tobytes()
+
+    (run_dir / "scores.json").write_text("{}")
+    with pytest.raises(FileNotFoundError, match="run score again"):
+        bench.judge_blind({"title": "Walk", "brief": "walk"}, run_dir)
+
+
+def test_cli_judge_blind_reads_an_even_number_of_times(monkeypatch, tmp_path, capsys):
+    seen = {}
+
+    def fake(task, run_dir, model, reads):
+        seen.update(reads=reads, run_dir=run_dir)
+        return {"ai_total": 20}
+
+    from poppet_mcp.bench import cli
+
+    monkeypatch.setattr(bench, "judge_blind", fake)
+    assert cli.main(["judge", "walk_cycle", "--run-dir", str(tmp_path), "--blind"]) == 0
+    assert seen["reads"] == 4 and '"ai_total": 20' in capsys.readouterr().out
