@@ -67,9 +67,9 @@ def test_prepare_downloads_even_before_the_ranges_are_known(monkeypatch, tmp_pat
 def test_prepare_cuts_one_pass_of_a_looping_result(monkeypatch, tmp_path):
     calls = _fake_prepare(monkeypatch, tmp_path)
     out = bench.prepare(bench.load_task("walk_cycle"))
-    # 941.2-968.9 s of the walk on repeat becomes one 49-frame pass at 30 fps.
-    assert calls["cuts"] == [("result", 941.2, 942.83)]
-    assert out["result"]["cut_s"] == [941.2, 942.83]
+    # 942.0-968.9 s of the walk on repeat becomes one 49-frame pass at 30 fps.
+    assert calls["cuts"] == [("result", 942.0, 943.63)]
+    assert out["result"]["cut_s"] == [942.0, 943.63]
     calls["cuts"].clear()
     bench.prepare(bench.load_task("physics_pipeline"))  # already one loop: kept as given
     assert ("result", 1530.4, 1533.4) in calls["cuts"] and ("source", 994.6, 997.5) in calls["cuts"]
@@ -285,3 +285,18 @@ def test_runs_and_their_scenes_are_named_for_what_they_are(monkeypatch, tmp_path
     assert bench.run_scene(task, first).name == "walk_cycle-ai-take.casc"
     (first / "scene.casc").write_text("old run")
     assert bench.run_scene(task, first).name == "scene.casc"  # runs made before the rename
+
+
+def test_cli_prints_a_report_on_a_cp1252_console(monkeypatch):
+    """Sparkline characters in the report crashed the run before the judge on Windows."""
+    import io
+
+    from poppet_mcp.bench import cli
+
+    raw = io.BytesIO()
+    console = io.TextIOWrapper(raw, encoding="cp1252")
+    monkeypatch.setattr(cli.sys, "stdout", console)
+    cli._utf8_console()
+    print("Motion  ▁▂▃▅▇", file=console)
+    console.flush()
+    assert "▁▂▃▅▇" in raw.getvalue().decode("utf-8")

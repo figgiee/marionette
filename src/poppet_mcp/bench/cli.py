@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from poppet_mcp import bench
@@ -30,7 +31,20 @@ def _parity(only: list[str] | None, given: str | None) -> int:
     return 0
 
 
+def _utf8_console() -> None:
+    """Reports hold sparkline characters a Windows cp1252 console cannot print.
+
+    The first live run crashed on ``print(report)`` after scoring, which skipped the judge.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):  # not a text stream we can change
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_console()
     ap = argparse.ArgumentParser(prog="cascadeur-bench", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="list tasks and what is still TODO in each")

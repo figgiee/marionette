@@ -325,11 +325,22 @@ def block_poses(
 ) -> dict:
     """Block key poses from compact specs and key them on the open rig.
 
-    ``poses`` is a list of ``{"frame": int, "label": str, "pose": {...}}``. A pose
-    gives the pelvis position and rotation, spine/neck/head rotations, and world
-    targets for both hands and feet; the solver fills every other body controller
-    keeping the rig's bone lengths. See ``poppet_mcp/posing.py`` for every key.
-    Units are cm, Y up, the character faces +Z at rest, left is +X.
+    ``poses`` is a list of ``{"frame": int, "label": str, "pose": {...}}``. The solver
+    fills every other body controller, keeping the rig's bone lengths. Units are cm,
+    Y up, the character faces +Z at rest, left is +X.
+
+    Pose keys. Required: ``pelvis`` and ``hand_l``, ``hand_r``, ``foot_l``, ``foot_r``
+    (world ``[x, y, z]`` of the pelvis, wrists and ankles). Optional, and what makes a
+    pose read as alive: ``pelvis_rot``, ``stomach_rot``, ``chest_rot``, ``neck_rot``,
+    ``head_rot`` (``[yaw, pitch, roll]`` degrees, each relative to the part below; yaw
+    turns left, positive pitch leans forward), ``head_world``, ``clav_l/r``,
+    ``elbow_l/r`` and ``knee_l/r`` (direction vectors), ``hand_rot_l/r``,
+    ``hand_world_l/r``, ``foot_rot_l/r`` (absolute; negative pitch is toes up) and
+    ``toe_l/r`` (toe bend, degrees). A pose with only the required keys is an upright
+    torso with hanging arms: read ``cascadeur_guide("posing")`` for what to add, a walk
+    cycle in numbers, and how to close a loop.
+
+    The clip grows to the last frame you key, so key exactly the frames you want.
 
     Block from reference: read the athlete's key frames first, then write one pose
     per key moment (contact, down, passing, up, plant, takeoff, apex, landing).

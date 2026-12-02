@@ -22,7 +22,9 @@ arcs, a little hip and shoulder counter-rotation, the head steady.
 
 [reference]
 # Times in the tutorial video, in seconds.
-result_range_s = [941.2, 968.9]  # the finished walk looping uninterrupted, grey render, no UI
+# The clean playback fades in from the editor at about 941 s; a cut from 941.2 s still
+# showed the UI in its first third. 942.0 s is past the fade.
+result_range_s = [942.0, 968.9]  # the finished walk looping uninterrupted, grey render, no UI
 source_range_s = ""  # the tutorial animates from poses, not from a reference clip
 loops = true  # prepare cuts one cycle from the start; the comparison lines up the phase
 

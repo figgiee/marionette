@@ -14,6 +14,7 @@ TOPICS = {
     "workflow",
     "reference",
     "autoposing",
+    "posing",
     "contacts",
     "autophysics",
     "collision",
@@ -224,3 +225,33 @@ def test_cascadeur_dir_pins_the_install(tmp_path, monkeypatch):
     monkeypatch.setenv(knowledge.INSTALL_ENV, str(pinned))
     assert knowledge.install_candidates() == [pinned]
     assert knowledge.find_install() == pinned
+
+
+def test_posing_guide_documents_every_key_the_solver_reads():
+    """The pose spec used to live only in posing.py, which a sealed model cannot read."""
+    import inspect
+    import re
+
+    from poppet_mcp import pipeline_tools, posing
+
+    text = knowledge.cascadeur_guide("walk")["text"]  # alias for "posing"
+    doc = pipeline_tools.block_poses.__doc__
+    source = inspect.getsource(posing)
+    keys = set(re.findall(r'pose(?:\.get\(|\[)"([a-z_]+)"', source))
+    assert {"pelvis", "pelvis_rot", "chest_rot", "head_world"} <= keys
+    sided = set(re.findall(r'"([a-z_]+_)" \+ s', source)) & {
+        "clav_",
+        "hand_",
+        "elbow_",
+        "hand_rot_",
+        "hand_world_",
+        "foot_",
+        "knee_",
+        "foot_rot_",
+        "toe_",
+    }
+    assert len(sided) == 9
+    for key in keys | {s + "l" for s in sided}:
+        assert key in text, f"posing.md does not mention {key}"
+        assert key in doc or key.removesuffix("_l") in doc, f"block_poses doc misses {key}"
+    assert "set_autophysics_frames" in text and "priority_frame=True" in text

@@ -24,16 +24,19 @@ Work in this order:
    and plan every key pose and contact before touching a key.
 3. Block a few whole-body key poses, then fill between them with Cascadeur's AI
    (View.Inbetweening_RunMotionGeneration on an interval with 2+ keys). Don't key every
-   controller on every frame; that is what makes motion stiff.
+   controller on every frame; that is what makes motion stiff. Before block_poses, read
+   cascadeur_guide("posing"): the spine twist, the lean and the arm swing are optional
+   keys of a pose, and a pose without them is an upright statue with hanging arms.
 4. Timing: BEZIER for motion, STEP only to review poses; FK keys for swinging limbs.
 5. setup_contacts for every hand/foot that carries weight, then lint_take.
-6. physics_pass, then render_frames with a contact sheet and look at it. With a
+6. physics_pass, then render_frames with a contact sheet and look at it. A loop must
+   close before the last physics_pass; never re-key after it (see "posing"). With a
    reference, digest_take your result and compare_digests against the reference.
 7. take_audit, then export.
 
 Before using a feature you don't fully understand, read cascadeur_guide(topic):
-workflow, reference, autoposing, contacts, autophysics, collision, ik_fk, timing, api,
-troubleshooting. Before execute_csc_code, look the API up with search_cascadeur_api and
+workflow, reference, autoposing, posing, contacts, autophysics, collision, ik_fk, timing,
+api, troubleshooting. Before execute_csc_code, look the API up with search_cascadeur_api and
 get_cascadeur_api; never guess method names.
 
 Units: centimetres, Y up, the character faces +Z at rest, its left is +X.
