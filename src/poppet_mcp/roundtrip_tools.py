@@ -356,6 +356,10 @@ def unbake_take(
     never adds keys inside short spans, so without this a fast swing is cut straight and
     the hands can miss the original path by tens of centimetres at the hit frame.
 
+    Needs a Cascadeur sign-in: Animation Unbaking calls Cascadeur's account server, and
+    signed out it does nothing (``cascadeur_preflight`` says ``signed_in``). Signed out,
+    keep the baked take, or thin it by hand: keep the key poses and delete the rest.
+
     Acts on the visible tab. Run it on a saved copy: it replaces the take's keys. The
     reply gives keys before and after, the kept key frames, the interpolation counts,
     and the largest drift per checked joint, measured against the take before unbaking.

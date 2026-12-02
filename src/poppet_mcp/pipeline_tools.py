@@ -124,14 +124,16 @@ def _scan_log(path: Path, max_bytes: int = 400_000) -> dict:
 
 @mcp.tool()
 def cascadeur_preflight() -> dict:
-    """Run before any Cascadeur work: link, scene, runtime version and login state.
+    """Run before any Cascadeur work: link, scene, runtime version and account state.
 
     Returns ``ready`` plus a ``problems`` list with the fix for each one. Checks:
     the script server answers; a scene is open; the in-app runtime matches this
-    client; Cascadeur's log has no expired-login errors in its recent tail (video
-    mocap and other account features fail silently when the token has expired).
+    client. Signing in to Cascadeur is optional: when the log shows no valid login,
+    ``signed_in`` is False and ``warnings`` says which features need one (Animation
+    Unbaking and video mocap); everything else works signed out.
     """
     problems: list[str] = []
+    warnings: list[str] = []
     report: dict[str, Any] = {}
     connection = _connection()
     report["url"] = connection.url
@@ -154,12 +156,14 @@ def cascadeur_preflight() -> dict:
             problems.append(f"Runtime ping failed: {exc}")
     log = _scan_log(CASCADEUR_LOG)
     report["log"] = log
-    if log.get("login_error_count"):
-        problems.append(
-            "Cascadeur's log shows an expired or invalid login token. Sign in again "
-            "(account menu, top right) before video mocap or other account features."
+    report["signed_in"] = not log.get("login_error_count")
+    if not report["signed_in"]:
+        warnings.append(
+            "Cascadeur is signed out (that's fine). Animation Unbaking (unbake_take) and "
+            "video mocap need a sign-in and won't work; everything else does."
         )
     report["problems"] = problems
+    report["warnings"] = warnings
     report["ready"] = not problems
     return report
 

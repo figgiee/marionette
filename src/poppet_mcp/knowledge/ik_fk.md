@@ -49,6 +49,6 @@ before setting them.
 
 - Changing a key type changes the in-between, not the keyed poses. Render to check.
 - `unbake_take` has an `ik_preference` parameter: higher keeps more IK sections when it
-  rebuilds keys from a baked take.
+  rebuilds keys from a baked take. It needs a Cascadeur sign-in, so it won't work signed out.
 - If an arm pops or flips between keys, check whether the interval is IK with a pole that
   crosses; FK usually fixes it.
