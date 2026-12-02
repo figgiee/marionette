@@ -19,8 +19,60 @@ def test_every_shipped_task_loads():
 
 
 def test_todo_fields_are_listed():
-    todo = bench.todo_fields(bench.load_task("physics_pipeline"))
+    task = dict(bench.load_task("physics_pipeline"), brief="TODO: watch the tutorial")
+    task["reference"] = dict(task["reference"], result_range_s="TODO: [start, end]")
+    todo = bench.todo_fields(task)
     assert "brief" in todo and "reference.result_range_s" in todo
+
+
+def test_shipped_tasks_are_filled_in():
+    for name in bench.task_paths():
+        task = bench.load_task(name)
+        assert bench.todo_fields(task) == [], name
+        assert bench.is_loop(task)
+
+
+def _fake_prepare(monkeypatch, tmp_path):
+    from poppet_mcp import digest as dg
+
+    monkeypatch.setenv("POPPET_BENCH_DIR", str(tmp_path))
+    calls = {"download": 0, "cuts": []}
+
+    def download(task):
+        calls["download"] += 1
+        return tmp_path / "tutorial.mp4"
+
+    def cut(video, start, end, out):
+        calls["cuts"].append((out.stem, round(start, 2), round(end, 2)))
+        return out
+
+    def digest_video(path, frames, out_dir):
+        return {"digest_json": f"{out_dir}/digest.json", "sheet": f"{out_dir}/sheet.png"}
+
+    monkeypatch.setattr(bench, "download_tutorial", download)
+    monkeypatch.setattr(bench, "cut_clip", cut)
+    monkeypatch.setattr(dg, "digest_video", digest_video)
+    return calls
+
+
+def test_prepare_downloads_even_before_the_ranges_are_known(monkeypatch, tmp_path):
+    calls = _fake_prepare(monkeypatch, tmp_path)
+    task = bench.load_task("walk_cycle")
+    task["reference"] = dict(task["reference"], result_range_s="TODO: [start, end]")
+    out = bench.prepare(task)
+    assert calls["download"] == 1 and calls["cuts"] == []
+    assert "tutorial" in out and "result" not in out
+
+
+def test_prepare_cuts_one_pass_of_a_looping_result(monkeypatch, tmp_path):
+    calls = _fake_prepare(monkeypatch, tmp_path)
+    out = bench.prepare(bench.load_task("walk_cycle"))
+    # 941.2-968.9 s of the walk on repeat becomes one 49-frame pass at 30 fps.
+    assert calls["cuts"] == [("result", 941.2, 942.83)]
+    assert out["result"]["cut_s"] == [941.2, 942.83]
+    calls["cuts"].clear()
+    bench.prepare(bench.load_task("physics_pipeline"))  # already one loop: kept as given
+    assert ("result", 1530.4, 1533.4) in calls["cuts"] and ("source", 994.6, 997.5) in calls["cuts"]
 
 
 def test_bad_task_is_refused(tmp_path):
@@ -161,4 +213,25 @@ def test_cli_list(capsys):
 
     assert cli.main(["list"]) == 0
     out = capsys.readouterr().out
-    assert "walk_cycle" in out and "TODO" in out
+    assert "walk_cycle" in out and "[ready]" in out
+
+
+def test_a_run_without_a_scene_still_gets_a_report(monkeypatch, tmp_path):
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "transcript.jsonl").write_text("", encoding="utf-8")
+    monkeypatch.setattr(bench, "cascadeur_sees", lambda path: None)
+    out = bench.score(bench.load_task("walk_cycle"), run)
+    assert out["hard_passed"] is False and "no scene.casc" in out["verdict"]
+    md = (run / "report.md").read_text(encoding="utf-8")
+    assert "Not scored" in md and "POPPET_BENCH_DIR" in md
+    assert json.loads((run / "scores.json").read_text(encoding="utf-8"))["verdict"]
+
+
+def test_a_scene_cascadeur_cannot_see_is_refused_before_the_agent_runs(monkeypatch, tmp_path):
+    sample = tmp_path / "Cascy.casc"
+    sample.write_text("scene", encoding="utf-8")
+    monkeypatch.setattr(bench, "find_scene", lambda spec: sample)
+    monkeypatch.setattr(bench, "cascadeur_sees", lambda path: False)
+    with pytest.raises(RuntimeError, match="POPPET_BENCH_DIR"):
+        bench.run_agent(bench.load_task("walk_cycle"), tmp_path / "run")

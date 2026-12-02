@@ -360,23 +360,46 @@ def _key_fractions(d: dict[str, Any]) -> list[float]:
     return [t / dur for t in d.get("hold_times_s", [])] if dur else []
 
 
-def compare(reference: dict[str, Any], take: dict[str, Any], bins: int = 100) -> dict[str, Any]:
-    """Score how well a take follows a reference, on what both digests have."""
+def _roll(values: list[Any], shift: int) -> list[Any]:
+    return values[shift:] + values[:shift] if shift else values
+
+
+def _best_shift(ref: list[float], take: list[float]) -> int:
+    """The circular shift of ``take`` (in bins) that lines its curve up best with ``ref``."""
+    scores = [(_pearson(ref, _roll(take, s)), s) for s in range(len(take))]
+    valid = [(r, s) for r, s in scores if r is not None]
+    return max(valid)[1] if valid else 0
+
+
+def compare(
+    reference: dict[str, Any], take: dict[str, Any], bins: int = 100, cyclic: bool = False
+) -> dict[str, Any]:
+    """Score how well a take follows a reference, on what both digests have.
+
+    ``cyclic`` is for loops (a walk cycle, a clip the tutorial plays on repeat): the take
+    may start anywhere in the loop, so it is first shifted to line up best with the
+    reference, and key pose distances wrap around. ``phase_shift_frac`` says by how much.
+    """
     out: dict[str, Any] = {"checks": {}}
     rd, td = reference.get("duration_s") or 0, take.get("duration_s") or 0
     if rd and td:
         out["duration_ratio"] = round(td / rd, 3)
         out["checks"]["duration_within_10pct"] = abs(td / rd - 1) <= 0.10
     rc, tc = _curve(reference), _curve(take)
+    shift = 0
     if rc and tc:
-        r = _pearson(resample(rc, bins), resample(tc, bins))
+        rr, tr = resample(rc, bins), resample(tc, bins)
+        if cyclic:
+            shift = _best_shift(rr, tr)
+            out["phase_shift_frac"] = round(shift / bins, 3)
+        r = _pearson(rr, _roll(tr, shift))
         out["motion_curve_correlation"] = None if r is None else round(r, 3)
         if r is not None:
             out["checks"]["motion_curve_corr_0.7"] = r >= 0.7
     rs, ts = reference.get("per_frame_support"), take.get("per_frame_support")
     if rs and ts:
         ri = [rs[min(len(rs) - 1, int(i * len(rs) / bins))] for i in range(bins)]
-        ti = [ts[min(len(ts) - 1, int(i * len(ts) / bins))] for i in range(bins)]
+        ti = _roll([ts[min(len(ts) - 1, int(i * len(ts) / bins))] for i in range(bins)], shift)
         agree = sum(a == b for a, b in zip(ri, ti)) / bins
         out["support_agreement"] = round(agree, 3)
         out["checks"]["supports_agree_80pct"] = agree >= 0.8
@@ -385,13 +408,20 @@ def compare(reference: dict[str, Any], take: dict[str, Any], bins: int = 100) ->
         frames_per_unit = (
             (take["frames"][1] - take["frames"][0]) if "frames" in take else (td * 30.0)
         )
-        offsets = [min(abs(r - t) for t in tk) * frames_per_unit for r in rk]
+        if cyclic:
+            tk = [(t - shift / bins) % 1.0 for t in tk]
+
+        def gap(r: float, t: float) -> float:
+            d = abs(r - t)
+            return min(d, 1.0 - d) if cyclic else d
+
+        offsets = [min(gap(r, t) for t in tk) * frames_per_unit for r in rk]
         out["key_pose_offsets_frames"] = [round(o, 1) for o in offsets]
         out["key_pose_max_offset_frames"] = round(max(offsets), 1)
         out["checks"]["key_poses_within_2_frames"] = max(offsets) <= 2.0
     rh, th = reference.get("com_height_cm"), take.get("com_height_cm")
     if rh and th:
-        r = _pearson(resample(rh, bins), resample(th, bins))
+        r = _pearson(resample(rh, bins), _roll(resample(th, bins), shift))
         out["com_height_correlation"] = None if r is None else round(r, 3)
         rr, tr = max(rh) - min(rh), max(th) - min(th)
         if rr > 1e-6:
@@ -659,7 +689,7 @@ def _write(digest: dict[str, Any], out: Path) -> Path:
 
 
 @mcp.tool()
-def compare_digests(reference_json: str, take_json: str) -> dict:
+def compare_digests(reference_json: str, take_json: str, cyclic: bool = False) -> dict:
     """Score a take against a reference, from two ``digest.json`` files.
 
     Works on whatever both digests have: duration, the motion curve (body speed vs the
@@ -667,7 +697,9 @@ def compare_digests(reference_json: str, take_json: str) -> dict:
     reported in take frames) and the centre of mass height curve. ``checks`` lists each
     pass/fail against the benchmark's starting thresholds; ``passed`` is all of them.
     Numbers say whether the timing and weight match; still look at both sheets.
+    ``cyclic=True`` for loops (walk and run cycles): the take may start at any point of
+    the loop, so it is lined up with the reference first.
     """
     ref = json.loads(Path(reference_json).read_text(encoding="utf-8"))
     take = json.loads(Path(take_json).read_text(encoding="utf-8"))
-    return compare(ref, take)
+    return compare(ref, take, cyclic=cyclic)

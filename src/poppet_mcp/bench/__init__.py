@@ -174,25 +174,51 @@ def cut_clip(video: Path, start_s: float, end_s: float, out: Path) -> Path:
     return out
 
 
+def is_loop(task: dict[str, Any]) -> bool:
+    """The tutorial plays its result on repeat (``[reference] loops = true``)."""
+    return bool(task.get("reference", {}).get("loops"))
+
+
+def one_loop_s(task: dict[str, Any]) -> float:
+    """How long one pass of the task's frames plays, at the task's frame rate."""
+    a, b = task["frames"]
+    fps = float(task.get("checks", {}).get("fps", 30.0))
+    return (b - a + 1) / fps
+
+
 def prepare(task: dict[str, Any], frames: int = 24) -> dict[str, Any]:
-    """Cut the tutorial's source and result clips and digest each one."""
+    """Download the tutorial, then cut the tutorial's source and result clips and digest each.
+
+    The video downloads as soon as the task has its URL, so someone can watch it to fill
+    in the ranges. For a task whose result ``loops``, a result range longer than one pass
+    is cut down to one pass from its start; the comparison lines the phase up later.
+    """
     from poppet_mcp import digest as dg
 
     ref = task["reference"]
     out: dict[str, Any] = {}
-    video = None
+    url = task.get("video") or ""
+    video = download_tutorial(task) if url and "TODO" not in url else None
+    if video:
+        out["tutorial"] = str(video)
     for kind in ("source", "result"):
         rng = ref.get(f"{kind}_range_s")
         clip = ref.get(f"{kind}_clip")
         if clip:
             path = Path(clip)
         elif rng and not isinstance(rng, str):
-            video = video or download_tutorial(task)
-            path = cut_clip(video, float(rng[0]), float(rng[1]), refs_dir(task) / f"{kind}.mp4")
+            if video is None:
+                raise ValueError(f"{task['id']}: {kind}_range_s is set but there is no video URL")
+            start, end = float(rng[0]), float(rng[1])
+            if kind == "result" and is_loop(task) and end - start > 1.5 * one_loop_s(task):
+                end = start + one_loop_s(task)
+            path = cut_clip(video, start, end, refs_dir(task) / f"{kind}.mp4")
         else:
             continue
         d = dg.digest_video(str(path), frames=frames, out_dir=str(refs_dir(task) / kind))
         out[kind] = {"clip": str(path), "digest_json": d["digest_json"], "sheet": d["sheet"]}
+        if rng and not isinstance(rng, str):
+            out[kind]["cut_s"] = [round(start, 2), round(end, 2)]
     (refs_dir(task)).mkdir(parents=True, exist_ok=True)
     (refs_dir(task) / "prepared.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
     return out
@@ -255,6 +281,27 @@ def mcp_config(run_dir: Path) -> Path:
     return path
 
 
+_EXISTS_CODE = "import os\nresult = os.path.exists({path!r})\n"
+
+SANDBOX_HINT = (
+    "Cascadeur can't see {path}. A sandboxed shell can redirect writes under "
+    "%LOCALAPPDATA%, so the file exists only in that shell's view. Set POPPET_BENCH_DIR to "
+    "a folder both can see (for example under %TEMP%) and run prepare again."
+)
+
+
+def cascadeur_sees(path: Path) -> bool | None:
+    """Whether Cascadeur's own process can see ``path`` (None when it can't be asked)."""
+    from poppet_mcp import server as srv
+
+    try:
+        out = srv._connection().request("exec_csc", {"code": _EXISTS_CODE.format(path=str(path))})
+    except Exception:
+        return None
+    raw = str(out.get("repr") if isinstance(out, dict) else out)
+    return {"True": True, "False": False}.get(raw.strip())
+
+
 def run_agent(
     task: dict[str, Any],
     run_dir: Path,
@@ -265,6 +312,8 @@ def run_agent(
     run_dir.mkdir(parents=True, exist_ok=True)
     scene = run_dir / "scene.casc"
     shutil.copy2(find_scene(task["scene"]), scene)
+    if cascadeur_sees(scene) is False:
+        raise RuntimeError(SANDBOX_HINT.format(path=scene))
     source = prepared(task).get("source")
     prompt = agent_prompt(task, scene, source)
     (run_dir / "prompt.md").write_text(prompt, encoding="utf-8")
@@ -433,7 +482,13 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
     }
     a, b = task["frames"]
     scene = run_dir / "scene.casc"
-    srv.load_scene(str(scene))
+    if not scene.exists() or cascadeur_sees(scene) is False:
+        why = "no scene.casc in the run folder" if not scene.exists() else "Cascadeur can't see it"
+        return _unscored(task, run_dir, f"Not scored: {why}. {SANDBOX_HINT.format(path=scene)}")
+    try:
+        srv.load_scene(str(scene))
+    except Exception as exc:
+        return _unscored(task, run_dir, f"Not scored: the scene didn't load ({exc}).")
     pt.use_scene(srv.get_scene_info().get("scene_name") or scene.name)
     fps = float(checks_cfg["fps"])
 
@@ -469,10 +524,13 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
     human = refs.get("result")
     if human:
         ref = json.loads(Path(human["digest_json"]).read_text(encoding="utf-8"))
-        result["reference_match"] = dg.compare(ref, take_full)
+        match = dg.compare(ref, take_full, cyclic=is_loop(task))
+        result["reference_match"] = match
         fractions = [s["t"] / ref["duration_s"] if ref["duration_s"] else 0 for s in ref["stills"]]
         fractions = [min(1.0, max(0.0, f)) for f in fractions]
-        want = matching_frames(fractions, [a, b])
+        # For a loop, pair each tutorial still with the AI frame at the same point of the loop.
+        shift = match.get("phase_shift_frac") or 0.0
+        want = matching_frames([(f + shift) % 1.0 if shift else f for f in fractions], [a, b])
         render_dir = run_dir / "render"
         step = max(1, (b - a) // 48)
         pt.render_frames(
@@ -503,6 +561,25 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
     return result
 
 
+def _unscored(task: dict[str, Any], run_dir: Path, verdict: str) -> dict[str, Any]:
+    """A run that can't be scored still gets scores.json and report.md, saying why."""
+    result: dict[str, Any] = {
+        "task": task["id"],
+        "verdict": verdict,
+        "hard_checks": {},
+        "hard_passed": False,
+        "reference_match": None,
+        "take_chart": "",
+    }
+    transcript = run_dir / "transcript.jsonl"
+    if transcript.exists():
+        result["agent"] = transcript_stats(transcript)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "scores.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
+    (run_dir / "report.md").write_text(report_md(task, result), encoding="utf-8")
+    return result
+
+
 def report_md(task: dict[str, Any], r: dict[str, Any]) -> str:
     tick = {True: "pass", False: "FAIL", None: "n/a"}
     lines = [
@@ -510,6 +587,7 @@ def report_md(task: dict[str, Any], r: dict[str, Any]) -> str:
         "",
         f"Tutorial: {task['tutorial']}",
         "",
+        *([f"**{r['verdict']}**", ""] if r.get("verdict") else []),
         "## Hard checks",
         "",
         *[f"- {k.replace('_', ' ')}: {tick[v]}" for k, v in r["hard_checks"].items()],
@@ -526,6 +604,7 @@ def report_md(task: dict[str, Any], r: dict[str, Any]) -> str:
             "support_agreement",
             "key_pose_max_offset_frames",
             "com_range_ratio",
+            "phase_shift_frac",
         ):
             if key in match:
                 lines.append(f"- {key.replace('_', ' ')} = {match[key]}")
@@ -533,7 +612,8 @@ def report_md(task: dict[str, Any], r: dict[str, Any]) -> str:
         lines.append("- not scored (no prepared reference)")
     if r.get("side_by_side"):
         lines += ["", f"Side by side: {r['side_by_side']}"]
-    lines += ["", "## The take", "", "```", r["take_chart"], "```"]
+    if r.get("take_chart"):
+        lines += ["", "## The take", "", "```", r["take_chart"], "```"]
     agent = r.get("agent")
     if agent:
         lines += [

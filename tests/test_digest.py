@@ -92,6 +92,33 @@ def test_a_take_matches_itself_and_a_late_take_fails_timing():
     assert late["support_agreement"] < same["support_agreement"]
 
 
+def test_a_loop_matches_whatever_frame_it_starts_on():
+    """A cycle that starts a quarter of the way in is the same cycle, once the phase is lined up."""
+    n = 48
+
+    def cycle(start: int) -> dict:
+        speed = [10 + 8 * math.sin(4 * math.pi * (f + start) / n) for f in range(n)]
+        support = ["L foot" if ((f + start) % n) < n // 2 else "R foot" for f in range(n)]
+        com = [95 + 3 * math.cos(4 * math.pi * (f + start) / n) for f in range(n)]
+        return {
+            "duration_s": n / FPS,
+            "frames": [0, n - 1],
+            "body_speed_cm_s": speed,
+            "per_frame_support": support,
+            "com_height_cm": com,
+        }
+
+    ref, take = cycle(0), cycle(12)
+    plain = dg.compare(ref, take)
+    looped = dg.compare(ref, take, cyclic=True)
+    assert plain["passed"] is False
+    assert looped["passed"] is True, looped
+    assert looped["support_agreement"] >= 0.95
+    assert looped["phase_shift_frac"] == pytest.approx(1 - 12 / n, abs=0.03) or looped[
+        "phase_shift_frac"
+    ] == pytest.approx(0.25, abs=0.03)
+
+
 def test_image_folder_digest(tmp_path):
     from PIL import Image, ImageDraw
 
