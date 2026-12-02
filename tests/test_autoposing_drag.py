@@ -48,8 +48,9 @@ def test_camera_sees_the_move_flat_on_from_the_points_own_side(target):
 class FakeCascadeur:
     """A rig whose chest follows the hand by a tenth when a drag runs, as AutoPosing does."""
 
-    def __init__(self, active=True, follows=True, selects=True):
+    def __init__(self, active=True, follows=True, selects=True, minimized=False):
         self.active, self.follows, self.selects = active, follows, selects
+        self.minimized = minimized
         self.at = {
             "hand_MainPoint_r": [-25.2, 96.6, -0.3],
             "chest_MainPoint": [0.0, 130.0, 0.0],
@@ -64,7 +65,12 @@ class FakeCascadeur:
         self.calls.append((command, params))
         if command == "window_state":
             state = "ApplicationActive" if self.active else "ApplicationInactive"
-            return {"active": self.active, "exposed": True, "application_state": state}
+            return {
+                "active": self.active,
+                "exposed": not self.minimized,
+                "minimized": self.minimized,
+                "application_state": state,
+            }
         if command == "scene_info":
             return {"current_frame": 12}
         if command == "objects_list":
@@ -73,8 +79,8 @@ class FakeCascadeur:
             objs = {n: {"position": list(self.at[n])} for n in params["object_names"]}
             return {"frames": [{"frame": params["frame_start"], "objects": objs}]}
         if command == "autoposing_drag_start":
-            if not self.active:
-                return {"started": False, "why": "inactive"}
+            if self.minimized:
+                return {"started": False, "why": "hidden"}
             if not self.selects:
                 self.status = {"done": True, "error": "RuntimeError: the click did not select"}
                 return {"started": True}
@@ -119,10 +125,21 @@ def test_drag_reports_that_the_body_followed(cascadeur):
     assert commands.count("autoposing_drag_start") == 1
 
 
-def test_drag_refuses_while_cascadeur_is_not_the_active_window(cascadeur):
+def test_drag_works_while_another_window_is_in_front(cascadeur):
+    # Checked live on 2026.2.3: 4 of 4 drags on a keyed frame re-posed the body while
+    # Cascadeur was in the background. What an unkeyed frame does is nothing, hence keys_add.
     fake = cascadeur(active=False)
     out = pt.drag_controller("hand_MainPoint_r", delta=[0, 30, 0])
-    assert out["dragged"] is False and "not the active window" in out["why"]
+    assert out["dragged"] and out["reached"] and out["body_followed"]
+    commands = [c for c, _ in fake.calls]
+    assert commands.index("keys_add") < commands.index("autoposing_drag_start")
+
+
+def test_drag_refuses_while_the_window_is_minimised(cascadeur):
+    fake = cascadeur(minimized=True)
+    out = pt.drag_controller("hand_MainPoint_r", delta=[0, 30, 0])
+    assert out["dragged"] is False and "minimised" in out["why"]
+    assert "does not have to be in front" in out["why"]
     assert [c for c, _ in fake.calls] == ["scene_info", "window_state"]  # nothing was changed
 
 

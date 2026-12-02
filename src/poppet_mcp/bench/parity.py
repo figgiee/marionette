@@ -7,8 +7,8 @@ and closes its tab afterwards. ``cascadeur-bench parity`` runs them all.
 
 Each line: what a person gets by hand, then the pass bar.
 
-T1 and T2 pose by `drag_controller` (a synthetic viewport drag, which needs Cascadeur to be
-the active window) and fall back to setting the point directly; `posed_by` says which.
+T1 and T2 pose by `drag_controller` (a synthetic viewport drag; Cascadeur can be behind
+other windows) and fall back to setting the point directly; `posed_by` says which.
 
 T1 reach: drag the hand up 30 cm; shoulder and chest follow, feet stay.
    Hand within 1 cm of target, clavicle and chest each move 2+ cm, feet under 1 cm.
@@ -141,7 +141,7 @@ def _need(scene: Scene, spec: dict[str, tuple[str, ...]]) -> dict[str, str]:
 def _pose_point(name: str, target: list[float]) -> str:
     """Move ``name`` to ``target`` on the edit frame the way an animator would: by a drag.
 
-    The drag needs Cascadeur to be the active window. When it cannot run, the point is
+    When the drag cannot run (a minimised window, a controller that will not select), the point is
     set directly, which is the route that leaves the body behind, and the reply says why.
     """
     _srv().set_current_frame(EDIT)

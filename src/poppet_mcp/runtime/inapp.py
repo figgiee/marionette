@@ -3406,9 +3406,12 @@ def _drag_selection(scene):
 def _drag_window_state(win):
     from PySide6.QtGui import QGuiApplication
 
+    visibility = str(win.visibility()).split(".")[-1]
     return {
         "active": bool(win.isActive()),
         "exposed": bool(win.isExposed()),
+        "minimized": visibility == "Minimized",
+        "visibility": visibility,
         "application_state": str(QGuiApplication.applicationState()).split(".")[-1],
     }
 
@@ -3424,8 +3427,12 @@ def _d_autoposing_drag_start(params, scene):
 
     Params: ``point`` (rig point name), ``target`` (world ``[x, y, z]``), ``steps``,
     ``set_camera`` (default true: view the move flat on, and put the camera back after),
-    ``require_active`` (default true: refuse while Cascadeur is not the active window,
-    because it ignores the drag then).
+    ``require_active`` (default false).
+
+    Cascadeur does not have to be the active window: checked live on 2026.2.3, a drag on a
+    keyed frame re-posed the body 4 times out of 4 while another app had the keyboard. The
+    window does have to be on screen (not minimised), and the frame has to be a key: a drag
+    on a frame without a key selects the controller and then does nothing.
     """
     import builtins
 
@@ -3448,7 +3455,9 @@ def _d_autoposing_drag_start(params, scene):
 
     win = _drag_main_window()
     window = _drag_window_state(win)
-    if params.get("require_active", True) and not window["active"]:
+    if window["minimized"] or not window["exposed"]:
+        return {"started": False, "why": "hidden", "window": window}
+    if params.get("require_active", False) and not window["active"]:
         return {"started": False, "why": "inactive", "window": window}
 
     view = csc.app.get_application().current_scene()
@@ -3572,7 +3581,7 @@ def _d_autoposing_drag_status(params, scene):
 
 
 def _d_window_state(params, scene):
-    """Whether Cascadeur is the active window. Drags and renders stall while it is not."""
+    """Cascadeur's window state. A drag needs it on screen, not active or in front."""
     return _drag_window_state(_drag_main_window())
 
 

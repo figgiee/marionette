@@ -19,6 +19,9 @@ drag_controller("pelvis_MainPoint", to=[0, 70, 0], frame=12)
 ```
 
 - It keys the frame first: a drag only edits a keyed frame.
+- Cascadeur can stay behind other windows while it runs. Only a minimised window stops
+  it. (Checked live: 4 of 4 background drags on a keyed frame re-posed the body; a drag on
+  a frame without a key did nothing.)
 - It turns the camera side-on to the move for the drag, then puts the camera back.
 - Read the reply. `reached` and `error_cm` say how close the point landed, `body_followed`
   lists the other points that moved. `dragged: false` comes with a `why`.

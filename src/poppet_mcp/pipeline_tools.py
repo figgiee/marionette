@@ -323,15 +323,15 @@ def set_interpolation(frames: list[int], interpolation: str = "BEZIER") -> dict:
     return _scall("interpolation_set", frames=frames, interpolation=interpolation)
 
 
-NOT_ACTIVE = (
-    "Cascadeur is not the active window, and it ignores viewport drags (and stalls renders) "
-    "while another window is in front. Nothing was changed. Ask the user to click on "
-    "Cascadeur, or pose this frame with block_poses instead"
+WINDOW_HIDDEN = (
+    "Cascadeur's window is minimised or not on screen, so there is no viewport to drag in. "
+    "Nothing was changed. Ask the user to restore the window (it can sit behind other "
+    "windows; it does not have to be in front), or pose this frame with block_poses instead"
 )
 
 
 def window_state() -> dict:
-    """Whether Cascadeur is the active window (``active``, ``exposed``, ``application_state``)."""
+    """Cascadeur's window: ``active``, ``exposed``, ``minimized``, ``application_state``."""
     return _call("window_state")
 
 
@@ -362,8 +362,8 @@ def drag_controller(
     - The reply says how far each main point moved (``moved_cm``), whether the body
       followed (``body_followed``) and how far the point ended from the goal (``error_cm``).
       A long move is made in up to ``passes`` drags.
-    - Cascadeur must be the active window. If it is not, nothing is changed and the reply
-      says so (``dragged: false``).
+    - Cascadeur can be behind other windows while this runs; the user keeps working in
+      whatever app is in front. Only a minimised window stops it (``dragged: false``).
 
     Pose a body with a few drags, biggest first: pelvis, then feet and hands, then the head.
     Look at a render after, and ``undo`` a drag that went wrong.
@@ -377,8 +377,8 @@ def drag_controller(
         _scall("frame_set", frame=int(frame))
     frame = int(_scall("scene_info").get("current_frame", frame or 0))
     state = window_state()
-    if not state.get("active"):
-        return {"dragged": False, "why": NOT_ACTIVE, "window": state}
+    if state.get("minimized") or not state.get("exposed", True):
+        return {"dragged": False, "why": WINDOW_HIDDEN, "window": state}
 
     names = [o["name"] for o in _scall("objects_list")["objects"] if o.get("name")]
     if point not in names:
@@ -399,7 +399,7 @@ def drag_controller(
             break
         started = _scall("autoposing_drag_start", point=point, target=goal)
         if not started.get("started"):
-            why = NOT_ACTIVE if started.get("why") == "inactive" else started.get("why")
+            why = WINDOW_HIDDEN if started.get("why") == "hidden" else started.get("why")
             drags.append({"started": False, "why": why})
             break
         deadline = time.monotonic() + 15.0
@@ -445,7 +445,15 @@ def drag_controller(
         problems = [
             d.get("problem") or d.get("why") for d in drags if d.get("problem") or d.get("why")
         ]
-        result["why"] = problems[-1] if problems else "the controller did not move"
+        result["why"] = (
+            problems[-1]
+            if problems
+            else (
+                "the controller was selected but did not move. A drag only edits a keyed frame: "
+                "check that this frame has a key on the point's layer, and look at a render to "
+                "see whether another controller sits in front of this one from the drag camera"
+            )
+        )
     else:
         if pass_ledger.enabled():
             pass_ledger.mark(scene_key(), "edited", "drag_controller")

@@ -63,7 +63,7 @@ def _fake_server(scene, monkeypatch, follow=None):
         run_autoposing=lambda: {},
     )
     monkeypatch.setattr(parity, "_srv", lambda: srv)
-    no_drag = {"dragged": False, "why": "Cascadeur is not the active window"}
+    no_drag = {"dragged": False, "why": "Cascadeur's window is minimised"}
     monkeypatch.setattr(
         parity, "_pt", lambda: SimpleNamespace(drag_controller=lambda *a, **k: no_drag)
     )
@@ -76,7 +76,7 @@ def test_reach_fails_when_only_the_hand_moves(monkeypatch):
     assert out["passed"] is False
     assert out["measured"]["hand_error_cm"] == 0.0
     assert out["measured"]["moved_cm"]["chest_MainPoint"] == 0.0
-    assert out["measured"]["posed_by"].startswith("set_controller_position (Cascadeur is not")
+    assert out["measured"]["posed_by"].startswith("set_controller_position (Cascadeur's window is")
 
 
 def test_reach_passes_when_the_body_follows(monkeypatch):
