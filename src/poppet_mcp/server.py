@@ -258,11 +258,14 @@ def _call(command: str, **params: Any) -> Any:
 
     Any command that can change a scene is followed by an autosave of every open
     scene (``POPPET_AUTOSAVE=0`` turns it off), so Cascadeur can be closed at any
-    time without a save prompt.
+    time without a save prompt. A tool that sends several commands in a row passes
+    ``_save=False`` on all but the last (each save writes every open tab), and saves
+    once itself when it is done.
     """
     ledger_edit = params.pop("_ledger_edit", True)
+    save = params.pop("_save", True)
     result = _connection().request(command, params)
-    if command not in READ_ONLY_COMMANDS and autosave_enabled():
+    if save and command not in READ_ONLY_COMMANDS and autosave_enabled():
         _autosave()
     if ledger_edit and pass_ledger.enabled() and command in pass_ledger.EDIT_COMMANDS:
         try:

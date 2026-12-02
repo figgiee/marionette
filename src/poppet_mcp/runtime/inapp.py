@@ -2754,8 +2754,9 @@ def _d_dialogs_list(params, scene):
     for title, qw in _quick_windows():
         if title.endswith("- Cascadeur") or not title:
             continue
-        texts = [b.property("text") for b in _quick_buttons(qw.contentItem(), [])]
-        out.append({"title": title, "buttons": texts})
+        labels = [b.property("text") for b in _quick_buttons(qw.contentItem(), [])]
+        text, buttons = _dialog_text_and_buttons(title, [], labels)
+        out.append({"title": title, "buttons": buttons, "text": text})
     return {"dialogs": out}
 
 
@@ -3369,8 +3370,10 @@ _DRAG_CLEAR_PX = 16.0
 # The drag camera's distance, cm. Closer spreads neighbouring controllers apart on screen
 # (about 7 px per cm at 300 in a 1133 px high viewport).
 _DRAG_DISTANCES = (300.0, 200.0)
-# Between two clicks, ms. Two clicks on one spot inside the system's double-click time
-# (500 ms by default, up to 900) select a point's whole chain of children in Cascadeur.
+# Between two clicks, ms. A real double-click selects more than the point (3 controllers
+# for a hand). Clicks made with QTest do not form one (measured live at 300 to 1200 ms:
+# one controller each time), so this gap is a margin, not a proven need. It stays because
+# every live result since (one controller on every click, 11 points) was taken with it.
 _DRAG_CLICK_GAP_MS = 1000
 
 
@@ -3576,6 +3579,29 @@ def _drag_item_texts(item, found, depth=0):
     return found
 
 
+def _dialog_text_and_buttons(title, texts, buttons):
+    """Split what a dialog shows into its message and the buttons that answer it.
+
+    Cascadeur's message box keeps its question in an item whose class name has "Button"
+    in it, so the question came back as the first button (seen live with the AutoPosing
+    lock prompt). A button label is a few words on one line: anything with a line break,
+    a question mark at the end, or more than 40 characters is the message. The title is
+    left out of the message; a checkbox label ("Don't ask again") stays in it.
+    """
+
+    def is_message(label):
+        label = str(label or "").strip()
+        return "\n" in label or label.endswith("?") or len(label) > 40
+
+    message = [" ".join(str(b).split()) for b in buttons if is_message(b)]
+    real = [b for b in buttons if not is_message(b)]
+    for t in texts:
+        t = " ".join(str(t).split())
+        if t not in real and t not in message and t != title:
+            message.append(t)
+    return message, real
+
+
 def _drag_blocking_dialog(win):
     """The modal Cascadeur dialog that is open, if any: ``title``, ``text`` and ``buttons``.
 
@@ -3591,79 +3617,13 @@ def _drag_blocking_dialog(win):
     out = {"title": modal.title(), "text": [], "buttons": []}
     for title, qw in _quick_windows(modal.title()):
         try:
-            out["buttons"] = [b.property("text") for b in _quick_buttons(qw.contentItem(), [])]
+            buttons = [b.property("text") for b in _quick_buttons(qw.contentItem(), [])]
             texts = _drag_item_texts(qw.contentItem(), [])
-            out["text"] = [t for t in texts if t not in out["buttons"]]
+            out["text"], out["buttons"] = _dialog_text_and_buttons(modal.title(), texts, buttons)
         except Exception:
             pass
         break
     return out
-
-
-def _drag_answer_dialog(title, button):
-    """Press ``button`` in the open dialog titled ``title``; how many were pressed."""
-    from PySide6.QtCore import QMetaObject
-
-    pressed = 0
-    for _, qw in _quick_windows(title):
-        for b in _quick_buttons(qw.contentItem(), []):
-            if b.property("text") == button:
-                QMetaObject.invokeMethod(b, "clicked")
-                pressed += 1
-                break
-    return pressed
-
-
-def _d_autoposing_select(params, scene):
-    """Select one AutoPosing controller by its id (``tool_id``), as a click on it would."""
-    import csc
-
-    wanted = str(params.get("tool_id"))
-    tid = csc.domain.Tool_object_id(wanted)
-    scene.modify_with_session(
-        "select AutoPosing controller",
-        lambda model, update, sc, session: session.take_selector().select({tid}, tid),
-    )
-    selected = [i for _, i, _ in _drag_selection(scene)]
-    return {"tool_id": wanted, "selected": selected, "ok": selected == [wanted]}
-
-
-def _drag_window_state(win):
-    from PySide6.QtGui import QGuiApplication
-
-    visibility = str(win.visibility()).split(".")[-1]
-    return {
-        "dialog": _drag_blocking_dialog(win),
-        "active": bool(win.isActive()),
-        "exposed": bool(win.isExposed()),
-        "minimized": visibility == "Minimized",
-        "visibility": visibility,
-        "application_state": str(QGuiApplication.applicationState()).split(".")[-1],
-    }
-
-
-def _drag_state():
-    import builtins
-
-    return getattr(builtins, "_poppet_drag", None)
-
-
-def _drag_known_ids():
-    """Point name to ``{"tool": controller id, "object": rig object id}``, learned by clicks.
-
-    The rig object id ties an entry to one rig: another character's point of the same name
-    is a different object and is looked up afresh.
-    """
-    import builtins
-
-    if not hasattr(builtins, "_poppet_drag_ids"):
-        builtins._poppet_drag_ids = {}
-    return builtins._poppet_drag_ids
-
-
-def _drag_known_id(name, object_id):
-    entry = _drag_known_ids().get(name)
-    return entry["tool"] if entry and entry.get("object") == object_id else None
 
 
 def _drag_answer_dialog(title, button):
@@ -3756,9 +3716,10 @@ def _d_autoposing_drag_start(params, scene):
     Before any button goes down, the click must have selected exactly one AutoPosing
     controller, and the point's own when that is known (``tool_id``, or learned from an
     earlier drag that moved the point). Otherwise the drag is tried again from another
-    view, up to three views, with a pause between clicks: two quick clicks on one spot are
-    a double-click to Cascadeur, which selects the point's whole chain of children (the
-    whole body for the pelvis), and a drag then carries all of them along as a block.
+    view, up to three views, with a pause between clicks. A selection of several
+    controllers is never dragged: it carries all of them along as a block (an earlier
+    version of this handler ended up with the pelvis's whole chain, 35 controllers,
+    selected and lifted the body off the floor; what selected them was never pinned down).
     """
     import builtins
     import time
@@ -3820,6 +3781,7 @@ def _d_autoposing_drag_start(params, scene):
         "target": target.tolist(),
         "window": window,
         "views_tried": 0,
+        "known_controller": _drag_known_id(name, object_id),
         "learned": None,
         "log": [],
     }
@@ -3961,8 +3923,8 @@ def _d_autoposing_drag_start(params, scene):
                 state["wrong"] = "the click did not select an AutoPosing controller"
             elif len(ids) > 1:
                 state["wrong"] = (
-                    f"the click selected {len(ids)} controllers at once (a chain, as a "
-                    "double-click does); nothing was dragged"
+                    f"the click selected {len(ids)} controllers at once (a chain); "
+                    "nothing was dragged"
                 )
             else:
                 names = {e["tool"]: n for n, e in _drag_known_ids().items()}
@@ -3972,7 +3934,7 @@ def _d_autoposing_drag_start(params, scene):
                 )
             if not own_camera or len(drag_looks) >= 3:
                 raise RuntimeError(f"{state['wrong']} (tried {len(drag_looks)} view(s))")
-            # Wait out the double-click time before clicking again.
+            # Keep the clicks apart (see _DRAG_CLICK_GAP_MS).
             queue.appendleft((drag_from_next_view, 150))
             queue.appendleft((lambda: None, _DRAG_CLICK_GAP_MS))
 
@@ -4001,8 +3963,8 @@ def _d_autoposing_drag_start(params, scene):
         queue.extendleft(reversed(moves))
 
     def plan():
-        # A click too soon after the last one (an earlier pass of the same move, say) would
-        # be a double-click: wait out the rest of the gap first.
+        # Keep this click apart from the last one (an earlier pass of the same move, say):
+        # see _DRAG_CLICK_GAP_MS.
         since = (time.monotonic() - getattr(builtins, "_poppet_drag_clicked", 0.0)) * 1000.0
         if since < _DRAG_CLICK_GAP_MS:
             queue.append((lambda: None, int(_DRAG_CLICK_GAP_MS - since)))

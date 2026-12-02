@@ -57,7 +57,12 @@ whenever a controller is dragged or a lock changes.
   `keep_pose=True` (the default) answers Yes: 18 points are locked and the pose is kept;
   a hand drag then moves the hand and forearm only. `keep_pose=False` answers No: the
   body snaps to the net's own pose (about the rest pose) and the keyed pose is gone.
-- Locks are read from the saved scene file, so these need a saved scene and autosave on.
+- `drag_controller` needs the scene saved to a file once (`save_scene`): it reads each
+  point's controller id from the file and refuses to drag blind without it. Reading or
+  setting locks (`hold`, `lock_controllers`, `autoposing_locks`) also needs autosave on,
+  because lock state changes with every drag and only the file shows it.
+- A point that stops short of its goal comes back with `locked_on_frame`: the locked
+  points that held the body in place.
 
 **Plain API calls do not drive AutoPosing.** Its controllers are tool objects
 (`csc.domain.Tool_object_id`); the Python API can select them but not move them.
@@ -101,8 +106,12 @@ main points (`pelvis`, `chest`, `head`, `hand_r`, `foot_l`, ...), additional poi
 - `run_autoposing()` (toolset `raw`) only re-runs the tool's update; it does not re-pose.
 - Lock state cannot be read through Cascadeur's API on 2026.2.3; `autoposing_locks` reads
   it from the saved file.
-- Two quick clicks on one spot are a double-click, which selects a point's whole chain of
-  children; a drag then moves them as a block. `drag_controller` never presses unless
-  exactly one controller is selected.
+- A drag of several selected controllers moves them as a block (the whole body, if the
+  pelvis's chain is selected). `drag_controller` never presses unless exactly one
+  controller is selected, and it is the point's own.
+- A dragged point is locked where it lands. Its neighbours then have little room: with a
+  hand locked, the forearm moves a few millimetres; with pelvis and feet locked, the chest
+  barely moves. Drag in the order pelvis, feet and hands, head, and unlock a point with
+  `lock_controllers([...], locked=False)` when it should give again.
 - Commands that add constraints or noise refuse AutoPosing controllers ("Command can't be
   applied to AutoPosing controllers").

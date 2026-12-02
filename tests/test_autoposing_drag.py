@@ -136,15 +136,31 @@ def test_camera_says_so_when_a_controller_sits_exactly_on_the_point():
 class FakeCascadeur:
     """A rig whose chest follows the hand by a tenth when a drag runs, as AutoPosing does."""
 
-    def __init__(self, active=True, follows=True, selects=True, minimized=False, dialog=None):
+    def __init__(
+        self,
+        active=True,
+        follows=True,
+        selects=True,
+        minimized=False,
+        dialog=None,
+        saved=True,
+        autosave=True,
+    ):
         self.active, self.follows, self.selects = active, follows, selects
         self.minimized, self.dialog = minimized, dialog
-        self.table: dict | None = None  # AutoPosing points read from the scene file
-        self.table_why: str | None = "the scene is not saved to a .casc file yet"
+        self.saved, self.autosave = saved, autosave
+        # AutoPosing points as the scene's file has them: controller ids and locked frames.
+        self.table = {
+            "hand_MainPoint_r": {"tool": "5cc2230e", "locked": []},
+            "hand_MainPoint_l": {"tool": "ebdfce50", "locked": []},
+            "foot_MainPoint_l": {"tool": "79996d7d", "locked": list(range(61))},
+        }
+        self.reads: list[bool] = []
         self.prompt = None
         self.selectable, self.selected_tool = True, None
         self.at = {
             "hand_MainPoint_r": [-25.2, 96.6, -0.3],
+            "hand_MainPoint_l": [25.2, 96.6, -0.3],
             "chest_MainPoint": [0.0, 130.0, 0.0],
             "clavicle_MainPoint_r": [-8.0, 145.0, 0.0],
             "foot_MainPoint_l": [10.0, 8.0, 0.0],
@@ -152,8 +168,18 @@ class FakeCascadeur:
         self.calls: list[tuple[str, dict]] = []
         self.status: dict = {"done": True}
 
+    def read_table(self, fresh=True):
+        """What ``_autoposing_table`` gives: ids need a saved file, locks a current one."""
+        self.reads.append(fresh)
+        if not self.saved:
+            return None, "the scene is not saved to a .casc file yet (save_scene first)"
+        if fresh and not self.autosave:
+            return None, "autosave is off (POPPET_AUTOSAVE=0), so the file may be behind the scene"
+        return self.table, None
+
     def __call__(self, command, **params):
         params.pop("_ledger_edit", None)
+        params.pop("_save", None)
         self.calls.append((command, params))
         if command == "window_state":
             state = "ApplicationActive" if self.active else "ApplicationInactive"
@@ -209,7 +235,7 @@ def cascadeur(monkeypatch):
     def make(**kw):
         fake = FakeCascadeur(**kw)
         monkeypatch.setattr(pt, "_call", fake)
-        monkeypatch.setattr(pt, "_autoposing_table", lambda: (fake.table, fake.table_why))
+        monkeypatch.setattr(pt, "_autoposing_table", fake.read_table)
         monkeypatch.setattr(pt.time, "sleep", lambda s: None)
         return fake
 
@@ -281,20 +307,44 @@ def test_drag_wants_one_goal_and_a_real_point(cascadeur):
         pt.drag_controller("elbow", delta=[0, 1, 0])
 
 
-def _saved(fake):
-    """The scene is saved: AutoPosing ids and locks can be read from its file."""
-    fake.table = {
-        "hand_MainPoint_r": {"tool": "5cc2230e", "locked": []},
-        "hand_MainPoint_l": {"tool": "ebdfce50", "locked": []},
-        "foot_MainPoint_l": {"tool": "79996d7d", "locked": list(range(61))},
-    }
-    fake.at["hand_MainPoint_l"] = [25.2, 96.6, -0.3]
-    fake.table_why = None
-    return fake
+def test_drag_refuses_an_unsaved_scene_instead_of_dragging_blind(cascadeur):
+    # Live, without the file's ids: a chest drag took the pelvis's controller and "reached"
+    # by lifting the whole body. With no id to check the click against, nothing is dragged.
+    fake = cascadeur(saved=False)
+    out = pt.drag_controller("hand_MainPoint_r", delta=[0, 30, 0])
+    assert out["dragged"] is False and "not saved" in out["why"] and "save_scene" in out["why"]
+    commands = [c for c, _ in fake.calls]
+    assert "keys_add" not in commands and "autoposing_drag_start" not in commands
+
+
+def test_drag_reads_the_ids_with_autosave_off(cascadeur):
+    # The ids never change, so the file as it is on disk will do: no save is asked for.
+    fake = cascadeur(autosave=False)
+    out = pt.drag_controller("hand_MainPoint_r", delta=[0, 30, 0])
+    assert out["dragged"] and out["controller"] == "5cc2230e"
+    assert fake.reads == [False]
+    start = next(p for c, p in fake.calls if c == "autoposing_drag_start")
+    assert start["tool_id"] == "5cc2230e"
+
+
+def test_drag_refuses_a_point_that_has_no_autoposing_controller(cascadeur):
+    fake = cascadeur()
+    out = pt.drag_controller("chest_MainPoint", delta=[0, 5, 0])
+    assert out["dragged"] is False and "no AutoPosing controller" in out["why"]
+    assert "autoposing_drag_start" not in [c for c, _ in fake.calls]
+
+
+def test_a_drag_that_stops_short_names_the_locked_points(cascadeur):
+    # Live: with the hand locked a forearm drag moved 0.3 cm and stopped.
+    fake = cascadeur(selects=False)
+    out = pt.drag_controller("hand_MainPoint_r", delta=[0, 30, 0])
+    assert out["reached"] is False and out["locked_on_frame"] == ["foot_MainPoint_l"]
+    assert "lock_controllers" in out["stopped_short"]
+    assert fake.reads == [False, True]  # the ids as they are, then the locks after a save
 
 
 def test_locks_are_reported_for_the_frame(cascadeur):
-    _saved(cascadeur())
+    cascadeur()
     out = pt.autoposing_locks()
     assert out == {
         "frame": 12,
@@ -303,14 +353,17 @@ def test_locks_are_reported_for_the_frame(cascadeur):
     }
 
 
-def test_locks_say_why_they_cannot_be_read_from_an_unsaved_scene(cascadeur):
-    cascadeur()
+def test_locks_say_why_they_cannot_be_read(cascadeur):
+    cascadeur(saved=False)
     out = pt.autoposing_locks(frame=3)
     assert out["locked"] is None and "not saved" in out["why"]
+    cascadeur(autosave=False)
+    out = pt.autoposing_locks(frame=3)
+    assert out["locked"] is None and "autosave is off" in out["why"]
 
 
 def test_locking_toggles_only_what_differs_and_reports_what_shifted(cascadeur):
-    fake = _saved(cascadeur())
+    fake = cascadeur()
     out = pt.lock_controllers(["hand_MainPoint_l", "foot_MainPoint_l"])
     assert out["changed"] == ["hand_MainPoint_l"] and out["already"] == ["foot_MainPoint_l"]
     assert out["locked_now"] == ["foot_MainPoint_l", "hand_MainPoint_l"] and not out["failed"]
@@ -327,7 +380,7 @@ def test_locking_toggles_only_what_differs_and_reports_what_shifted(cascadeur):
 
 
 def test_locking_reports_a_controller_it_could_not_select(cascadeur):
-    fake = _saved(cascadeur())
+    fake = cascadeur()
     fake.selectable = False
     out = pt.lock_controllers(["hand_MainPoint_l"])
     assert out["changed"] == [] and "could not be selected" in out["failed"]["hand_MainPoint_l"]
@@ -337,7 +390,7 @@ def test_locking_reports_a_controller_it_could_not_select(cascadeur):
 
 
 def test_hold_locks_the_other_hand_before_the_drag_and_passes_the_file_id(cascadeur):
-    fake = _saved(cascadeur())
+    fake = cascadeur()
     out = pt.drag_controller("hand_MainPoint_r", delta=[0, 30, 0], hold=["hand_MainPoint_l"])
     assert out["dragged"] and out["held"] == ["foot_MainPoint_l", "hand_MainPoint_l"]
     # "Up 30" is measured from where the hand was when asked, not from where the lock
@@ -351,9 +404,9 @@ def test_hold_locks_the_other_hand_before_the_drag_and_passes_the_file_id(cascad
 
 
 def test_hold_refuses_to_drag_when_the_lock_cannot_be_set(cascadeur):
-    fake = cascadeur()  # unsaved scene: locks cannot be read
+    fake = cascadeur(autosave=False)  # the locks in the file may be behind the scene
     out = pt.drag_controller("hand_MainPoint_r", delta=[0, 30, 0], hold=["hand_MainPoint_l"])
-    assert out["dragged"] is False and out["why"].startswith("hold: the scene is not saved")
+    assert out["dragged"] is False and out["why"].startswith("hold: autosave is off")
     assert "autoposing_drag_start" not in [c for c, _ in fake.calls]
 
 
@@ -363,4 +416,4 @@ def test_the_lock_prompt_and_its_answer_are_in_the_reply(cascadeur):
     out = pt.drag_controller("hand_MainPoint_r", delta=[0, 30, 0], keep_pose=False)
     assert out["prompt"]["answered"] == "No"
     start = next(p for c, p in fake.calls if c == "autoposing_drag_start")
-    assert start["on_prompt"] == "No" and start["tool_id"] is None
+    assert start["on_prompt"] == "No" and start["tool_id"] == "5cc2230e"

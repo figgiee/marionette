@@ -20,7 +20,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   AutoPosing locks from script. A locked point stays put while others are dragged
   (`hold=["hand_MainPoint_l"]` makes a one-arm reach), and Cascadeur's "preserve current
   pose?" prompt is answered for you. Locks and controller ids are read from the saved
-  `.casc` (new dependency on Python before 3.14: `zstandard`).
+  `.casc` (new dependency on Python before 3.14: `zstandard`). The ids are read from the
+  file as it is, so a drag works with autosave off; an unsaved scene is refused instead of
+  dragged blind. A point that stops short lists the locked points holding it back, and the
+  tool saves once per drag instead of after every step.
 - Server `instructions`: an onboarding manual sent in the MCP handshake (what AutoPosing,
   AutoPhysics and cleanup do, the order to work in, rules against stiff motion).
 - `cascadeur_guide(topic)` and `cascadeur://guide`, `cascadeur://guide/{topic}` resources:

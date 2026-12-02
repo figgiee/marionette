@@ -330,6 +330,14 @@ WINDOW_HIDDEN = (
 )
 
 
+NO_CONTROLLER_IDS = (
+    "Nothing was dragged: {why}. drag_controller reads each point's own controller id from "
+    "the scene's saved file, so that a click that lands on a neighbouring controller is "
+    "caught before anything moves. Save the scene once with save_scene(project=..., "
+    "take=...) and call drag_controller again"
+)
+
+
 def _dialog_in_the_way(dialog: dict) -> str:
     text = " ".join(dialog.get("text") or [])
     return (
@@ -345,20 +353,23 @@ def window_state() -> dict:
     return _call("window_state")
 
 
-def _autoposing_table() -> tuple[dict[str, dict] | None, str | None]:
+def _autoposing_table(fresh: bool = True) -> tuple[dict[str, dict] | None, str | None]:
     """The working scene's AutoPosing points by name, from its saved file, else ``(None, why)``.
 
     Each entry: ``tool`` (the controller's id) and ``locked`` (frames it is locked on).
-    Cascadeur's API cannot report either, so the scene is saved and its file is read.
+    Cascadeur's API cannot report either, so the scene's file is read. ``fresh`` saves the
+    scene first, which lock state needs (it changes with every drag); the controller ids
+    never change, so ``fresh=False`` reads the file as it is and works with autosave off.
     """
     from poppet_mcp import autoposing_file, server
 
     path = current_scene_name(_target_scene)
     if not path or not path.lower().endswith(".casc") or not os.path.isfile(path):
         return None, "the scene is not saved to a .casc file yet (save_scene first)"
-    if not server.autosave_enabled():
-        return None, "autosave is off (POPPET_AUTOSAVE=0), so the file may be behind the scene"
-    server._autosave()
+    if fresh:
+        if not server.autosave_enabled():
+            return None, "autosave is off (POPPET_AUTOSAVE=0), so the file may be behind the scene"
+        server._autosave()
     try:
         points = autoposing_file.autoposing_points(path)
     except Exception as exc:
@@ -402,10 +413,10 @@ def lock_controllers(points: list[str], frame: int | None = None, locked: bool =
     from poppet_mcp.digest import is_main_point
 
     if frame is not None:
-        _scall("frame_set", frame=int(frame))
+        _scall("frame_set", frame=int(frame), _save=False)
     frame = int(_scall("scene_info").get("current_frame", frame or 0))
-    _scall("keys_add", frames=[frame], _ledger_edit=False)
-    table, why = _autoposing_table()
+    _scall("keys_add", frames=[frame], _ledger_edit=False, _save=False)
+    table, why = _autoposing_table()  # saves the scene, key included
     if table is None:
         return {"frame": frame, "changed": [], "why": why}
     unknown = [p for p in points if p not in table]
@@ -416,13 +427,13 @@ def lock_controllers(points: list[str], frame: int | None = None, locked: bool =
     before = {n: v[0] for n, v in _sample(watch, frame, frame, 1).items()} if todo else {}
     failed: dict[str, str] = {}
     if todo:
-        _scall("viewport_set", mode="AutoPosing")
+        _scall("viewport_set", mode="AutoPosing", _save=False)
     for name in todo:
         picked = _scall("autoposing_select", tool_id=table[name]["tool"])
         if not picked.get("ok"):
             failed[name] = "its controller could not be selected"
             continue
-        _scall("call_action", action_id="AutoPosingTool.SwitchLock")
+        _scall("call_action", action_id="AutoPosingTool.SwitchLock", _save=False)
         time.sleep(0.3)
     result: dict[str, Any] = {"frame": frame, "asked": "locked" if locked else "unlocked"}
     if todo:
@@ -466,7 +477,8 @@ def drag_controller(
     Cascadeur. The real cursor and keyboard are not used.
 
     - It works on the visible tab, on ``frame`` (default: the current frame). The frame gets
-      a key first, because a drag only edits a keyed frame.
+      a key first, because a drag only edits a keyed frame. The scene must be saved to a
+      file (``save_scene``): the point's own controller id is read from it.
     - The camera turns to a view where the point stands clear of other controllers and the
       move is seen flat on, and is put back afterwards. Nothing is dragged unless the
       click selected exactly the point's own controller (read from the saved scene file);
@@ -479,7 +491,8 @@ def drag_controller(
     - What stays put: locked points. Out of the box only the ankles are locked, so a drag
       of one hand lets the net move the other hand too. ``hold`` lists points to lock on
       this frame first (``hold=["hand_MainPoint_l"]`` makes it a one-arm reach). The
-      dragged point is locked where it lands, so a pose builds up drag by drag.
+      dragged point is locked where it lands, so a pose builds up drag by drag. A point
+      that stops short lists the locked points holding it back (``locked_on_frame``).
     - On a frame that already holds a pose AutoPosing would not predict (keys from
       ``block_poses`` or mocap), Cascadeur asks whether to keep it. ``keep_pose=True``
       answers yes: the posed points are locked and only the dragged point and the spine
@@ -495,7 +508,7 @@ def drag_controller(
     if (to is None) == (delta is None):
         raise ValueError("give exactly one of to=[x, y, z] or delta=[dx, dy, dz]")
     if frame is not None:
-        _scall("frame_set", frame=int(frame))
+        _scall("frame_set", frame=int(frame), _save=False)
     frame = int(_scall("scene_info").get("current_frame", frame or 0))
     state = window_state()
     if state.get("minimized") or not state.get("exposed", True):
@@ -508,10 +521,23 @@ def drag_controller(
         raise ValueError(
             f"unknown point {point!r}; main points: {[n for n in names if is_main_point(n)]}"
         )
+    # The point's own controller id comes from the scene's file. Without it a click that
+    # lands on a neighbour cannot be told apart (live: a chest drag took the pelvis's
+    # controller and "reached" by lifting the whole body), so nothing is dragged blind.
+    table, no_table = _autoposing_table(fresh=False)
+    if table is None:
+        return {"dragged": False, "why": NO_CONTROLLER_IDS.format(why=no_table)}
+    own = table.get(point, {}).get("tool")
+    if not own:
+        return {
+            "dragged": False,
+            "why": f"{point} has no AutoPosing controller in this scene. AutoPosing points: "
+            f"{sorted(table)}",
+        }
     watch = [n for n in names if is_main_point(n)] or [point]
     if point not in watch:
         watch.append(point)
-    _scall("keys_add", frames=[frame], _ledger_edit=False)
+    _scall("keys_add", frames=[frame], _ledger_edit=False, _save=False)
     before = {n: v[0] for n, v in _sample(watch, frame, frame, 1).items()}
     goal = list(to) if to is not None else [a + b for a, b in zip(before[point], delta)]
     held = None
@@ -520,8 +546,6 @@ def drag_controller(
         if held.get("why") or held.get("failed"):
             why = held.get("why") or f"could not lock {held['failed']}"
             return {"dragged": False, "why": f"hold: {why}", "held": held}
-    table, _ = _autoposing_table()
-    own = (table or {}).get(point, {}).get("tool")
     answer = "Yes" if keep_pose else "No"
 
     drags: list[dict[str, Any]] = []
@@ -597,12 +621,30 @@ def drag_controller(
         "reached": math.dist(after[point], goal) <= tolerance_cm,
         "moved_cm": dict(sorted(moved_cm.items(), key=lambda kv: -kv[1])),
         "body_followed": sum(1 for d in others.values() if d >= 0.5) >= 2,
+        "controller": own,
         "drags": drags,
     }
     if prompt:
         result["prompt"] = prompt
     if held:
         result["held"] = held.get("locked_now")
+    if dragged and pass_ledger.enabled():
+        pass_ledger.mark(scene_key(), "edited", "drag_controller")
+    saved = False
+    if not result["reached"]:
+        # A point that stops short is usually held back by locked neighbours: say which.
+        now, _ = _autoposing_table()
+        saved = now is not None
+        locked = sorted(n for n, e in (now or {}).items() if frame in e["locked"] and n != point)
+        if locked:
+            result["locked_on_frame"] = locked
+            result["stopped_short"] = (
+                f"{point} ended {result['error_cm']} cm from the goal. Locked points do not "
+                "give, and every dragged point is locked where it lands: a point between "
+                "two locked ones (a forearm with its hand locked, the chest with pelvis and "
+                "feet locked) has almost no room. Unlock what should give with "
+                "lock_controllers([...], locked=False), or move the pelvis first"
+            )
     if not dragged:
         problems = [
             d.get("problem") or d.get("why") for d in drags if d.get("problem") or d.get("why")
@@ -616,11 +658,8 @@ def drag_controller(
                 "see whether another controller sits in front of this one from the drag camera"
             )
         )
-    else:
-        if pass_ledger.enabled():
-            pass_ledger.mark(scene_key(), "edited", "drag_controller")
-        if server.autosave_enabled():
-            server._autosave()
+    if (dragged or prompt or held) and not saved and server.autosave_enabled():
+        server._autosave()
     return result
 
 

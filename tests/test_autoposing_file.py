@@ -114,3 +114,43 @@ def test_a_file_without_the_member_says_so(tmp_path):
         zf.writestr("other.json", "{}")
     with pytest.raises(KeyError):
         af.autoposing_points(str(scene))
+
+
+def test_the_file_as_cascadeur_2026_2_3_writes_it():
+    # Copied from a live Cascy file: Header and Data at the root, the points under
+    # Data.cores[0].points next to the direction controllers and fingers, and no
+    # lockedFrames key at all on a point that is not locked.
+    live = {
+        "Header": {},
+        "Data": {
+            "version": 1,
+            "cores": [
+                {
+                    "name": "core",
+                    "directionControllers": [],
+                    "fingers": [],
+                    "points": [
+                        {
+                            "modelObjectId": "2564e629-2fcf-409c-b4d8-8c55edf1f4b2",
+                            "toolObjectId": "ebdfce50-faca-4d5f-ad11-20d886ee58c3",
+                            "lockedFrames": [30],
+                            "isVisible": True,
+                        },
+                        {
+                            "modelObjectId": "e7c25b48-f84e-4546-ade9-febb6314c2f9",
+                            "toolObjectId": "3268a30d-aa21-4bc9-a9c3-038689962aea",
+                            "isVisible": True,
+                        },
+                    ],
+                }
+            ],
+        },
+    }
+    objects = [
+        {"id": "2564e629-2fcf-409c-b4d8-8c55edf1f4b2", "name": "hand_MainPoint_l"},
+        {"id": "e7c25b48-f84e-4546-ade9-febb6314c2f9", "name": "stomach_MainPoint"},
+    ]
+    assert af.by_name(af.parse_points(live), objects) == {
+        "hand_MainPoint_l": {"tool": "ebdfce50-faca-4d5f-ad11-20d886ee58c3", "locked": [30]},
+        "stomach_MainPoint": {"tool": "3268a30d-aa21-4bc9-a9c3-038689962aea", "locked": []},
+    }

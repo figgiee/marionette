@@ -350,3 +350,27 @@ def test_a_second_drag_cannot_start_while_one_is_running(monkeypatch, already):
     else:
         _, status = stage.drag()
         assert status["done"]
+
+
+def test_the_prompts_question_is_its_text_not_its_first_button():
+    # Live on 2026.2.3: the message box keeps its question in a "Button" item, so the reply
+    # read {"text": "AutoPosing Don't ask again", "buttons": [<the question>, "Yes - on..."]}.
+    question = (
+        "Pose in the current frame is different from the AutoPosing prediction.\n"
+        "Adjust AutoPosing lock state to preserve current pose?"
+    )
+    labels = [question, "Yes - on all animation", "Yes", "No"]
+    texts = ["AutoPosing", question, "Yes - on all animation", "Yes", "No", "Don't ask again"]
+    text, buttons = runtime._dialog_text_and_buttons("AutoPosing", texts, labels)
+    assert buttons == ["Yes - on all animation", "Yes", "No"]
+    assert text == [
+        "Pose in the current frame is different from the AutoPosing prediction. "
+        "Adjust AutoPosing lock state to preserve current pose?",
+        "Don't ask again",
+    ]
+
+
+def test_the_status_says_which_controller_is_the_points_own(monkeypatch):
+    stage = Stage(monkeypatch, clicks=[OWN])
+    started, status = stage.drag(tool_id=OWN)
+    assert started["known_controller"] == OWN and status["known_controller"] == OWN
