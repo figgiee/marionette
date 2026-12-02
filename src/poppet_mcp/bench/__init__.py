@@ -652,6 +652,7 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         result["side_by_side"] = str(
             side_by_side(ref_stills, ai, run_dir / "side_by_side.png", labels)
         )
+        result["judge_pages"] = [str(p) for p in judge_pages(ref_stills, ai, run_dir, labels)]
     else:
         result["reference_match"] = None
         result["note"] = "No prepared tutorial result: run `cascadeur-bench prepare` first."
@@ -732,19 +733,157 @@ def report_md(task: dict[str, Any], r: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# Judge pages: the same comparison, at a size a vision model can read
+# ----------------------------------------------------------------------------
+
+# A vision model scales an image down to about 1568 px on its long side before it looks.
+# The one-strip sheet is 300 px per still, 7200 px wide for a walk: after that scaling a
+# figure is about 30 px tall, and the judge called a 13.5 degree lean "bolt upright".
+JUDGE_PAGE_PX = 1560
+JUDGE_PER_PAGE = 6
+
+
+def motion_box(
+    stills: list[Path | None], pad: float = 0.15, threshold: int = 28
+) -> list[float] | None:
+    """Where the figure is across the stills: ``[x0, y0, x1, y1]`` as fractions of the frame.
+
+    It is the box around every pixel that changes from still to still (the moving
+    figure; a static floor and background drop out), with ``pad`` of its size added on
+    each side. ``None`` when there is nothing to gain: fewer than two stills, nothing
+    moves, or the motion already fills most of the frame.
+    """
+    from PIL import Image, ImageChops
+
+    lo = hi = None
+    for path in stills:
+        if path is None or not Path(path).exists():
+            continue
+        img = Image.open(path).convert("L")
+        img = img.resize((320, max(1, round(320 * img.height / img.width))))
+        if lo is None:
+            lo = hi = img
+        elif img.size == lo.size:
+            lo, hi = ImageChops.darker(lo, img), ImageChops.lighter(hi, img)
+    if lo is None or lo is hi:
+        return None
+    moved = ImageChops.difference(hi, lo).point(lambda v: 255 if v >= threshold else 0)
+    box = moved.getbbox()
+    if box is None:
+        return None
+    w, h = lo.size
+    x0, y0, x1, y1 = box[0] / w, box[1] / h, box[2] / w, box[3] / h
+    px, py = pad * (x1 - x0), pad * (y1 - y0)
+    x0, y0, x1, y1 = max(0.0, x0 - px), max(0.0, y0 - py), min(1.0, x1 + px), min(1.0, y1 + py)
+    area = (x1 - x0) * (y1 - y0)
+    if area > 0.85 or area < 0.002:
+        return None
+    return [round(v, 4) for v in (x0, y0, x1, y1)]
+
+
+def judge_pages(
+    ref_stills: list[Path],
+    ai_stills: list[Path | None],
+    out_dir: Path,
+    labels: list[str],
+    per_page: int = JUDGE_PER_PAGE,
+    page_width: int = JUDGE_PAGE_PX,
+) -> list[Path]:
+    """The side-by-side comparison as pages a vision model can read at full size.
+
+    Each page holds ``per_page`` matching moments, tutorial on top and AI below, and is at
+    most ``page_width`` px wide. Each row is cropped to where its figure moves
+    (``motion_box``), with one crop for the whole row so the figure keeps its place from
+    still to still, and the figure fills the cell.
+    """
+    from PIL import Image, ImageDraw
+
+    cell_w = max(40, page_width // per_page)
+    max_h = int(cell_w * 2.4)
+    gutter = 22
+    rows = []
+    for name, stills in (("Tutorial", list(ref_stills)), ("AI", list(ai_stills))):
+        first = next((p for p in stills if p and Path(p).exists()), None)
+        if first is None:
+            rows.append((name, stills, None, cell_w * 9 // 16))
+            continue
+        w0, h0 = Image.open(first).size
+        box = motion_box(stills) or [0.0, 0.0, 1.0, 1.0]
+        crop = (
+            int(box[0] * w0),
+            int(box[1] * h0),
+            max(int(box[0] * w0) + 1, int(box[2] * w0)),
+            max(int(box[1] * h0) + 1, int(box[3] * h0)),
+        )
+        aspect = (crop[3] - crop[1]) / (crop[2] - crop[0])
+        rows.append((name, stills, crop, min(max_h, max(1, int(cell_w * aspect)))))
+
+    def cell(path: Path | None, crop, h: int) -> Image.Image:
+        tile = Image.new("RGB", (cell_w, h), (18, 18, 18))
+        if path is None or crop is None or not Path(path).exists():
+            return Image.new("RGB", (cell_w, h), (60, 20, 20))
+        img = Image.open(path).convert("RGB").crop(crop)
+        scale = min(cell_w / img.width, h / img.height)
+        img = img.resize((max(1, int(img.width * scale)), max(1, int(img.height * scale))))
+        tile.paste(img, ((cell_w - img.width) // 2, (h - img.height) // 2))
+        return tile
+
+    cols = max(len(ref_stills), len(ai_stills))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for old in out_dir.glob("judge_page-*.png"):
+        old.unlink()
+    pages = []
+    for start in range(0, cols, per_page):
+        idx = list(range(start, min(cols, start + per_page)))
+        height = sum(h + gutter for _, _, _, h in rows)
+        sheet = Image.new("RGB", (len(idx) * cell_w, height), (18, 18, 18))
+        draw = ImageDraw.Draw(sheet)
+        y = 0
+        for name, stills, crop, h in rows:
+            for col, i in enumerate(idx):
+                sheet.paste(
+                    cell(stills[i] if i < len(stills) else None, crop, h),
+                    (col * cell_w, y + gutter),
+                )
+                label = f"{name}  {labels[i]}" if i < len(labels) else name
+                draw.text((col * cell_w + 4, y + 4), label, fill=(235, 235, 235))
+            y += h + gutter
+        path = out_dir / f"judge_page-{len(pages) + 1:02d}.png"
+        sheet.save(path)
+        pages.append(path)
+    return pages
+
+
+# ----------------------------------------------------------------------------
 # ----------------------------------------------------------------------------
 # Judge: a vision pass over the side-by-side sheet
 # ----------------------------------------------------------------------------
 
 
-def judge_prompt(task: dict[str, Any], sheet: Path) -> str:
+def judge_prompt(task: dict[str, Any], sheets: Path | list[Path]) -> str:
+    sheets = [sheets] if isinstance(sheets, (str, Path)) else list(sheets)
+    if len(sheets) == 1:
+        read = (
+            f"Read the image {sheets[0]}. The top row is the tutorial (made by hand by a "
+            "professional animator), the bottom row the AI, at matching moments."
+        )
+    else:
+        read = (
+            f"Read these {len(sheets)} images, in this order: "
+            + ", ".join(str(p) for p in sheets)
+            + ". Together they are one shot: time runs left to right and carries on in the "
+            "next image. In every image the top row is the tutorial (made by hand by a "
+            "professional animator) and the bottom row the AI, at matching moments. Each "
+            "row is cropped to its own figure, so the two rows may be framed differently: "
+            "judge the poses and the motion, not the framing. Read every image before you "
+            "score."
+        )
     return "\n".join(
         [
             RUBRIC.read_text(encoding="utf-8"),
             "",
             f"Task: {task['title']}. Brief: {task['brief'].strip()}",
-            f"Read the image {sheet}. The top row is the tutorial (made by hand by a "
-            "professional animator), the bottom row the AI, at matching moments.",
+            read,
             "Answer with only the JSON object described above.",
         ]
     )
@@ -764,15 +903,17 @@ def parse_judge(text: str) -> dict[str, Any]:
 
 def judge(task: dict[str, Any], run_dir: Path, model: str | None = None) -> dict[str, Any]:
     sheet = run_dir / "side_by_side.png"
-    if not sheet.exists():
+    pages = sorted(run_dir.glob("judge_page-*.png"))
+    if not pages and not sheet.exists():
         raise FileNotFoundError(f"{sheet} not found: run score first")
     claude = shutil.which("claude")
     if not claude:
         raise RuntimeError("the claude CLI is not on PATH")
-    cmd = [claude, "-p", judge_prompt(task, sheet), "--allowedTools", "Read"]
+    cmd = [claude, "-p", judge_prompt(task, pages or sheet), "--allowedTools", "Read"]
     if model:
         cmd += ["--model", model]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
     data = parse_judge(proc.stdout)
+    data["read"] = [p.name for p in (pages or [sheet])]
     (run_dir / "judge.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
     return data

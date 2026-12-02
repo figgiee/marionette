@@ -90,6 +90,11 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   first.
 - The benchmark agent can no longer use Bash, PowerShell, Grep or skills that the user's
   own settings allow: a run measures the MCP alone.
+- Benchmark judge: it now reads `judge_page-NN.png` pages (6 moments each, at most 1560 px
+  wide, each row cropped to where its figure moves) instead of the one-strip
+  `side_by_side.png`. The strip was 7200 px wide for a walk; a vision model scales that
+  down until a figure is about 30 px tall, and the judge called a 13.5 degree lean "bolt
+  upright". Scores from the strip are not comparable with scores from the pages.
 - `digest_take(in_place=True)`: a keyed walk on the spot whose planted feet glide unevenly
   between keys read as "airborne" for much of the cycle. A foot that slips against the belt
   at up to 60% of its speed now still counts as planted (the same bar the benchmark's
