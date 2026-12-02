@@ -34,6 +34,11 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   tutorial; scores are turned back into tutorial and AI afterwards (`judge_blind.json`). The
   named judge is told which row a professional made, and eight different walks all scored
   20 to 21 against the tutorial's 28: this tells a gap in the motion from one in the labels.
+- The blind judge splits its gap into the motion's share (`content_gap`) and what the
+  bottom row gains for being at the bottom (`row_position_points`), with a `verdict` and
+  `better_was_bottom_row`. Live on Opus 5.5, the bottom row won every read of three walks
+  (4 points of position against 0.5 of content on one), so a mean gap alone hid that the
+  judge could not tell the rows apart.
 - `cascadeur-bench judge` is blind by default. The same stills are shown as rows A and B,
   the AI on top in every second read, with nothing that says which row is the tutorial;
   scores are turned back into tutorial and AI afterwards (`judge_blind.json`, with the gap
@@ -120,6 +125,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   are not its own renders (live, a Cascadeur primer in the user's skills folder); and a
   task whose tutorial shows its result only as a screen capture says so with
   `reference.not_judged`, which the blind judge refuses instead of scoring the cursor.
+- `lint_take` tells a walk on the spot by itself when `in_place` is left out: every
+  planted point gliding the same way while the body stays put. It reports
+  `in_place_detected`. Live, `lint_take()` with no arguments flagged the treadmill glide of
+  every planted foot on two walks as 42 to 75 cm of sliding.
 - `lint_take` runs with no arguments: the clip's whole range, and the contact spans the
   scene's feet, balls and hands already have (listed in `contacts_read_from_scene`).
 - The guides and `physics_pass` say that `fulcrum_motion_cleaning` must not be run on a

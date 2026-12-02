@@ -1509,6 +1509,40 @@ def parse_blind(text: str, ai_on_top: bool) -> dict[str, Any]:
     }
 
 
+# Two identical rows scored 18 to 21 from read to read, so a gap under this many points
+# between the tutorial and the take is read as level.
+LEVEL_POINTS = 2.0
+
+
+def split_row_position(gaps: list[float], ai_rows: list[str]) -> dict[str, Any]:
+    """Split the tutorial-minus-AI gaps into the motion's share and the row position's.
+
+    Live on Opus (2026-12-02), the bottom row won every read of three takes: AI at the
+    bottom, AI better; AI on top, tutorial better. With the AI at the bottom a read's gap is
+    ``content - bonus``, on top ``content + bonus``, so the two orders' means give both.
+    ``row_position_points`` is what the bottom row gains for being at the bottom; when it is
+    larger than the content gap, the verdict says the reads cannot tell the rows apart.
+    """
+    top = [g for g, row in zip(gaps, ai_rows) if row == "A"]
+    bottom = [g for g, row in zip(gaps, ai_rows) if row == "B"]
+    if not top or not bottom:
+        return {"content_gap": None, "row_position_points": None, "verdict": "one order only"}
+    mean_top, mean_bottom = sum(top) / len(top), sum(bottom) / len(bottom)
+    content = (mean_top + mean_bottom) / 2
+    position = (mean_top - mean_bottom) / 2
+    if abs(content) < LEVEL_POINTS:
+        verdict = "level"
+    else:
+        verdict = "tutorial ahead" if content > 0 else "AI ahead"
+    if abs(position) > abs(content):
+        verdict += f" (the row position moves the score more, by {abs(position):g} points)"
+    return {
+        "content_gap": round(content, 2),
+        "row_position_points": round(position, 2),
+        "verdict": verdict,
+    }
+
+
 def judge_blind(
     task: dict[str, Any], run_dir: Path, model: str | None = None, repeats: int = 4
 ) -> dict[str, Any]:
@@ -1564,7 +1598,10 @@ def judge_blind(
     gaps = [t - a for t, a in zip(data["totals"]["tutorial"], data["totals"]["ai"])]
     data["gap_per_read"] = gaps
     data["mean_gap"] = round(sum(gaps) / len(gaps), 2)
+    data.update(split_row_position(gaps, [r["ai_row"] for r in reads]))
     data["better"] = [r["better"] for r in reads]
+    bottom = ["tutorial" if r["ai_row"] == "A" else "ai" for r in reads]
+    data["better_was_bottom_row"] = sum(b == w for b, w in zip(data["better"], bottom))
     data["called_hand_made"] = [r["called_hand_made"] for r in reads]
     data["every_read"] = reads
     data["facts_given"] = facts
