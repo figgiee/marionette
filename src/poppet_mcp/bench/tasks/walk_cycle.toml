@@ -38,10 +38,16 @@ loops = true  # prepare cuts one cycle from the start; the comparison lines up t
 # One cycle as the video plays it, measured over the 27 s of playback: 1% faster than the
 # 32 frames at 30 fps (1.067 s) on the tutorial's timeline, because it is a screen recording.
 loop_s = 1.056
-# left_heel_strike_frac (where in that one cycle, 0 to 1, the character's own left heel
-# strikes the floor) pairs the judge's pages stride for stride; without it the pairing is a
-# rough guess from the motion curves. The earlier value, 0.209, was read off a 1.63 s cut
-# that held three steps and is not valid for this cut. To be read off the new stills.
+# Where in that one cycle (0 to 1) the character's own left heel strikes the floor. With it
+# the judge's pages pair the take with the tutorial stride for stride; without it the pairing
+# is a rough guess from the motion curves. Read 2026-12-02 off stills of the cut at 30 a
+# second: the camera sees the character's right-front side, so the near leg is its right.
+# At frames 0 and 30 the front thigh is drawn over the back one (right leg in front); at
+# frame 14 the back thigh is drawn over (left leg in front). The left foot is still in the
+# air at frames 9-10 and flat at 11 (the tutorial lands it nearly flat), so first touch is
+# 10.5 of 31.7 frames; the right foot lands 16 frames later. Good to one still (0.30-0.35).
+# (An earlier value, 0.209, was read off the 1.63 s cut that held three steps.)
+left_heel_strike_frac = 0.33
 
 # The size of the tutorial's walk on Cascy, in cm. Measured 2026-12-02 from silhouettes of
 # the 24 reference stills against renders of our own takes in the task camera, as ratios of
