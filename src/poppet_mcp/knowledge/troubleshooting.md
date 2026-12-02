@@ -11,11 +11,12 @@
 | Pose explodes after AutoPosing | Too many locks or a huge move | `undo`, lock fewer points, smaller steps |
 | Stiff, robotic motion | Every point keyed; LINEAR interpolation; IK on swinging limbs | Fewer keys, BEZIER, FK on free limbs, physics pass |
 | Physics made it worse | Impossible blocking or missing contacts | `undo`, `lint_take`, fix, rerun once |
-| Cascadeur crashed | Long script, native video export, closing the visible tab from `execute_csc_code`, or a known shutdown crash in Qt | Reopen the last saved copy; tell the user which step was running |
+| Cascadeur crashed | Long script, native video export, closing a tab from `execute_csc_code`, or a known shutdown crash in Qt | Reopen the last saved copy; tell the user which step was running |
 | Unbaking or video mocap does nothing | They call Cascadeur's account server, and this setup runs signed out | Expected; `cascadeur_preflight` shows `signed_in`. Use imported clips or motion generation instead |
 
-Close tabs with `close_spare_tabs` only. It keeps the visible tab; removing that tab from a
-script crashes Cascadeur.
+Never close a tab from `execute_csc_code`: it crashed Cascadeur 2026.2.3 every time it was
+tried. `close_spare_tabs` saves everything and lists the spare tabs; ask the user to close
+them by hand when there are many.
 
 Before risky steps: `save_scene(project=..., take=..., new_version=True)`. After a crash, say which tool and arguments were
 running when it happened, so it can be reproduced.

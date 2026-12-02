@@ -143,8 +143,9 @@ for _s in _sm.scenes():
         break
 """
 
-# One tab per call, and never the visible one: removing the tab that is on screen from a
-# script crashed Cascadeur 2026.2.3 twice (access violation in Qt6Core.dll).
+# remove_application_scene crashed Cascadeur 2026.2.3 three times in one night (access
+# violation in Qt6Core.dll), for the visible tab and for a hidden one. So tabs are closed
+# from a script only when POPPET_CLOSE_TABS=1, one per call, and never the visible one.
 _CLOSE_ONE_TAB_CODE = """
 import csc, json
 _app = csc.app.get_application()
@@ -164,6 +165,14 @@ print(json.dumps({{'closed': _done, 'visible': _visible}}))
 ONLY_TAB = (
     "it is the only tab, and closing the tab that is on screen from a script crashes Cascadeur"
 )
+CLOSING_OFF = (
+    "closing tabs from a script is off because it crashed Cascadeur 2026.2.3. Close spare "
+    "tabs by hand, or set POPPET_CLOSE_TABS=1 to let scripts close them"
+)
+
+
+def tab_closing_enabled() -> bool:
+    return os.environ.get("POPPET_CLOSE_TABS", "0") in ("1", "true", "on")
 
 
 def _exec_json(code: str) -> dict:
@@ -191,6 +200,8 @@ def close_tab(name: str | None = None, path: str | None = None, show: str | None
     else the first other tab) and the removal runs as a separate call. The only open tab
     is left alone.
     """
+    if not tab_closing_enabled():
+        return {"closed": False, "why": CLOSING_OFF}
     state = open_tabs()
     want = os.path.normcase(os.path.abspath(path)) if path else None
     target = None
@@ -802,20 +813,34 @@ result = {{'switched': _hit is not None}}
 
 @mcp.tool()
 def close_spare_tabs() -> dict:
-    """Save every open scene, then close every tab except the visible one.
+    """Save every open scene, then list the spare tabs (and close them when that is on).
 
     Run it at the end of a step. Each ``load_scene`` opens a new tab and every tab
     holds memory; nine forgotten tabs held about 14 GB. Nothing is lost: all scenes
-    are saved to their own files first. The visible tab is never closed (closing it
-    from a script crashes Cascadeur), so switch to the scene you want to keep first.
+    are saved to their own files first.
+
+    Closing a tab from a script crashed Cascadeur 2026.2.3, so by default this only
+    saves and reports ``spare`` tabs for the user to close by hand. With
+    ``POPPET_CLOSE_TABS=1`` it closes them, one per call, and never the visible tab.
     """
     saved = _autosave()
     state = open_tabs()
-    closed = []
-    for tab, _path in state["tabs"]:
-        if tab != state["visible"] and close_tab(name=tab).get("closed"):
-            closed.append(tab)
-    return {"saved": saved, "closed": closed, "kept": state["visible"]}
+    spare = [tab for tab, _path in state["tabs"] if tab != state["visible"]]
+    if not tab_closing_enabled():
+        return {
+            "saved": saved,
+            "closed": [],
+            "kept": state["visible"],
+            "spare": spare,
+            "note": CLOSING_OFF,
+        }
+    closed = [tab for tab in spare if close_tab(name=tab).get("closed")]
+    return {
+        "saved": saved,
+        "closed": closed,
+        "kept": state["visible"],
+        "spare": [tab for tab in spare if tab not in closed],
+    }
 
 
 @mcp.tool()
