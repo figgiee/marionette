@@ -563,7 +563,10 @@ def digest_video(
         "duration_s": round(duration, 3),
         "source_fps": fps,
         "sheet": str(sheet),
-        "stills": [{"t": round(t, 3), "frame": fr} for t, fr in zip(times, source_frames)],
+        "stills": [
+            {"t": round(t - start, 3), "frame": fr, "path": str(path)}
+            for t, fr, path in zip(times, source_frames, stills)
+        ],
         "motion_energy": [round(v, 3) for v in sm],
         "energy_rate": energy_rate,
         "hold_times_s": [round(t - start, 3) for t in holds],

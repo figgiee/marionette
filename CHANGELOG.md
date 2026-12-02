@@ -19,6 +19,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 - `digest_video`, `digest_take` and `compare_digests`, plus the `reference` guide: read a
   reference video, image sequence, mocap or take whole (one numbered sheet, one timing
   chart), plan the move from it, and score a take against it.
+- `cascadeur-bench`: the tutorial benchmark. Tasks are Cascadeur's official tutorials; a
+  run has headless Claude animate a copy of the scene through this server, then scores
+  hard checks, the match against the tutorial's own result, a tutorial-vs-AI sheet, and an
+  optional vision review against a rubric.
 - Toolsets: only the `core` set (~35 tools) is on at start; `list_toolsets` and
   `enable_toolset` turn on the rest and notify the client (`tools.listChanged`).
   `CASCADEUR_MCP_TOOLSETS=all` restores every tool at start.

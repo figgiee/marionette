@@ -1,0 +1,25 @@
+# Creating a Walk Cycle in Cascadeur (official tutorial, 16:10).
+id = "walk_cycle"
+title = "Walk cycle"
+tutorial = "https://cascadeur.com/learn/tutorials"
+video = "https://www.youtube.com/watch?v=ymiWPjIhaqA"  # from the lesson's thumbnail; confirm
+level = 1
+scene = "samples/Cascy.casc"
+frames = [0, 32]  # TODO confirm: the tutorial's cycle length
+camera = "side_right"
+brief = """
+Make Cascy walk: one full walk cycle (left step and right step) that loops cleanly, the
+last frame matching the first. A relaxed, natural adult walk: heel strike, weight
+transfer onto the front foot, passing pose with the body at its highest, push-off from
+the toes, arms swinging opposite to the legs in arcs, a little hip and shoulder rotation,
+the head steady. Feet must not slide while planted.
+"""
+
+[reference]
+# Times in the tutorial video, in seconds. TODO: fill both after watching the tutorial.
+result_range_s = "TODO: [start, end] of the tutorial's finished walk playing back"
+source_range_s = ""  # the tutorial animates from poses, not from a reference clip
+
+[checks]
+planted_slide_cm = 1.0
+loop_tolerance_cm = 1.0

@@ -1,0 +1,73 @@
+"""``cascadeur-bench``: run the tutorial benchmark on this PC (Cascadeur must be open)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+from poppet_mcp import bench
+
+
+def _run_dir(task: dict, given: str | None) -> Path:
+    if given:
+        return Path(given)
+    return bench.bench_home() / "runs" / f"{task['id']}-{time.strftime('%Y%m%d-%H%M%S')}"
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="cascadeur-bench", description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("list", help="list tasks and what is still TODO in each")
+    for name, text in (
+        ("prepare", "download the tutorial, cut and digest its source and result clips"),
+        ("run", "let a headless Claude animate the task (then score it)"),
+        ("score", "score an existing run directory"),
+        ("judge", "vision-judge an existing run's side-by-side sheet"),
+    ):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("task")
+        if name != "prepare":
+            p.add_argument("--run-dir")
+        if name in ("run", "judge"):
+            p.add_argument("--model")
+        if name == "run":
+            p.add_argument("--max-turns", type=int, default=200)
+            p.add_argument("--no-score", action="store_true")
+            p.add_argument("--judge", action="store_true")
+    args = ap.parse_args(argv)
+
+    if args.cmd == "list":
+        for name in bench.task_paths():
+            task = bench.load_task(name)
+            todo = bench.todo_fields(task)
+            ready = "ready" if not todo else f"TODO: {', '.join(todo)}"
+            print(f"{name:20} {task['title']}  [{ready}]")
+        return 0
+    task = bench.load_task(args.task)
+    if args.cmd == "prepare":
+        print(json.dumps(bench.prepare(task), indent=1))
+        return 0
+    run_dir = _run_dir(task, getattr(args, "run_dir", None))
+    if args.cmd == "run":
+        print(json.dumps(bench.run_agent(task, run_dir, args.model, args.max_turns), indent=1))
+        if not args.no_score:
+            bench.score(task, run_dir)
+            print((run_dir / "report.md").read_text(encoding="utf-8"))
+        if args.judge:
+            print(json.dumps(bench.judge(task, run_dir, args.model), indent=1))
+        print(f"Run folder: {run_dir}")
+        return 0
+    if args.cmd == "score":
+        bench.score(task, run_dir)
+        print((run_dir / "report.md").read_text(encoding="utf-8"))
+        return 0
+    if args.cmd == "judge":
+        print(json.dumps(bench.judge(task, run_dir, args.model), indent=1))
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

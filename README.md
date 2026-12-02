@@ -121,6 +121,33 @@ The tools are the hands; these give the model the knowledge to use them well.
   `selection`, `scene`, `review`, `unreal`, `raw`) and `enable_toolset(name)` turns a set
   on mid-session. Set `CASCADEUR_MCP_TOOLSETS=all` to get every tool from the start.
 
+## The tutorial benchmark
+
+`cascadeur-bench` measures what matters: can the AI, through this server, get the
+result a person gets by following Cascadeur's own tutorials? Each task in
+[`src/poppet_mcp/bench/tasks/`](src/poppet_mcp/bench/tasks/) is one official tutorial.
+The tutorial's finished animation is the bar.
+
+```text
+cascadeur-bench list                  # tasks, and what is still TODO in each
+cascadeur-bench prepare walk_cycle    # download the tutorial, cut + digest its clips
+cascadeur-bench run walk_cycle        # headless Claude animates a copy of the scene, then score
+cascadeur-bench judge walk_cycle --run-dir <run>   # vision review against the rubric
+```
+
+A run is scored on four things:
+
+- **Hard checks:** no floor penetration, no sliding feet, no held STEP jumps, no pops, a
+  full physics pass, and a closed loop for cycles.
+- **The reference match:** `compare_digests` against the tutorial's result (timing,
+  supports, key poses, CoM range).
+- **A side-by-side sheet:** the tutorial's frames on top, the AI's below.
+- **What the agent did:** its tool calls, the guides it read, its errors and its cost.
+
+Everything lands in `%LOCALAPPDATA%\poppet\bench\runs\<task>-<time>\` (`report.md`,
+`scores.json`, `side_by_side.png`, `transcript.jsonl`). Needs Cascadeur open, `ffmpeg`, the
+`claude` CLI, and `yt-dlp` for `prepare`.
+
 ## Architecture
 
 ```

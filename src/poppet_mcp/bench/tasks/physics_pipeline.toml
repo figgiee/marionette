@@ -1,0 +1,24 @@
+# Physics Pipeline | Everything You Need to Know about AutoPhysics in Cascadeur (25:54,
+# Cascadeur 2025.1+). Blocking from an imported reference video, AutoPosing, auto and
+# manual interpolation, IK/FK, extra keys, then every AutoPhysics corrector, secondary
+# motion and the final snap.
+id = "physics_pipeline"
+title = "Physics pipeline: from a reference video to AutoPhysics"
+tutorial = "https://cascadeur.com/tutor/physicspipeline2025"
+video = "https://www.youtube.com/watch?v=QPPIxzbH1o8"  # from the lesson's thumbnail; confirm
+level = 2
+scene = "samples/Cascy.casc"  # TODO confirm the character the tutorial uses
+frames = [0, 90]  # TODO: the tutorial's frame range
+camera = "side_right"  # TODO: match the tutorial's view of its final playback
+brief = """
+TODO: one paragraph describing the move the tutorial animates (from its reference video),
+in plain words an animator would use: the action, its beats, where the weight goes.
+"""
+
+[reference]
+# Times in the tutorial video, in seconds. TODO: fill after watching the tutorial.
+source_range_s = "TODO: [start, end] of the reference video the tutorial imports"
+result_range_s = "TODO: [start, end] of the finished animation playing back"
+
+[checks]
+planted_slide_cm = 1.0

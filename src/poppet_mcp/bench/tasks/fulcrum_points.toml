@@ -1,0 +1,20 @@
+# All You Need to Know about Fulcrum Points (official tutorial, 5:42).
+id = "fulcrum_points"
+title = "Fulcrum points: supports that stay planted"
+tutorial = "https://cascadeur.com/learn/tutorials"
+video = "https://www.youtube.com/watch?v=oKfrD1GJ0qU"  # from the lesson's thumbnail; confirm
+level = 1
+scene = "samples/Cascy.casc"  # TODO confirm the character the tutorial uses
+frames = [0, 60]  # TODO: the tutorial's frame range
+camera = "side_right"
+brief = """
+TODO: the move the tutorial demonstrates fulcrum points on (which hands/feet are planted
+on which frames), in plain words.
+"""
+
+[reference]
+result_range_s = "TODO: [start, end] of the tutorial's finished example playing back"
+source_range_s = ""
+
+[checks]
+planted_slide_cm = 0.5
