@@ -299,6 +299,15 @@ def test_drag_says_when_only_the_point_moved_or_nothing_did(cascadeur):
     assert len(missed["drags"]) == 1  # no second try at a drag that did nothing
 
 
+def test_a_move_inside_the_tolerance_says_so_instead_of_blaming_the_frame(cascadeur):
+    # Live: 1.0 cm asked with tolerance 1.0 came back as "selected but did not move".
+    fake = cascadeur()
+    out = pt.drag_controller("hand_MainPoint_r", delta=[0, 1, 0], tolerance_cm=1.0)
+    assert out["dragged"] is False and out["reached"] and out["drags"] == []
+    assert "already 1.0 cm from the goal" in out["why"] and "tolerance_cm" in out["why"]
+    assert "autoposing_drag_start" not in [c for c, _ in fake.calls]
+
+
 def test_drag_wants_one_goal_and_a_real_point(cascadeur):
     cascadeur()
     with pytest.raises(ValueError, match="exactly one"):

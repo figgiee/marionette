@@ -645,7 +645,13 @@ def drag_controller(
                 "feet locked) has almost no room. Unlock what should give with "
                 "lock_controllers([...], locked=False), or move the pelvis first"
             )
-    if not dragged:
+    if not drags:
+        # No pass ran: the point was within tolerance before anything was pressed.
+        result["why"] = (
+            f"{point} is already {result['error_cm']} cm from the goal, inside tolerance_cm="
+            f"{tolerance_cm:g}, so nothing was dragged. Pass a smaller tolerance_cm to move it"
+        )
+    elif not dragged:
         problems = [
             d.get("problem") or d.get("why") for d in drags if d.get("problem") or d.get("why")
         ]
