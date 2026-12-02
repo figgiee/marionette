@@ -268,6 +268,40 @@ def test_a_keyed_walk_in_place_with_an_uneven_glide_still_reads_as_steps():
     assert support.count("L foot") > 15 and support.count("R foot") > 15
 
 
+def _live_walks():
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).parent / "data" / "walk_in_place_tracks.json"
+    return json.loads(path.read_text(encoding="utf-8"))["takes"]
+
+
+@pytest.mark.parametrize(
+    ("take", "belt_z", "slip_low", "slip_high"),
+    [
+        # Cascadeur's AI in-between on a treadmill walk: the stance foot holds, then snaps.
+        ("ai_inbetween_9keys", -2.32, 13.0, 18.0),
+        ("ai_inbetween_5keys", -2.58, 20.0, 22.0),
+        # The same kind of keys left on Bezier: an even glide.
+        ("bezier_11keys", -2.74, 2.5, 3.5),
+    ],
+)
+def test_real_in_place_walks_read_as_steps_with_their_slip(take, belt_z, slip_low, slip_high):
+    # Tracks sampled live from Cascy. Before: 26 of 49 frames "airborne" on the first, and
+    # the second passed the sliding check with a glide of 0 because its toes pivot in place.
+    tracks = _live_walks()[take]
+    points = list(tracks)
+    assert dg.estimate_belt(tracks, points) == pytest.approx([0.0, belt_z], abs=0.03)
+    d = dg.digest_tracks(tracks, list(range(49)), FPS, contact_points=points, in_place=True)
+    support = d["per_frame_support"]
+    assert "airborne" not in support  # one foot is always down in a walk
+    assert support.count("L foot") >= 12 and support.count("R foot") >= 12
+    # Left stance first, then right: frame 12 and frame 36 are the passing poses.
+    assert support[12] == "L foot" and support[36] == "R foot"
+    assert slip_low < d["in_place"]["worst_slip"]["cm"] < slip_high
+    assert "Worst slip against a steady glide" in d["chart"]
+
+
 def test_a_walk_that_travels_is_not_taken_for_one_in_place():
     tracks, frames = _jump()
     feet = ["foot_MainPoint_l", "foot_MainPoint_r"]

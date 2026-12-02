@@ -258,8 +258,51 @@ def _median(values: list[float]) -> float:
     return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
 
 
-# On a belt, a foot that slips against it at up to this share of the belt's speed is planted.
-BELT_SLIP_SHARE = 0.6
+# On a belt a low foot is planted unless it travels forward faster than this share of the
+# belt's speed. A swinging foot crosses the stride against the belt, so it moves forward at
+# about the belt's speed or more; a planted foot moves back, or is held, or slips a little.
+BELT_SWING_SHARE = 0.75
+
+
+def _longest_run(flags: list[bool]) -> tuple[int, int] | None:
+    best, start = None, None
+    for i, on in enumerate([*flags, False]):
+        if on and start is None:
+            start = i
+        elif not on and start is not None:
+            if best is None or i - 1 - start > best[1] - best[0]:
+                best = (start, i - 1)
+            start = None
+    return best
+
+
+def belt_contacts(
+    track: list[list[float]], belt: list[float], height_tol_cm: float = 3.0
+) -> list[bool]:
+    """Where a point is on the ground of a belt that moves ``belt`` (``[x, z]`` per sample).
+
+    Planted means low (within ``height_tol_cm`` of the point's lowest height) and not
+    swinging forward (see ``BELT_SWING_SHARE``). How fast the foot glides back does not
+    matter: a foot that holds and then snaps is still on the ground, and how far it strays
+    from the steady glide is the foot-slide check's business. A single frame out of a
+    planted run, with the point still low, is taken as planted (an overshoot coming back).
+    """
+    speed = math.hypot(*belt)
+    if not track or speed < 1e-6:
+        return [False] * len(track)
+    fwd = (-belt[0] / speed, -belt[1] / speed)
+    low = min(p[1] for p in track) + height_tol_cm
+    last = len(track) - 1
+    flags = []
+    for i, p in enumerate(track):
+        a, c = track[max(0, i - 1)], track[min(last, i + 1)]
+        span = max(1, min(last, i + 1) - max(0, i - 1))
+        forward = ((c[0] - a[0]) * fwd[0] + (c[2] - a[2]) * fwd[1]) / span
+        flags.append(p[1] <= low and forward <= BELT_SWING_SHARE * speed)
+    for i in range(1, last):
+        if not flags[i] and flags[i - 1] and flags[i + 1] and track[i][1] <= low:
+            flags[i] = True
+    return flags
 
 
 def estimate_belt(
@@ -267,29 +310,73 @@ def estimate_belt(
 ) -> list[float]:
     """The floor's speed under an in-place (treadmill) walk: ``[x, z]`` cm per sample.
 
-    On each step it takes the lowest foot that is on the ground before and after, and
-    returns the median of those moves. A walk that travels gives about zero; a walk in
-    place gives the steady backward glide of the planted feet.
+    It is how far each foot travels over its longest stretch on the ground, divided by
+    the length of that stretch, averaged over the feet. A walk that travels gives about
+    zero; a walk in place gives the backward glide of the planted feet. Net travel is
+    used, not the typical frame-to-frame move, because a keyed walk does not glide
+    evenly: measured on Cascy, Cascadeur's AI in-between holds the stance foot for eight
+    frames and then snaps it back, and the typical move of such a foot is zero.
+
+    Ankle points (``foot`` in the name) are used when there are any: a toe stays down and
+    pivots while the heel lifts, which is not the belt's speed.
     """
-    feet = [f for f in feet if f in tracks and tracks[f]]
-    if not feet:
+    feet = [f for f in feet if f in tracks and len(tracks[f]) > 1]
+    feet = [f for f in feet if "foot" in f.lower()] or feet
+
+    def net(flags_of) -> list[float]:
+        dx = dz = 0.0
+        steps = 0
+        for f in feet:
+            run = _longest_run(flags_of(f))
+            if run is None or run[1] - run[0] < 3:
+                continue
+            a, b = tracks[f][run[0]], tracks[f][run[1]]
+            dx, dz, steps = dx + b[0] - a[0], dz + b[2] - a[2], steps + run[1] - run[0]
+        return [dx / steps, dz / steps] if steps else [0.0, 0.0]
+
+    def low(f: str) -> list[bool]:
+        floor = min(p[1] for p in tracks[f]) + height_tol_cm
+        return [p[1] <= floor for p in tracks[f]]
+
+    # First every low frame, which also takes in the ends of the swing; then only the
+    # frames that are planted on a belt of that rough speed.
+    rough = net(low)
+    if math.hypot(*rough) < 1e-6:
         return [0.0, 0.0]
-    lows = {f: min(p[1] for p in tracks[f]) + height_tol_cm for f in feet}
-    n = min(len(tracks[f]) for f in feet)
-    dx, dz = [], []
-    for i in range(n - 1):
-        down = [f for f in feet if tracks[f][i][1] <= lows[f] and tracks[f][i + 1][1] <= lows[f]]
-        if not down:
-            continue
-        foot = min(down, key=lambda f: tracks[f][i][1])
-        dx.append(tracks[foot][i + 1][0] - tracks[foot][i][0])
-        dz.append(tracks[foot][i + 1][2] - tracks[foot][i][2])
-    return [_median(dx), _median(dz)] if dx else [0.0, 0.0]
+    return net(lambda f: belt_contacts(tracks[f], rough, height_tol_cm))
 
 
 def remove_belt(track: list[list[float]], belt: list[float]) -> list[list[float]]:
     """The same track on solid ground: the belt's glide taken back out, sample by sample."""
     return [[p[0] - belt[0] * i, p[1], p[2] - belt[1] * i] for i, p in enumerate(track)]
+
+
+def belt_slides(
+    track: list[list[float]],
+    belt: list[float],
+    frames: list[int],
+    tolerance_cm: float = 0.0,
+    height_tol_cm: float = 3.0,
+) -> list[dict[str, Any]]:
+    """Planted spans of a point on a belt, and how far it strays from the steady glide.
+
+    For each span of three frames or more that ``belt_contacts`` calls planted, the glide
+    is taken out and what is left is the slip: 0 for a foot that rides the belt, many
+    centimetres for one that is held and then snapped back. Spans that slip more than
+    ``tolerance_cm`` are returned as ``{"span": [first, last], "slide_cm": ...}``.
+    """
+    flags = belt_contacts(track, belt, height_tol_cm)
+    still = remove_belt(track, belt)
+    out = []
+    for first, last in spans(flags, list(range(len(flags)))):
+        if last - first < 3:
+            continue
+        xs = [still[i][0] for i in range(first, last + 1)]
+        zs = [still[i][2] for i in range(first, last + 1)]
+        drift = math.hypot(max(xs) - min(xs), max(zs) - min(zs))
+        if drift > tolerance_cm:
+            out.append({"span": [frames[first], frames[last]], "slide_cm": round(drift, 2)})
+    return out
 
 
 def _supports(
@@ -299,19 +386,22 @@ def _supports(
     fps: float,
     step: int,
     contact_speed_cm_s: float,
+    belt: list[float] | None = None,
 ) -> tuple[dict[str, list[bool]], list[str]]:
     # The ground is the lowest any contact point gets. A point that never comes within
     # GROUND_REACH_CM of it (a hand that stays up) is never a support; feet, toes and heels
-    # each use their own lowest height, so ankle and toe heights both work.
+    # each use their own lowest height, so ankle and toe heights both work. On a belt
+    # (a walk in place) "slow" means nothing, so a point is planted by ``belt_contacts``.
     ground = min((p[1] for c in contact_points for p in tracks[c]), default=0.0)
     raw = {}
     for p in contact_points:
         own = min(q[1] for q in tracks[p])
-        raw[p] = (
-            contact_flags(tracks[p], fps, step, speed_cm_s=contact_speed_cm_s)
-            if own <= ground + GROUND_REACH_CM
-            else [False] * n
-        )
+        if own > ground + GROUND_REACH_CM:
+            raw[p] = [False] * n
+        elif belt is not None:
+            raw[p] = belt_contacts(tracks[p], belt)
+        else:
+            raw[p] = contact_flags(tracks[p], fps, step, speed_cm_s=contact_speed_cm_s)
     limbs = {}
     for limb, members in _group_by_limb(contact_points).items():
         limbs[limb] = [any(raw[m][i] for m in members) for i in range(n)]
@@ -331,8 +421,10 @@ def digest_tracks(
 ) -> dict[str, Any]:
     """The whole take in one read: supports, phases, key pose candidates and curves.
 
-    ``in_place`` is for a walk or run on the spot, where planted feet glide back at a
-    steady speed: supports are then read with that glide removed. ``None`` detects it
+    ``in_place`` is for a walk or run on the spot, where planted feet glide back like on
+    a treadmill: a low foot is then a support unless it is swinging forward, and
+    ``in_place.worst_slip`` says how far the worst planted foot strays from a steady
+    glide (a foot that is held and then snapped back strays by many cm). ``None`` detects it
     (nothing counts as planted, yet the lowest foot moves at a steady speed).
     """
     n = len(frames)
@@ -345,16 +437,18 @@ def digest_tracks(
         speed = math.hypot(*found) * fps / step
         mostly_air = supports.count("airborne") > n / 2
         if speed > contact_speed_cm_s and (in_place or mostly_air):
-            moved = dict(tracks)
-            for p in contact_points:
-                moved[p] = remove_belt(tracks[p], found)
-            # A keyed walk does not glide at one exact speed: between keys a planted foot
-            # runs a little ahead of the belt or behind it. Up to BELT_SLIP_SHARE of the
-            # belt's speed that is still a planted foot (the foot-slide check measures the
-            # slip); a swinging foot moves against the belt at about twice its speed.
-            still = max(contact_speed_cm_s, BELT_SLIP_SHARE * speed)
-            limbs, supports = _supports(moved, contact_points, n, fps, step, still)
+            limbs, supports = _supports(
+                tracks, contact_points, n, fps, step, contact_speed_cm_s, belt=found
+            )
             belt = {"cm_per_frame": [round(v / step, 2) for v in found], "cm_s": round(speed, 1)}
+            ankles = [p for p in feet if "foot" in p.lower()] or feet
+            slips = {p: belt_slides(tracks[p], found, frames) for p in ankles}
+            worst = max(
+                ((sl["slide_cm"], p, sl["span"]) for p, found_ in slips.items() for sl in found_),
+                default=None,
+            )
+            if worst:
+                belt["worst_slip"] = {"point": worst[1], "span": worst[2], "cm": worst[0]}
     body = [sum(col) / len(col) for col in zip(*(speeds(t, fps, step) for t in tracks.values()))]
     body_s = smooth(body, 1)
     radius = max(2, round(0.12 * fps / step))  # ~4 frames at 30 fps
@@ -397,10 +491,17 @@ def take_chart(d: dict[str, Any]) -> str:
     sup = " | ".join(f"{r['span'][0]}-{r['span'][1]} {r['support']}" for r in d["supports"])
     lines.append(f"Supports    {sup}")
     if d.get("in_place"):
-        lines.append(
-            f"In place    planted feet glide at {d['in_place']['cm_s']:g} cm/s; "
-            "supports are read with that glide removed"
+        line = (
+            f"In place    planted feet glide back at {d['in_place']['cm_s']:g} cm/s; "
+            "a low foot counts as planted unless it swings forward"
         )
+        slip = d["in_place"].get("worst_slip")
+        if slip:
+            line += (
+                f". Worst slip against a steady glide: {slip['cm']:g} cm "
+                f"({slip['point']}, frames {slip['span'][0]}-{slip['span'][1]})"
+            )
+        lines.append(line)
     lines.append("Key poses   " + ", ".join(str(f) for f in d["key_pose_candidates"]))
     lines.append("Fastest     " + ", ".join(str(f) for f in d["fastest_frames"]))
     speed = d["body_speed_cm_s"]
@@ -590,7 +691,9 @@ def _video_energy(path: Path, start: float, end: float, rate: float) -> list[flo
     return _energy_from_gray([data[i * w * h : (i + 1) * w * h] for i in range(count)])
 
 
-def _video_stills(path: Path, start: float, end: float, count: int, out: Path) -> list[Path]:
+def _video_stills(
+    path: Path, start: float, end: float, count: int, out: Path, width: int = 480
+) -> list[Path]:
     out.mkdir(parents=True, exist_ok=True)
     rate = count / max(end - start, 1e-3)
     subprocess.run(
@@ -606,7 +709,8 @@ def _video_stills(path: Path, start: float, end: float, count: int, out: Path) -
             "-i",
             str(path),
             "-vf",
-            f"fps={rate:.6f},scale=480:-2",
+            # No wider than the source: scaling a small clip up only blurs it.
+            f"fps={rate:.6f},scale='min({int(width)},iw)':-2",
             "-frames:v",
             str(count),
             str(out / "still_%03d.png"),
@@ -625,6 +729,7 @@ def digest_video(
     start_s: float | None = None,
     end_s: float | None = None,
     out_dir: str | None = None,
+    still_width: int = 480,
 ) -> dict:
     """Digest a reference video or image folder whole: one numbered sheet plus a timing chart.
 
@@ -637,6 +742,8 @@ def digest_video(
 
     Next: plan the whole move from the chart (which poses on which frames, which
     contacts), then block it. ``compare_digests`` checks a take against this digest.
+    ``still_width`` is how wide the saved stills of a video are, in px (never wider than
+    the video); raise it when the stills will be looked at one by one.
     """
     src = Path(path)
     if not src.exists():
@@ -669,7 +776,7 @@ def digest_video(
         duration = end - start
         energy_rate = min(fps, 15.0)
         energy = _video_energy(src, start, end, energy_rate)
-        stills = _video_stills(src, start, end, frames, out / "stills")
+        stills = _video_stills(src, start, end, frames, out / "stills", still_width)
         step = duration / max(len(stills), 1)
         times = [start + i * step for i in range(len(stills))]
         source_frames = [round(t * fps) for t in times]

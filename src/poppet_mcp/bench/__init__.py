@@ -35,7 +35,15 @@ from typing import Any
 TASKS_DIR = Path(__file__).with_name("tasks")
 RUBRIC = Path(__file__).with_name("rubric.md")
 REQUIRED_KEYS = ("id", "title", "tutorial", "scene", "frames", "brief")
-CAMERAS = {"side_left", "side_right", "three_quarter", "front", "back", "game_topdown"}
+CAMERAS = {
+    "side_left",
+    "side_right",
+    "three_quarter",
+    "three_quarter_right",
+    "front",
+    "back",
+    "game_topdown",
+}
 
 # ----------------------------------------------------------------------------
 # Tasks
@@ -215,7 +223,10 @@ def prepare(task: dict[str, Any], frames: int = 24) -> dict[str, Any]:
             path = cut_clip(video, start, end, refs_dir(task) / f"{kind}.mp4")
         else:
             continue
-        d = dg.digest_video(str(path), frames=frames, out_dir=str(refs_dir(task) / kind))
+        # Full-size stills: the judge reads them cropped to the figure.
+        d = dg.digest_video(
+            str(path), frames=frames, out_dir=str(refs_dir(task) / kind), still_width=1280
+        )
         out[kind] = {"clip": str(path), "digest_json": d["digest_json"], "sheet": d["sheet"]}
         if rng and not isinstance(rng, str):
             out[kind]["cut_s"] = [round(start, 2), round(end, 2)]
@@ -469,6 +480,7 @@ def side_by_side(
     out: Path,
     labels: list[str],
     cell_width: int = 300,
+    ai_labels: list[str] | None = None,
 ) -> Path:
     """Two rows: the tutorial on top, the AI below, matching moments in each column."""
     from PIL import Image, ImageDraw
@@ -488,12 +500,13 @@ def side_by_side(
     gutter = 22
     sheet = Image.new("RGB", (cols * cell_width, 2 * (h + gutter)), (18, 18, 18))
     draw = ImageDraw.Draw(sheet)
-    for row, (name, stills) in enumerate((("Tutorial", ref_stills), ("AI", ai_stills))):
+    rows = (("Tutorial", ref_stills, labels), ("AI", ai_stills, ai_labels or labels))
+    for row, (name, stills, row_labels) in enumerate(rows):
         y = row * (h + gutter)
         for i in range(cols):
             img = cell(stills[i] if i < len(stills) else None, h)
             sheet.paste(img.crop((0, 0, cell_width, h)), (i * cell_width, y + gutter))
-            label = f"{name}  {labels[i]}" if i < len(labels) else name
+            label = f"{name}  {row_labels[i]}" if i < len(row_labels) else name
             draw.text((i * cell_width + 4, y + 4), label, fill=(235, 235, 235))
     out.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(out)
@@ -509,8 +522,10 @@ def foot_slides(
     """Planted spans where a foot skates, read from the rig's own foot and toe points.
 
     ``in_place`` is a walk on the spot: the steady backward glide of the planted feet is
-    taken out first, so only slipping against that glide counts. As in ``take_audit``, a
-    foot counts only when its toe slips in the same frames (a heel lifting is not a skate).
+    taken out first, so only slipping against that glide counts, and a foot is planted
+    while it is low and not swinging forward (a foot held still on a moving belt slides).
+    As in ``take_audit``, a foot counts only when its toe slips in the same frames (a heel
+    lifting is not a skate).
     Returns the slides per foot and the glide removed, in cm per frame ``[x, z]``.
     """
     from poppet_mcp import digest as dg
@@ -520,13 +535,15 @@ def foot_slides(
     feet = [p for p in mains if "foot" in p.lower()]
     toes = [p for p in mains if any(w in p.lower() for w in ("toe", "ball"))]
     belt = dg.estimate_belt(tracks, feet + toes) if in_place else [0.0, 0.0]
-    # On a belt a foot that slips at up to 60% of the belt's speed still counts as planted,
-    # so an uneven glide is caught as a slide instead of being read as a foot in the air.
-    still_cm = max(1.0, dg.BELT_SLIP_SHARE * math.hypot(*belt))
+    on_belt = math.hypot(*belt) > 1e-6
 
     def slides(name: str) -> list[dict]:
-        track = dict(zip(frames, dg.remove_belt(tracks[name], belt)))
-        return pass_tools.planted_slides(track, 3.0, still_cm, tolerance_cm)
+        if on_belt:
+            # On a belt a foot is planted while it is low and not swinging forward, however
+            # unevenly it glides: a foot that is held and then snapped back is a slide,
+            # not a foot in the air.
+            return dg.belt_slides(tracks[name], belt, frames, tolerance_cm)
+        return pass_tools.planted_slides(dict(zip(frames, tracks[name])), 3.0, 1.0, tolerance_cm)
 
     out = {}
     for foot in feet:
@@ -542,6 +559,48 @@ def foot_slides(
         if found:
             out[foot] = found
     return out, [round(v, 2) for v in belt]
+
+
+def left_heel_strike(supports: list[str]) -> int | None:
+    """The sample where the left foot comes down, read from per-frame supports of a loop."""
+
+    def left_down(label: str) -> bool:
+        return "L foot" in label or label == "both feet"
+
+    n = len(supports)
+    for i in range(n):
+        if left_down(supports[i]) and not left_down(supports[i - 1]):
+            return i
+    return None
+
+
+def loop_pairing(
+    task: dict[str, Any], take: dict[str, Any], motion_shift: float | None
+) -> dict[str, Any]:
+    """How a looping take is lined up with the tutorial's loop: ``shift`` and how it was found.
+
+    A tutorial still at fraction ``f`` of its loop is paired with the take at ``f + shift``.
+    When the task says where in the tutorial's loop the left heel strikes
+    (``reference.left_heel_strike_frac``), the take's own left heel strike is put on it, so
+    a column shows the same point of the stride in both rows. Without that mark the shift
+    comes from lining up the two motion curves, which for a walk in place is a guess (five
+    takes of one walk gave shifts from 0.09 to 0.99), and the pairing says so.
+    """
+    mark = (task.get("reference") or {}).get("left_heel_strike_frac")
+    supports = take.get("per_frame_support") or []
+    strike = left_heel_strike(supports) if supports else None
+    if isinstance(mark, (int, float)) and strike is not None and len(supports) > 1:
+        shift = (strike / (len(supports) - 1) - float(mark)) % 1.0
+        return {
+            "shift": round(shift, 3),
+            "aligned": True,
+            "how": "left heel strike on left heel strike",
+        }
+    return {
+        "shift": float(motion_shift or 0.0),
+        "aligned": False,
+        "how": "motion curves lined up; rough for a cycle in place",
+    }
 
 
 def matching_frames(fractions: list[float], frames: list[int]) -> list[int]:
@@ -631,7 +690,10 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         fractions = [s["t"] / ref["duration_s"] if ref["duration_s"] else 0 for s in ref["stills"]]
         fractions = [min(1.0, max(0.0, f)) for f in fractions]
         # For a loop, pair each tutorial still with the AI frame at the same point of the loop.
-        shift = match.get("phase_shift_frac") or 0.0
+        shift = 0.0
+        if is_loop(task):
+            result["pairing"] = loop_pairing(task, take_full, match.get("phase_shift_frac"))
+            shift = result["pairing"]["shift"]
         want = matching_frames([(f + shift) % 1.0 if shift else f for f in fractions], [a, b])
         render_dir = run_dir / "render"
         step = max(1, (b - a) // 48)
@@ -649,10 +711,14 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         ai = [by_frame[min(by_frame, key=lambda f: abs(f - w))] if by_frame else None for w in want]
         ref_stills = [Path(st["path"]) for st in ref["stills"]]
         labels = [f"{f:.0%}" for f in fractions]
+        # The AI row carries its own frame numbers: what the judge says about a column can
+        # then be checked against the take.
+        ai_labels = [f"frame {int(p.stem)}" if p else "missing" for p in ai]
         result["side_by_side"] = str(
-            side_by_side(ref_stills, ai, run_dir / "side_by_side.png", labels)
+            side_by_side(ref_stills, ai, run_dir / "side_by_side.png", labels, ai_labels=ai_labels)
         )
-        result["judge_pages"] = [str(p) for p in judge_pages(ref_stills, ai, run_dir, labels)]
+        pages = judge_pages(ref_stills, ai, run_dir, labels, ai_labels=ai_labels)
+        result["judge_pages"] = [str(p) for p in pages]
     else:
         result["reference_match"] = None
         result["note"] = "No prepared tutorial result: run `cascadeur-bench prepare` first."
@@ -788,6 +854,7 @@ def judge_pages(
     labels: list[str],
     per_page: int = JUDGE_PER_PAGE,
     page_width: int = JUDGE_PAGE_PX,
+    ai_labels: list[str] | None = None,
 ) -> list[Path]:
     """The side-by-side comparison as pages a vision model can read at full size.
 
@@ -802,10 +869,13 @@ def judge_pages(
     max_h = int(cell_w * 2.4)
     gutter = 22
     rows = []
-    for name, stills in (("Tutorial", list(ref_stills)), ("AI", list(ai_stills))):
+    for name, stills, row_labels in (
+        ("Tutorial", list(ref_stills), labels),
+        ("AI", list(ai_stills), ai_labels or labels),
+    ):
         first = next((p for p in stills if p and Path(p).exists()), None)
         if first is None:
-            rows.append((name, stills, None, cell_w * 9 // 16))
+            rows.append((name, stills, None, cell_w * 9 // 16, row_labels))
             continue
         w0, h0 = Image.open(first).size
         box = motion_box(stills) or [0.0, 0.0, 1.0, 1.0]
@@ -816,7 +886,7 @@ def judge_pages(
             max(int(box[1] * h0) + 1, int(box[3] * h0)),
         )
         aspect = (crop[3] - crop[1]) / (crop[2] - crop[0])
-        rows.append((name, stills, crop, min(max_h, max(1, int(cell_w * aspect)))))
+        rows.append((name, stills, crop, min(max_h, max(1, int(cell_w * aspect))), row_labels))
 
     def cell(path: Path | None, crop, h: int) -> Image.Image:
         tile = Image.new("RGB", (cell_w, h), (18, 18, 18))
@@ -835,18 +905,23 @@ def judge_pages(
     pages = []
     for start in range(0, cols, per_page):
         idx = list(range(start, min(cols, start + per_page)))
-        height = sum(h + gutter for _, _, _, h in rows)
+        height = sum(row[3] + gutter for row in rows)
         sheet = Image.new("RGB", (len(idx) * cell_w, height), (18, 18, 18))
         draw = ImageDraw.Draw(sheet)
         y = 0
-        for name, stills, crop, h in rows:
+        for name, stills, crop, h, row_labels in rows:
+            lines_at = [y + gutter + int(h * k) for k in (0.25, 0.5, 0.75)]
             for col, i in enumerate(idx):
                 sheet.paste(
                     cell(stills[i] if i < len(stills) else None, crop, h),
                     (col * cell_w, y + gutter),
                 )
-                label = f"{name}  {labels[i]}" if i < len(labels) else name
+                label = f"{name}  {row_labels[i]}" if i < len(row_labels) else name
                 draw.text((col * cell_w + 4, y + 4), label, fill=(235, 235, 235))
+            # The same three heights in every cell of the row: a hip that rises 6 cm moves a
+            # head by about 15 px, which the eye only catches against a fixed line.
+            for line_y in lines_at:
+                draw.line([(0, line_y), (sheet.width, line_y)], fill=(70, 110, 150), width=1)
             y += h + gutter
         path = out_dir / f"judge_page-{len(pages) + 1:02d}.png"
         sheet.save(path)
@@ -860,8 +935,25 @@ def judge_pages(
 # ----------------------------------------------------------------------------
 
 
-def judge_prompt(task: dict[str, Any], sheets: Path | list[Path]) -> str:
+def judge_prompt(
+    task: dict[str, Any], sheets: Path | list[Path], pairing: dict[str, Any] | None = None
+) -> str:
     sheets = [sheets] if isinstance(sheets, (str, Path)) else list(sheets)
+    paired = ""
+    if pairing and pairing.get("aligned"):
+        paired = (
+            "This is a loop. The AI row is lined up with the tutorial on the left heel "
+            "strike, so a column shows about the same point of the stride in both rows. "
+            "The AI row is labelled with its own frame numbers, and its loop wraps around: "
+            "the last frame is the same pose as the first."
+        )
+    elif pairing:
+        paired = (
+            "This is a loop, and the two rows are lined up only roughly: they may start at "
+            "different points of the stride, so do not compare column by column. Judge "
+            "each row as a whole cycle. The AI row is labelled with its own frame numbers, "
+            "and its loop wraps around: the last frame is the same pose as the first."
+        )
     if len(sheets) == 1:
         read = (
             f"Read the image {sheets[0]}. The top row is the tutorial (made by hand by a "
@@ -875,8 +967,9 @@ def judge_prompt(task: dict[str, Any], sheets: Path | list[Path]) -> str:
             "next image. In every image the top row is the tutorial (made by hand by a "
             "professional animator) and the bottom row the AI, at matching moments. Each "
             "row is cropped to its own figure, so the two rows may be framed differently: "
-            "judge the poses and the motion, not the framing. Read every image before you "
-            "score."
+            "judge the poses and the motion, not the framing. Three thin blue lines cross "
+            "each row at fixed heights: use them to see how much the head and hips rise and "
+            "fall from one still to the next. Read every image before you score."
         )
     return "\n".join(
         [
@@ -884,6 +977,7 @@ def judge_prompt(task: dict[str, Any], sheets: Path | list[Path]) -> str:
             "",
             f"Task: {task['title']}. Brief: {task['brief'].strip()}",
             read,
+            *([paired] if paired else []),
             "Answer with only the JSON object described above.",
         ]
     )
@@ -909,7 +1003,12 @@ def judge(task: dict[str, Any], run_dir: Path, model: str | None = None) -> dict
     claude = shutil.which("claude")
     if not claude:
         raise RuntimeError("the claude CLI is not on PATH")
-    cmd = [claude, "-p", judge_prompt(task, pages or sheet), "--allowedTools", "Read"]
+    pairing = None
+    scores = run_dir / "scores.json"
+    if scores.exists():
+        pairing = json.loads(scores.read_text(encoding="utf-8")).get("pairing")
+    prompt = judge_prompt(task, pages or sheet, pairing)
+    cmd = [claude, "-p", prompt, "--allowedTools", "Read"]
     if model:
         cmd += ["--model", model]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=True)

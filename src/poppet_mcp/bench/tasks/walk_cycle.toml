@@ -9,7 +9,10 @@ video = "https://www.youtube.com/watch?v=ymiWPjIhaqA"  # confirmed: "Creating a 
 level = 1
 scene = "samples/Cascy.casc"
 frames = [0, 48]  # one cycle: two steps of 24 frames at 30 fps (the tutorial's final timeline 0-96 holds two)
-camera = "three_quarter"  # the final playback is seen from the front three-quarter, walking in place
+# The final playback is seen from the front three-quarter, walking in place. Read on the
+# judge pages of five takes: "three_quarter" showed the AI row mirrored against the
+# tutorial, so the task uses the view from the other side.
+camera = "three_quarter_right"
 brief = """
 Make Cascy walk in place, as the tutorial does: one full walk cycle, a left step and a right
 step of 24 frames each, that loops cleanly with the last frame matching the first. The body
@@ -27,6 +30,10 @@ arcs, a little hip and shoulder counter-rotation, the head steady.
 result_range_s = [942.0, 968.9]  # the finished walk looping uninterrupted, grey render, no UI
 source_range_s = ""  # the tutorial animates from poses, not from a reference clip
 loops = true  # prepare cuts one cycle from the start; the comparison lines up the phase
+# Where in that one cycle (0 to 1) the character's own left heel strikes the floor. With it
+# the judge's pages pair the take with the tutorial stride for stride; without it the pairing
+# is a rough guess from the motion curves. To be read off the reference stills.
+# left_heel_strike_frac = 0.0
 
 [checks]
 in_place = true  # planted feet glide back steadily; only slipping against that glide counts

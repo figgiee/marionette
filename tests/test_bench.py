@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -46,7 +47,8 @@ def _fake_prepare(monkeypatch, tmp_path):
         calls["cuts"].append((out.stem, round(start, 2), round(end, 2)))
         return out
 
-    def digest_video(path, frames, out_dir):
+    def digest_video(path, frames, out_dir, still_width=480):
+        calls["still_width"] = still_width
         return {"digest_json": f"{out_dir}/digest.json", "sheet": f"{out_dir}/sheet.png"}
 
     monkeypatch.setattr(bench, "download_tutorial", download)
@@ -70,6 +72,7 @@ def test_prepare_cuts_one_pass_of_a_looping_result(monkeypatch, tmp_path):
     # 942.0-968.9 s of the walk on repeat becomes one 49-frame pass at 30 fps.
     assert calls["cuts"] == [("result", 942.0, 943.63)]
     assert out["result"]["cut_s"] == [942.0, 943.63]
+    assert calls["still_width"] == 1280  # the judge reads these stills cropped to the figure
     calls["cuts"].clear()
     bench.prepare(bench.load_task("physics_pipeline"))  # already one loop: kept as given
     assert ("result", 1530.4, 1533.4) in calls["cuts"] and ("source", 994.6, 997.5) in calls["cuts"]
@@ -221,6 +224,61 @@ def test_the_judge_reads_the_figure_at_a_size_it_can_see(tmp_path):
     assert "carries on in the next image" in prompt
 
 
+def test_a_loop_is_lined_up_on_the_left_heel_strike_when_the_task_marks_it():
+    # 49 samples; the left foot comes down at sample 12.
+    supports = (
+        ["R foot"] * 12 + ["both feet"] * 2 + ["L foot"] * 22 + ["both feet"] + ["R foot"] * 12
+    )
+    assert bench.left_heel_strike(supports) == 12
+    # A loop that starts with the left foot already down: its strike is where it lands again.
+    assert bench.left_heel_strike(["L foot"] * 20 + ["R foot"] * 20 + ["L foot"] * 9) == 40
+    assert bench.left_heel_strike(["both feet"] * 5) is None
+
+    take = {"per_frame_support": supports}
+    marked = {"reference": {"left_heel_strike_frac": 0.5}}
+    pairing = bench.loop_pairing(marked, take, motion_shift=0.36)
+    # The tutorial's strike at 50% of its loop meets the take's at 12/48 = 25%.
+    assert pairing == {
+        "shift": 0.75,
+        "aligned": True,
+        "how": "left heel strike on left heel strike",
+    }
+    assert bench.matching_frames([(0.5 + pairing["shift"]) % 1.0], [0, 48]) == [12]
+
+    # No mark in the task: the motion-curve shift is used, and called rough.
+    rough = bench.loop_pairing({"reference": {}}, take, motion_shift=0.36)
+    assert rough["shift"] == 0.36 and rough["aligned"] is False
+
+    task = {"title": "Walk cycle", "brief": "walk"}
+    assert "lined up with the tutorial on the left heel strike" in bench.judge_prompt(
+        task, [Path("a.png"), Path("b.png")], pairing
+    )
+    told = bench.judge_prompt(task, [Path("a.png"), Path("b.png")], rough)
+    assert "do not compare column by column" in told and "own frame numbers" in told
+
+
+def test_the_ai_row_carries_its_own_frame_numbers(tmp_path):
+    from PIL import Image
+
+    stills = [_walker(tmp_path / f"{i:04d}.png", 300 + i * 12) for i in range(3)]
+    pages = bench.judge_pages(
+        stills,
+        stills,
+        tmp_path / "run",
+        ["0%", "50%", "100%"],
+        ai_labels=["frame 17", "frame 41", "frame 17"],
+    )
+    labelled = Image.open(pages[0])
+    same = bench.judge_pages(stills, stills, tmp_path / "plain", ["0%", "50%", "100%"])
+    # The label strip of the AI row differs; the tutorial row's does not.
+    w, h = labelled.size
+    plain = Image.open(same[0])
+    top = (0, 0, w, 22)
+    ai_strip = (0, h // 2, w, h // 2 + 22)
+    assert labelled.crop(top).tobytes() == plain.crop(top).tobytes()
+    assert labelled.crop(ai_strip).tobytes() != plain.crop(ai_strip).tobytes()
+
+
 def test_stills_that_do_not_move_are_not_cropped(tmp_path):
     stills = [_walker(tmp_path / f"{i}.png", 300) for i in range(3)]
     assert bench.motion_box(stills) is None
@@ -296,6 +354,24 @@ def test_in_place_walk_slides_only_when_the_glide_is_uneven():
     slides, _ = bench.foot_slides(uneven, frames, 1.0, in_place=True)
     assert set(slides) == {"foot_MainPoint_l", "foot_MainPoint_r"}
     assert slides["foot_MainPoint_l"][0]["slide_cm"] > 3.0
+
+
+def test_a_held_then_snapped_stance_foot_fails_the_sliding_check():
+    # Live: this take (5 keys filled by Cascadeur's AI in-between) passed the sliding check
+    # with a measured glide of 0, because its stance foot is held for eight frames at a
+    # time and its toes pivot in place. It slides 21 cm against its own steady glide.
+    from tests.test_digest import _live_walks
+
+    walks, frames = _live_walks(), list(range(49))
+    slides, belt = bench.foot_slides(walks["ai_inbetween_5keys"], frames, 1.0, in_place=True)
+    assert belt == [-0.02, -2.58]
+    assert slides["foot_MainPoint_l"][0]["slide_cm"] > 20 and "foot_MainPoint_r" in slides
+
+    even, _ = bench.foot_slides(walks["bezier_11keys"], frames, 1.0, in_place=True)
+    held, _ = bench.foot_slides(walks["ai_inbetween_9keys"], frames, 1.0, in_place=True)
+    # Bezier keys glide evenly (3 cm of ease-in at heel strike), the AI in-between does not.
+    assert even["foot_MainPoint_l"][0]["slide_cm"] < 3.5
+    assert held["foot_MainPoint_l"][0]["slide_cm"] > 13
 
 
 def test_the_agent_is_sealed_to_the_mcp(monkeypatch, tmp_path):
