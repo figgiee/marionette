@@ -8,6 +8,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Added
 
+- The bench renders a take again when some frames come out at another size than the rest,
+  and stops the score if they still do. Live, frames 0-6 of one render came out as a small
+  viewport box: the judge page showed the take as a speck and no video was written.
 - Camera preset `three_quarter_right_high` (looking down about 22 degrees), now the walk
   task's camera: the tutorial's playback looks down on the character, our renders were
   from chest height.

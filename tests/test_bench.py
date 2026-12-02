@@ -809,3 +809,30 @@ def test_the_yardstick_is_the_next_pass_lined_up_by_its_cut(tmp_path, monkeypatc
         bench.yardstick({"id": "t"}, {"digest_json": "", "tutorial_against_itself": stored})
         == stored
     )
+
+
+def test_a_render_with_frames_of_another_size_is_rendered_again(tmp_path):
+    # Live E21: frames 0-6 came out 640x480 in a render of 1280x720 frames.
+    from PIL import Image
+
+    calls = []
+
+    def render(glitch_frames):
+        def go():
+            calls.append(1)
+            for f in range(10):
+                small = f in glitch_frames and len(calls) == 1
+                Image.new("RGB", (640, 480) if small else (1280, 720)).save(
+                    tmp_path / f"{f:04d}.png"
+                )
+
+        return go
+
+    bench.render_whole(render(range(7)), tmp_path)
+    assert len(calls) == 2 and bench.odd_sized_frames(tmp_path) == []
+
+    def always_odd():
+        Image.new("RGB", (640, 480)).save(tmp_path / "0003.png")
+
+    with pytest.raises(RuntimeError, match=r"frames \[3\]"):
+        bench.render_whole(always_odd, tmp_path)
