@@ -23,6 +23,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   run has headless Claude animate a copy of the scene through this server, then scores
   hard checks, the match against the tutorial's own result, a tutorial-vs-AI sheet, and an
   optional vision review against a rubric.
+- `cascadeur-bench parity`: tutorial-parity checks T1-T8, one capability each (reach,
+  crouch, grounded physics, jump arc, in-between, penetration cleaning, unbaking, video
+  mocap), with pass bars in centimetres. Sign-in-only features report `blocked`.
 - Toolsets: only the `core` set (~35 tools) is on at start; `list_toolsets` and
   `enable_toolset` turn on the rest and notify the client (`tools.listChanged`).
   `CASCADEUR_MCP_TOOLSETS=all` restores every tool at start.

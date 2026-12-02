@@ -16,6 +16,24 @@ def _run_dir(task: dict, given: str | None) -> Path:
     return bench.bench_home() / "runs" / f"{task['id']}-{time.strftime('%Y%m%d-%H%M%S')}"
 
 
+def _parity(only: list[str] | None, given: str | None) -> int:
+    from poppet_mcp.bench import parity
+
+    run_dir = (
+        Path(given)
+        if given
+        else bench.bench_home() / "runs" / (f"parity-{time.strftime('%Y%m%d-%H%M%S')}")
+    )
+    results = parity.run_parity(run_dir, only)
+    (run_dir / "parity.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
+    for r in results:
+        why = f"  ({r['why']})" if r.get("why") else ""
+        print(f"{r['id']}  {r['status']:13} {r['check']}{why}")
+    passed = sum(r["status"] == "pass" for r in results)
+    print(f"{passed}/{len(results)} pass. Details: {run_dir / 'parity.json'}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="cascadeur-bench", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -36,8 +54,13 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--max-turns", type=int, default=200)
             p.add_argument("--no-score", action="store_true")
             p.add_argument("--judge", action="store_true")
+    p = sub.add_parser("parity", help="single-capability checks T1-T8 from the tutorials")
+    p.add_argument("--only", nargs="*", help="check IDs to run, e.g. T3 T4")
+    p.add_argument("--run-dir")
     args = ap.parse_args(argv)
 
+    if args.cmd == "parity":
+        return _parity(args.only, args.run_dir)
     if args.cmd == "list":
         for name in bench.task_paths():
             task = bench.load_task(name)

@@ -1,0 +1,144 @@
+"""Tutorial-parity checks: point lookup, the parabola fit, a check's logic, and the runner."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from poppet_mcp.bench import cli, parity
+
+NAMES = [
+    "Center of Mass",
+    "pelvis_MainPoint",
+    "chest_MainPoint",
+    "clavicle_MainPoint_r",
+    "hand_MainPoint_r",
+    "hand_r",  # a joint, not a MainPoint
+    "foot_MainPoint_l",
+    "foot_MainPoint_r",
+]
+
+
+def test_find_point_wants_a_main_point_with_every_part():
+    assert parity.find_point(NAMES, "hand", "_r") == "hand_MainPoint_r"
+    assert parity.find_point(NAMES, "foot", "_l") == "foot_MainPoint_l"
+    assert parity.find_point(NAMES, "head") is None
+
+
+def test_parabola_error_is_zero_on_a_true_arc_and_grows_with_a_kink():
+    arc = [100 + 8 * t - 0.5 * t * t for t in range(15)]
+    assert parity.parabola_error(arc) == pytest.approx(0.0, abs=1e-6)
+    kinked = list(arc)
+    kinked[7] += 6.0
+    assert parity.parabola_error(kinked) > 3.0
+    assert parity.parabola_error([1.0, 2.0]) == 0.0
+
+
+class FakeScene:
+    """Points stay where they are keyed; nothing else follows (what a script gets today)."""
+
+    def __init__(self):
+        self.names = NAMES
+        self.pelvis = "pelvis_MainPoint"
+        self.at = {n: [0.0, 100.0, 0.0] for n in NAMES}
+        self.at["foot_MainPoint_l"] = [10.0, 8.0, 0.0]
+        self.at["foot_MainPoint_r"] = [-10.0, 8.0, 0.0]
+
+    def pos(self, points, frame):
+        return {p: list(self.at[p]) for p in points}
+
+
+def _fake_server(scene, monkeypatch, follow=None):
+    def set_pos(name, frame, x, y, z):
+        scene.at[name] = [x, y, z]
+        for other, dy in (follow or {}).items():
+            scene.at[other][1] += dy
+
+    srv = SimpleNamespace(
+        set_current_frame=lambda f: None,
+        set_controller_position=set_pos,
+        run_autoposing=lambda: {},
+    )
+    monkeypatch.setattr(parity, "_srv", lambda: srv)
+
+
+def test_reach_fails_when_only_the_hand_moves(monkeypatch):
+    scene = FakeScene()
+    _fake_server(scene, monkeypatch)
+    out = parity.check_reach(scene)
+    assert out["passed"] is False
+    assert out["measured"]["hand_error_cm"] == 0.0
+    assert out["measured"]["moved_cm"]["chest_MainPoint"] == 0.0
+
+
+def test_reach_passes_when_the_body_follows(monkeypatch):
+    scene = FakeScene()
+    follow = {"clavicle_MainPoint_r": 4.0, "chest_MainPoint": 2.5}
+    _fake_server(scene, monkeypatch, follow=follow)
+    assert parity.check_reach(scene)["passed"] is True
+
+
+def test_run_parity_reports_every_status(monkeypatch, tmp_path):
+    sample = tmp_path / "Cascy.casc"
+    sample.write_text("scene", encoding="utf-8")
+    from poppet_mcp import bench
+
+    monkeypatch.setattr(bench, "find_scene", lambda spec: sample)
+    monkeypatch.setenv("POPPET_LEDGER", str(tmp_path / "ledger.json"))
+
+    class Opened:
+        def __init__(self, sample, run_dir, check_id):
+            self.check_id = check_id
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def broken(scene):
+        raise LookupError("rig points not found: ['hand']")
+
+    monkeypatch.setattr(parity, "Scene", Opened)
+    monkeypatch.setattr(
+        parity,
+        "CHECKS",
+        {
+            "T1": ("passes", lambda s: {"passed": True, "measured": {"x": 1}}),
+            "T2": ("fails", lambda s: {"passed": False, "measured": {}}),
+            "T3": ("breaks", broken),
+            "T7": ("needs a login", None),
+        },
+    )
+    preflight = {"problems": ["Cascadeur login expired: sign in again"]}
+    monkeypatch.setattr(
+        parity, "_pt", lambda: SimpleNamespace(cascadeur_preflight=lambda: preflight)
+    )
+
+    results = parity.run_parity(tmp_path / "run")
+    assert [r["status"] for r in results] == ["pass", "fail", "error", "blocked"]
+    assert results[0]["measured"] == {"x": 1} and "passed" not in results[0]
+    assert "rig points not found" in results[2]["why"]
+    assert "login" in results[3]["why"]
+
+    only = parity.run_parity(tmp_path / "run", only=["T2"])
+    assert [r["id"] for r in only] == ["T2"]
+
+    preflight["problems"] = []
+    assert parity.run_parity(tmp_path / "run", only=["T7"])[0]["status"] == "not automated"
+
+
+def test_cli_parity_writes_parity_json(monkeypatch, tmp_path, capsys):
+    rows = [{"id": "T3", "check": "grounded physics", "status": "pass", "measured": {}}]
+    monkeypatch.setattr(parity, "run_parity", lambda run_dir, only: rows)
+    (tmp_path / "run").mkdir()
+    assert cli.main(["parity", "--only", "T3", "--run-dir", str(tmp_path / "run")]) == 0
+    assert json.loads((tmp_path / "run" / "parity.json").read_text(encoding="utf-8")) == rows
+    assert "1/1 pass" in capsys.readouterr().out
+
+
+def test_every_check_has_a_table_row():
+    for cid in parity.CHECKS:
+        assert f"\n{cid} " in parity.__doc__

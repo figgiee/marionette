@@ -1,0 +1,367 @@
+"""Tutorial-parity checks: can the MCP do, by script, what a tutorial step does by hand?
+
+The tutorial tasks judge a whole animation. These checks judge single capabilities, each
+taken from a step in Cascadeur's own documentation or tutorials, with a pass bar in
+numbers. Each one runs on a fresh copy of the Cascy sample (61 frames, frame 30 edited)
+and closes its tab afterwards. ``cascadeur-bench parity`` runs them all.
+
+Each line: what a person gets by hand, then the pass bar.
+
+T1 reach: drag the hand up 30 cm; shoulder and chest follow, feet stay.
+   Hand within 1 cm of target, clavicle and chest each move 2+ cm, feet under 1 cm.
+T2 crouch: drag the pelvis down 25 cm; hips hinge, knees bend, feet stay.
+   Feet under 1 cm, chest leans 5+ cm further forward, knees at most 10 cm past the toes.
+T3 grounded physics: planted feet as fulcrums, AutoPhysics snapped.
+   Full physics pass recorded, planted feet move under 0.5 cm, CoM over the feet.
+T4 jump arc: the airborne centre of mass follows a parabola.
+   CoM over the airborne frames within 2 cm of a fitted parabola.
+T5 two-pose in-between: two key poses become a natural transition.
+   Keys unchanged within 0.5 cm, in-betweens 2+ cm off linear and changed by the tool.
+T6 penetration cleaning: limbs pushed out of the floor.
+   No hand, foot, head or pelvis point below the floor afterwards.
+T7 unbaking: a baked clip becomes keys. Needs a Cascadeur sign-in; blocked without one.
+T8 video mocap: a video becomes a rough animation. Needs a sign-in and a 787 MB download.
+
+Status on Cascadeur 2026.2.3 (2026-12-02): T1 and T2 fail because AutoPosing can't be
+driven from a script; T3 passes once AutoPhysics is switched on; T5 and T6 run but had not
+been measured; T7 and T8 are blocked by the expired sign-in.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import shutil
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+FRAMES = 61
+EDIT = 30
+
+
+def _srv():
+    from poppet_mcp import server
+
+    return server
+
+
+def _pt():
+    from poppet_mcp import pipeline_tools
+
+    return pipeline_tools
+
+
+def find_point(names: list[str], *parts: str) -> str | None:
+    """The first MainPoint whose lowercase name contains every part (``"hand", "_r"``)."""
+    for name in names:
+        low = name.lower()
+        if "mainpoint" in low and all(p in low for p in parts):
+            return name
+    return None
+
+
+_CLOSE_CODE = """
+import csc, os
+_sm = csc.app.get_application().get_scene_manager()
+_want = os.path.normcase(os.path.abspath({path!r}))
+_closed = []
+for _s in list(_sm.scenes()):
+    _p = _s.get_path_name() or ''
+    if _s.name() == {name!r} or (_p and os.path.normcase(os.path.abspath(_p)) == _want):
+        _closed.append(_s.name())
+        _sm.remove_application_scene(_s)
+result = _closed
+"""
+
+
+def _close_tab(name: str, path: Path) -> None:
+    """Close the check's own tab (matched by name or file), never any other."""
+    _srv()._call("exec_csc", code=_CLOSE_CODE.format(name=name, path=str(path)), _ledger_edit=False)
+
+
+class Scene:
+    """A fresh 61-frame copy of the sample, pinned, closed again on exit."""
+
+    def __init__(self, sample: Path, run_dir: Path, check_id: str):
+        self.path = run_dir / f"{check_id}.casc"
+        shutil.copy2(sample, self.path)
+        self.tab: str | None = None
+
+    def __enter__(self) -> Scene:
+        srv, pt = _srv(), _pt()
+        srv.load_scene(str(self.path))
+        self.tab = srv.get_scene_info().get("scene_name") or self.path.name
+        pt.use_scene(self.tab)
+        self.names = [o["name"] for o in pt._scall("objects_list")["objects"] if o.get("name")]
+        self.pelvis = find_point(self.names, "pelvis")
+        if self.pelvis:
+            p = self.pos([self.pelvis], 0)[self.pelvis]
+            srv.set_controller_position(self.pelvis, FRAMES - 1, *p)
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        try:
+            _srv().save_scene(str(self.path))
+            _pt().use_scene(None)
+            if self.tab:
+                _close_tab(self.tab, self.path)
+        except Exception:  # pragma: no cover - cleanup must not hide the check's result
+            pass
+
+    def pos(self, points: list[str], frame: int) -> dict[str, list[float]]:
+        tracks = _pt()._sample(points, frame, frame, 1)
+        return {p: tracks[p][0] for p in points}
+
+    def track(self, points: list[str], a: int = 0, b: int = FRAMES - 1) -> dict[str, list]:
+        return _pt()._sample(points, a, b, 1)
+
+
+def _moved(before: dict[str, list[float]], after: dict[str, list[float]]) -> dict[str, float]:
+    return {k: round(math.dist(before[k], after[k]), 2) for k in before}
+
+
+def _need(scene: Scene, spec: dict[str, tuple[str, ...]]) -> dict[str, str]:
+    found = {key: find_point(scene.names, *parts) for key, parts in spec.items()}
+    missing = [k for k, v in found.items() if v is None]
+    if missing:
+        raise LookupError(f"rig points not found: {missing}")
+    return found  # type: ignore[return-value]
+
+
+def check_reach(scene: Scene) -> dict[str, Any]:
+    p = _need(
+        scene,
+        {
+            "hand": ("hand", "_r"),
+            "clavicle": ("clavicle", "_r"),
+            "chest": ("chest",),
+            "foot_l": ("foot", "_l"),
+            "foot_r": ("foot", "_r"),
+        },
+    )
+    pts = list(p.values())
+    before = scene.pos(pts, EDIT)
+    target = [before[p["hand"]][0], before[p["hand"]][1] + 30.0, before[p["hand"]][2]]
+    _srv().set_current_frame(EDIT)
+    _srv().set_controller_position(p["hand"], EDIT, *target)
+    _srv().run_autoposing()
+    after = scene.pos(pts, EDIT)
+    moved = _moved(before, after)
+    hand_err = round(math.dist(after[p["hand"]], target), 2)
+    passed = (
+        hand_err <= 1.0
+        and moved[p["clavicle"]] >= 2.0
+        and moved[p["chest"]] >= 2.0
+        and max(moved[p["foot_l"]], moved[p["foot_r"]]) < 1.0
+    )
+    return {"passed": passed, "measured": {"hand_error_cm": hand_err, "moved_cm": moved}}
+
+
+def check_crouch(scene: Scene) -> dict[str, Any]:
+    p = _need(
+        scene,
+        {
+            "chest": ("chest",),
+            "foot_l": ("foot", "_l"),
+            "foot_r": ("foot", "_r"),
+            "calf_l": ("calf", "_l"),
+            "toe_l": ("toe", "_l"),
+        },
+    )
+    pts = [scene.pelvis, *p.values()]
+    before = scene.pos(pts, EDIT)
+    pel = before[scene.pelvis]
+    _srv().set_current_frame(EDIT)
+    _srv().set_controller_position(scene.pelvis, EDIT, pel[0], pel[1] - 25.0, pel[2])
+    _srv().run_autoposing()
+    after = scene.pos(pts, EDIT)
+    moved = _moved(before, after)
+    lean_before = before[p["chest"]][2] - before[scene.pelvis][2]
+    lean_after = after[p["chest"]][2] - after[scene.pelvis][2]
+    knee_past_toe = after[p["calf_l"]][2] - after[p["toe_l"]][2]
+    feet = max(moved[p["foot_l"]], moved[p["foot_r"]])
+    passed = feet < 1.0 and lean_after - lean_before >= 5.0 and knee_past_toe <= 10.0
+    return {
+        "passed": passed,
+        "measured": {
+            "feet_moved_cm": feet,
+            "chest_lean_gain_cm": round(lean_after - lean_before, 2),
+            "knee_past_toe_cm": round(knee_past_toe, 2),
+            "moved_cm": moved,
+        },
+    }
+
+
+def check_grounded_physics(scene: Scene) -> dict[str, Any]:
+    from poppet_mcp import pass_ledger, rig_tools
+
+    p = _need(scene, {"foot_l": ("foot", "_l"), "foot_r": ("foot", "_r")})
+    com = next((n for n in scene.names if n.lower() == "center of mass"), None)
+    span = [[0, FRAMES - 1]]
+    rig_tools.setup_contacts({p["foot_l"]: span, p["foot_r"]: span})
+    before = scene.track([p["foot_l"], p["foot_r"]])
+    report = _pt().physics_pass([p["foot_l"], p["foot_r"]], 0, FRAMES - 1)
+    after = scene.track([p["foot_l"], p["foot_r"], *([com] if com else [])])
+    slide = max(
+        math.dist(a, b) for k in (p["foot_l"], p["foot_r"]) for a, b in zip(before[k], after[k])
+    )
+    inside = None
+    if com:
+        xs = [q[0] for k in (p["foot_l"], p["foot_r"]) for q in after[k]]
+        zs = [q[2] for k in (p["foot_l"], p["foot_r"]) for q in after[k]]
+        inside = all(
+            min(xs) - 5 <= c[0] <= max(xs) + 5 and min(zs) - 15 <= c[2] <= max(zs) + 15
+            for c in after[com]
+        )
+    done = "physics" not in pass_ledger.status(_pt().scene_key()).get("missing", {})
+    passed = bool(report.get("counts_as_physics_pass")) and slide < 0.5 and inside is not False
+    return {
+        "passed": passed and done,
+        "measured": {
+            "counts_as_physics_pass": report.get("counts_as_physics_pass"),
+            "ledger_physics_done": done,
+            "planted_feet_moved_cm": round(slide, 2),
+            "com_over_feet": inside,
+            "steps": [
+                {k: s.get(k) for k in ("step", "ran", "toggles", "recovered")}
+                for s in report["steps"]
+            ],
+        },
+    }
+
+
+def parabola_error(heights: list[float]) -> float:
+    """Largest distance (cm) from the best-fit parabola through ``heights``."""
+    n = len(heights)
+    if n < 3:
+        return 0.0
+    import numpy as np
+
+    t = np.arange(n, dtype=float)
+    coeffs = np.polyfit(t, np.asarray(heights, dtype=float), 2)
+    return float(np.max(np.abs(np.polyval(coeffs, t) - heights)))
+
+
+def check_jump_arc(scene: Scene) -> dict[str, Any]:
+    from poppet_mcp import rig_tools
+
+    p = _need(scene, {"foot_l": ("foot", "_l"), "foot_r": ("foot", "_r")})
+    com = next((n for n in scene.names if n.lower() == "center of mass"), scene.pelvis)
+    lift = {20: 0.0, 30: 35.0, 40: 0.0}
+    for frame, up in lift.items():
+        for name in (scene.pelvis, p["foot_l"], p["foot_r"]):
+            base = scene.pos([name], 0)[name]
+            _srv().set_controller_position(name, frame, base[0], base[1] + up, base[2])
+    rig_tools.setup_contacts({p["foot_l"]: [[0, 21], [39, 60]], p["foot_r"]: [[0, 21], [39, 60]]})
+    _pt().physics_pass([com], 0, FRAMES - 1)
+    heights = [q[1] for q in scene.track([com], 23, 37)[com]]
+    err = round(parabola_error(heights), 2)
+    return {"passed": err <= 2.0, "measured": {"parabola_error_cm": err, "airborne": [23, 37]}}
+
+
+def check_inbetween(scene: Scene) -> dict[str, Any]:
+    from poppet_mcp import rig_tools
+
+    p = _need(scene, {"hand": ("hand", "_r"), "foot_l": ("foot", "_l"), "foot_r": ("foot", "_r")})
+    names = [scene.pelvis, p["hand"], p["foot_l"], p["foot_r"]]
+    start = scene.pos(names, 0)
+    end = {k: [v[0], v[1], v[2] + 40.0] for k, v in start.items()}
+    end[p["hand"]][1] += 40.0
+    for k, v in end.items():
+        _srv().set_controller_position(k, FRAMES - 1, *v)
+    _srv().set_controller_position(p["hand"], 0, *start[p["hand"]])
+    before = scene.track(names)
+    _pt().select_interval(0, FRAMES - 1)
+    run = rig_tools.run_action("View.Inbetweening_Run", wait_sec=5.0)
+    track = scene.track(names)
+    key_drift = max(
+        max(math.dist(track[k][0], start[k]), math.dist(track[k][-1], end[k])) for k in names
+    )
+    off_linear = changed = 0.0
+    for k in names:
+        for i in range(1, FRAMES - 1):
+            f = i / (FRAMES - 1)
+            lin = [a + (b - a) * f for a, b in zip(start[k], end[k])]
+            off_linear = max(off_linear, math.dist(track[k][i], lin))
+            changed = max(changed, math.dist(track[k][i], before[k][i]))
+    # Cascadeur's own interpolation already curves, so the tool must also have changed
+    # something: otherwise the "natural transition" is just the default curve.
+    passed = key_drift <= 0.5 and off_linear >= 2.0 and changed >= 0.5
+    return {
+        "passed": passed,
+        "measured": {
+            "key_drift_cm": round(key_drift, 2),
+            "max_off_linear_cm": round(off_linear, 2),
+            "changed_by_inbetweening_cm": round(changed, 2),
+            "log": [line for line in run.get("log", []) if "nbetween" in line][-3:],
+        },
+    }
+
+
+def check_penetration(scene: Scene) -> dict[str, Any]:
+    p = _need(scene, {"hand": ("hand", "_r")})
+    h = scene.pos([p["hand"]], EDIT)[p["hand"]]
+    _srv().set_controller_position(p["hand"], EDIT, h[0], -10.0, h[2])
+    _pt().physics_pass([p["hand"]], 0, FRAMES - 1, steps=["collision_cleaning"])
+    extra = [find_point(scene.names, *parts) for parts in (("foot", "_l"), ("foot", "_r"))]
+    extra.append(find_point(scene.names, "head"))
+    checked = [n for n in (p["hand"], scene.pelvis, *extra) if n]
+    lows = {k: round(min(q[1] for q in v), 2) for k, v in scene.track(checked).items()}
+    return {"passed": all(v >= -0.5 for v in lows.values()), "measured": {"lowest_cm": lows}}
+
+
+def _login_blocked() -> str | None:
+    pre = _pt().cascadeur_preflight()
+    problems = [x for x in pre.get("problems", []) if "login" in x.lower()]
+    return problems[0] if problems else None
+
+
+CHECKS: dict[str, tuple[str, Callable[[Scene], dict[str, Any]] | None]] = {
+    "T1": ("reach: drag the hand up 30 cm, the body follows", check_reach),
+    "T2": ("crouch: drag the pelvis down 25 cm, hips hinge", check_crouch),
+    "T3": ("grounded physics: fulcrum feet, AutoPhysics snapped", check_grounded_physics),
+    "T4": ("jump arc: airborne CoM follows a parabola", check_jump_arc),
+    "T5": ("two-pose in-between: a natural transition", check_inbetween),
+    "T6": ("penetration cleaning: limbs out of the floor", check_penetration),
+    "T7": ("unbaking: a baked clip becomes keys", None),
+    "T8": ("video mocap: a video becomes an animation", None),
+}
+
+
+def run_parity(run_dir: Path, only: list[str] | None = None) -> list[dict[str, Any]]:
+    """Run the checks (all, or the IDs in ``only``) and return one result per check.
+
+    Each result has ``status``: pass, fail, error (the check itself broke; ``why`` says
+    how), blocked (needs something the PC lacks, such as a sign-in) or not automated.
+    """
+    from poppet_mcp import bench
+
+    sample = bench.find_scene("samples/Cascy.casc")
+    run_dir.mkdir(parents=True, exist_ok=True)
+    # The checks' own ledger, and no autosave: each Scene saves its copy on exit.
+    os.environ.setdefault("POPPET_LEDGER", str(run_dir / "pass-ledger.json"))
+    os.environ.setdefault("POPPET_AUTOSAVE", "0")
+    results = []
+    for cid, (name, fn) in CHECKS.items():
+        if only and cid not in only:
+            continue
+        started = time.time()
+        entry: dict[str, Any] = {"id": cid, "check": name}
+        try:
+            if fn is None:
+                blocked = _login_blocked()
+                entry["status"] = "blocked" if blocked else "not automated"
+                entry["why"] = blocked or "needs a supervised run; see the module table"
+            else:
+                with Scene(sample, run_dir, cid) as scene:
+                    out = fn(scene)
+                entry["status"] = "pass" if out.pop("passed") else "fail"
+                entry.update(out)
+        except Exception as exc:
+            entry["status"] = "error"
+            entry["why"] = f"{type(exc).__name__}: {exc}"
+        entry["seconds"] = round(time.time() - started, 1)
+        results.append(entry)
+    return results
