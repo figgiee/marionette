@@ -411,3 +411,14 @@ def test_the_frame_a_heel_lands_on_is_not_read_as_slip():
     # a foot that skids inside its stance is still caught
     skid = [[0.0, 0.0, 30.0 - 4.0 * f - (3.0 if f >= 6 else 0.0)] for f in frames]
     assert dg.belt_slides(skid, belt, frames, 0.0, 1.0, 0.0, trim=1)[0]["slide_cm"] == 3.0
+
+
+def test_compare_takes_a_known_shift_for_a_loop():
+    ref = {"duration_s": 1.0, "motion_energy": [math.sin(6.283 * i / 50) ** 2 for i in range(50)]}
+    take = dict(ref, motion_energy=ref["motion_energy"][10:] + ref["motion_energy"][:10])
+    found = dg.compare(ref, take, cyclic=True)
+    # sin^2 repeats every half cycle: the search can't tell 0.8 from 0.3
+    assert found["phase_shift_frac"] in (0.3, 0.8)
+    assert dg.compare(ref, take, cyclic=True, shift_frac=0.8)["phase_shift_frac"] == 0.8
+    held = dg.compare(ref, take, cyclic=True, shift_frac=0.8)
+    assert held["motion_curve_correlation"] > 0.99

@@ -650,13 +650,20 @@ def _best_shift(ref: list[float], take: list[float]) -> int:
 
 
 def compare(
-    reference: dict[str, Any], take: dict[str, Any], bins: int = 100, cyclic: bool = False
+    reference: dict[str, Any],
+    take: dict[str, Any],
+    bins: int = 100,
+    cyclic: bool = False,
+    shift_frac: float | None = None,
 ) -> dict[str, Any]:
     """Score how well a take follows a reference, on what both digests have.
 
     ``cyclic`` is for loops (a walk cycle, a clip the tutorial plays on repeat): the take
     may start anywhere in the loop, so it is first shifted to line up best with the
     reference, and key pose distances wrap around. ``phase_shift_frac`` says by how much.
+    ``shift_frac`` sets that shift instead of searching for it, for a loop whose alignment
+    is known another way (a walk's left heel strike put on the tutorial's): a walk's two
+    steps are mirror images, so its motion curve fits about as well half a cycle off.
     """
     out: dict[str, Any] = {"checks": {}}
     rd, td = reference.get("duration_s") or 0, take.get("duration_s") or 0
@@ -668,7 +675,10 @@ def compare(
     if rc and tc:
         rr, tr = resample(rc, bins), resample(tc, bins)
         if cyclic:
-            shift = _best_shift(rr, tr)
+            if shift_frac is None:
+                shift = _best_shift(rr, tr)
+            else:
+                shift = round((shift_frac % 1.0) * bins) % bins
             out["phase_shift_frac"] = round(shift / bins, 3)
         r = _pearson(rr, _roll(tr, shift))
         out["motion_curve_correlation"] = None if r is None else round(r, 3)
