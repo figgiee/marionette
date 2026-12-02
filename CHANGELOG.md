@@ -16,6 +16,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 - `search_cascadeur_api` and `get_cascadeur_api`: search Cascadeur's shipped `.pyi` stubs
   and bundled scripts on this PC, then read exact signatures (`CASCADEUR_DIR` overrides
   the install location).
+- `cascadeur_guide("posing")`: the `block_poses` pose spec (it was only written down in
+  `posing.py`, which a model working through the server cannot read), what makes a pose read
+  as alive, a walk cycle in numbers, and how to close a loop before the last physics pass.
+  The `block_poses` docstring lists every pose key too.
 - `save_scene(project=..., take=...)` files a scene as
   `Documents/Cascadeur/poppet-projects/<project>/<take>-v01.casc`. Routine saves replace the
   latest version and `new_version=True` starts the next; names that say nothing (`scene`,
@@ -60,6 +64,8 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   visible tab and for a hidden one. `close_spare_tabs` now saves every scene and lists the
   spare tabs. `POPPET_CLOSE_TABS=1` turns closing back on: one tab per call, never the
   visible one.
+- A failed `set_pose_keys` names the step that failed (keying a point, keying the layers,
+  updating the rig, interpolation), not just the last point it touched.
 - `set_pose_keys` and `block_poses` grow the clip before keying a frame past its end. On a
   1-frame scene they used to fail with "the modify callback failed".
 - The API search reads the most recently installed Cascadeur when two versions sit side

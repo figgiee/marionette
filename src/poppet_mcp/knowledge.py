@@ -60,7 +60,9 @@ def read_guide(topic: str) -> str:
         "fulcrum": "contacts",
         "fulcrums": "contacts",
         "physics": "autophysics",
-        "posing": "autoposing",
+        "poses": "posing",
+        "block_poses": "posing",
+        "walk": "posing",
         "collisions": "collision",
     }
     name = aliases.get(name, name)
@@ -75,7 +77,8 @@ def cascadeur_guide(topic: str | None = None) -> dict:
     """How Cascadeur works and how to use it well. Read before using a feature you don't know.
 
     Without ``topic``: the list of topics. Topics: ``workflow`` (the animator's loop and
-    the golden rules), ``autoposing``, ``contacts`` (fulcrum points, fixation),
+    the golden rules), ``autoposing``, ``posing`` (the ``block_poses`` pose spec, a walk
+    cycle in numbers, closing a loop), ``contacts`` (fulcrum points, fixation),
     ``autophysics``, ``collision``, ``ik_fk`` (key types and arcs), ``timing`` (animation
     principles), ``api`` (the csc Python API and crash-safe scripting), ``troubleshooting``.
     """

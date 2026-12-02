@@ -1,0 +1,81 @@
+# Blocking whole-body poses (`block_poses`)
+
+`block_poses` (toolset `blocking`) turns a short pose spec into a position for every body
+point, keeping the rig's bone lengths. It does exactly what the spec says and nothing more:
+a spec that gives only the pelvis, hands and feet makes an upright torso with a walking
+pair of legs under it. **The life of a pose is in the optional keys.** Use them.
+
+## The pose spec
+
+Units are cm, Y is up, the character faces +Z at rest and its left is +X. Rotations are
+`[yaw, pitch, roll]` in degrees: yaw turns to the character's left, positive pitch leans
+forward (for a foot: toes down), positive roll lifts the left side.
+
+| Key | What it is |
+|---|---|
+| `pelvis` (required) | `[x, y, z]` world position of the pelvis point |
+| `hand_l`, `hand_r`, `foot_l`, `foot_r` (required) | world positions of the wrists and ankles |
+| `pelvis_rot` | hips: yaw for the stride, roll for the hip drop |
+| `stomach_rot`, `chest_rot` | spine, each relative to the part below: lean, twist, side bend |
+| `neck_rot`, `head_rot` | relative to the part below; `head_world` sets the head absolutely |
+| `clav_l`, `clav_r` | shoulder lift and reach, relative to the chest |
+| `elbow_l/r`, `knee_l/r` | direction the elbow or knee points (a vector, not a position) |
+| `hand_rot_l/r` | wrist, relative to the forearm; `hand_world_l/r` is absolute |
+| `foot_rot_l/r` | absolute foot rotation: heel strike is toes up (negative pitch) |
+| `toe_l`, `toe_r` | toe bend in degrees, for push-off |
+
+Measure the rig before choosing numbers: `get_rig_rest()` reports the ankle and hip heights.
+An ankle at the rest ankle height is a flat foot on the floor. A foot target further from
+the hip than the leg is long straightens the leg fully and pulls the foot short, which pops.
+
+## What makes a pose read as alive
+
+- **Hips and shoulders oppose each other.** When the hips turn one way, the chest turns the
+  other. Give both `pelvis_rot` and `chest_rot` on every key.
+- **The spine is never a straight pole.** Lean into the direction of travel, and spread a
+  bend across `stomach_rot` and `chest_rot` instead of putting it all in one.
+- **Arms never hang.** Hands at their rest positions are the clearest sign of a machine.
+  Swing them, bend the elbows a little, and offset left from right.
+- **The head stays level** while the body moves under it: counter the chest with `neck_rot`.
+- **Weight is over the supporting foot.** Shift the pelvis sideways over the planted foot
+  and lower it when the leg takes load.
+- **No twins.** Left and right sides in the same pose on the same frame look symmetrical
+  and dead.
+
+## A walk cycle, as starting numbers
+
+Take `L` = the rest hip height (the leg length). One step is half the cycle. These are
+ranges to start from for a relaxed adult walk; render and adjust.
+
+| Pose | When (of one step) | Legs | Hips and spine | Arms |
+|---|---|---|---|---|
+| Contact | 0 | front heel `0.35-0.45 L` ahead of the pelvis, toes up 15-25°; back foot the same distance behind, heel lifted, toes bent 20-30° | pelvis about `0.04 L` below standing; `pelvis_rot` yaw 5-8° toward the front leg; `chest_rot` yaw 8-12° the other way; lean forward 3-5° | hand opposite the front leg `0.25-0.35 L` ahead of the shoulder, elbow bent; the other hand `0.2-0.3 L` behind |
+| Down | about 1/8 | front foot flat, knee bends to take the weight; back toes leave the floor | pelvis at its lowest, about `0.06 L` below standing, shifted 2-3 cm toward the front foot | arms at their widest |
+| Passing | 1/2 | support leg nearly straight under the pelvis; swing foot beside it, lifted about `0.1 L`, knee bent | pelvis rising; yaw near 0; hip on the swing side drops 3-5° (roll) | hands pass the hips, elbows still slightly bent |
+| Up | about 3/4 | support heel lifts, pushing off the toes; swing leg reaches forward | pelvis at its highest, at or just above standing | arms swinging through to the other side |
+| Contact | 1 | the mirror of the first contact | mirror | mirror |
+
+- The second step is the first with left and right swapped, and yaw and roll negated.
+- **Walking in place** (a treadmill walk): the pelvis stays over one spot and each planted
+  foot slides straight back at one steady speed from contact to push-off. Give the planted
+  foot evenly spaced positions along Z on its keys.
+- Offsets sell it: let the chest twist peak a frame or two after the hips, and the hand a
+  frame or two after the chest, instead of everything hitting its extreme on one frame.
+
+## A loop has to close before the last physics pass
+
+1. Key the last frame with **the same pose spec as frame 0**, in the same `block_poses`
+   call as the rest, on exactly the last frame of the clip. `block_poses` grows the clip to
+   the last key you give it, so a key past the end makes a longer clip.
+2. Mark both ends so the physics pass keeps them: `set_autophysics_frames([first, last],
+   priority_frame=True)`.
+3. Run `physics_pass`, then check the loop (`digest_take`, or compare the two frames with
+   `get_rig_rest(frame=...)`).
+4. If the pass opened the loop, fix the keys and run the pass again. Do not re-key the last
+   frame after the final pass: that edit makes the pass out of date, and exports refuse.
+
+## Then look
+
+`review_sheet` from the side and from a three-quarter view. Check, in this order: does the
+torso lean and twist, do the arms swing through a clear arc, is the stride long enough to
+read, does the pelvis rise and fall. Numbers passing is not the same as a walk that reads.

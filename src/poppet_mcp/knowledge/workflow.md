@@ -22,7 +22,9 @@ ballistic flight) and the **cleanup tools** (foot sliding, collisions). Your job
    up, anticipation, apex, landing), as whole-body poses. AutoPosing does not re-pose the
    body from a script, so read `cascadeur_guide("autoposing")` first. Then let Cascadeur's
    AI fill between the keys (`View.Inbetweening_RunMotionGeneration` on an interval with 2+
-   keys). Review blocking with STEP interpolation, then switch to BEZIER.
+   keys). Review blocking with STEP interpolation, then switch to BEZIER. With
+   `block_poses`, read `cascadeur_guide("posing")` first: the spine twist, the lean and the
+   arm swing are optional keys, and it shows how to close a loop before the physics pass.
 4. **Timing.** Spacing sells weight. Fewer frames = fast and light, more = slow and heavy.
    Ease in and out of holds; arcs for swinging limbs (FK keys). See `cascadeur_guide("timing")`
    and `cascadeur_guide("ik_fk")`.

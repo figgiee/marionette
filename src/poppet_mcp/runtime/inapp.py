@@ -2389,27 +2389,32 @@ def _d_pose_keys_set(params, scene):
             f = int(fs)
             ids = set()
             for name, p in keys[fs].items():
-                at.update(frame=f, point=name)
+                at.update(step=f"keying {name!r} at frame {f}")
                 node = update.get_object_by_id(objs[name]).root_group().node_deep("Position")
                 if node is None:
                     raise ValueError(f"{name!r} has no Position channel; key a point controller")
                 node.set_value(np.asarray(p, dtype=float), f)
                 ids.add(node.data_id())
                 written["values"] += 1
+            at.update(step=f"setting a key on every layer at frame {f}")
             for lid in layer_ids:
                 le.set_fixed_interpolation_or_key_if_need(lid, f, True)
+            at.update(step=f"fixing interpolation at frame {f}")
             model.set_fixed_interpolation_if_need(ids, f)
+            at.update(step=f"updating the rig at frame {f}")
             updater.run_update(ids, f)
             written["frames"] += 1
         if interp is not None:
+            at.update(step=f"setting {str(interp_name).upper()} interpolation")
             _apply_interpolation(scene, le, [int(f) for f in keys], interp)
             written["interpolation"] = str(interp_name).upper()
+        at.update(step="normalising sections")
         le.normalize_sections(scene)
 
     try:
         _checked_modify(scene, params.get("title") or "cascadeur-mcp pose keys", mod, update=True)
     except RuntimeError as exc:
-        where = f" while keying {at['point']!r} at frame {at['frame']}" if at else ""
+        where = f" while {at['step']}" if at else ""
         raise RuntimeError(f"{exc}{where}. Nothing was keyed; the scene is unchanged.") from exc
     return written
 
