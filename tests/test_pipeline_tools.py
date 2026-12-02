@@ -695,3 +695,37 @@ def test_lint_reads_a_walk_in_place_against_its_glide():
     tracks["foot_MainPoint_l"] = held
     slips = [p for p in lint_tracks(tracks, *args, in_place=True) if "why" in p]
     assert slips and slips[0]["drift_cm"] > 20 and "steady glide" in slips[0]["why"]
+
+
+def test_lint_in_place_measures_an_ankle_contact_at_its_heel():
+    # Live at the tutorial's pace: ankles keyed exactly on the glide, yet the heel skated
+    # while the foot rolled flat. The ankle is never what touches the floor.
+    from poppet_mcp.motion_checks import heel_stand_ins, lint_tracks
+
+    frames = list(range(13))
+    heel = [[13.0, 2.4, 20.0 - 4.0 * f] for f in frames]  # rides the floor at one speed
+    # The ankle travels over the heel as the foot rolls flat: 5 cm behind it at the strike.
+    ankle = [[13.0, 11.7, 23.0 - 5.0 * max(0, 3 - f) / 3 - 4.0 * f] for f in frames]
+    tracks = {
+        "pelvis_MainPoint": [[0.0, 94.0, 0.0]] * 13,
+        "foot_MainPoint_l": ankle,
+        "foot_Self0Point_l": heel,
+    }
+    contacts = {"foot_MainPoint_l": [[0, 12]], "toe_MainPoint_l": [[3, 12]]}
+    heels = heel_stand_ins(contacts, set(tracks))
+    assert heels == {"foot_MainPoint_l": "foot_Self0Point_l"}
+    assert heel_stand_ins(contacts, {"foot_MainPoint_l"}) == {}  # a rig without heel points
+    args = (frames, contacts, "pelvis_MainPoint", 1.0889)
+    at_ankle = [p for p in lint_tracks(tracks, *args, in_place=True) if "why" in p]
+    assert at_ankle and at_ankle[0]["drift_cm"] > 2
+    assert not [
+        p for p in lint_tracks(tracks, *args, in_place=True, measured_at=heels) if "why" in p
+    ]
+    # and a heel that skates is named as such
+    tracks["foot_Self0Point_l"] = [
+        [13.0, 2.4, 20.0 - 4.0 * f - (3.0 if f < 3 else 0)] for f in frames
+    ]
+    skate = [p for p in lint_tracks(tracks, *args, in_place=True, measured_at=heels) if "why" in p]
+    assert skate and "measured at its heel, foot_Self0Point_l" in skate[0]["why"]
+    # standing still is still checked on the point that was named
+    assert lint_tracks(tracks, *args, measured_at=heels)[0]["point"] == "foot_MainPoint_l"
