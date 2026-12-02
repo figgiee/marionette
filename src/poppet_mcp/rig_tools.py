@@ -15,6 +15,7 @@ tab of Cascadeur 2026.2.3 on 2026-11-11.
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -407,6 +408,42 @@ def finger_keys(
     return out
 
 
+def finger_controllers(names: list[str]) -> dict[str, str]:
+    """Map this module's finger names to the rig's own finger box controllers.
+
+    The shipped names are Unreal's (``index_01_Box_l``). Cascadeur's own sample Cascy calls
+    the same controller ``f_index1_Box_l``, and ``pose_fingers`` keyed nothing on it. A
+    controller matches when its name holds the finger, the segment number (``1`` or
+    ``01``) and ``_Box_<side>``, with or without a prefix.
+    """
+    out: dict[str, str] = {}
+    for side in "lr":
+        for finger in ("thumb", *FINGERS):
+            for seg in (1, 2, 3):
+                want = re.compile(rf"(?:^|_){finger}_?0?{seg}_Box_{side}$", re.IGNORECASE)
+                found = sorted((n for n in names if want.search(n)), key=len)
+                if found:
+                    out[f"{finger}_0{seg}_Box_{side}"] = found[0]
+    return out
+
+
+def _rig_fingers(wanted: list[str]) -> dict[str, str]:
+    """``wanted`` (this module's names) mapped to the open rig's controllers, or an error
+    that says what the rig calls its fingers."""
+    names = [o["name"] for o in pt._scall("objects_list").get("objects", []) if o.get("name")]
+    rig = finger_controllers(names)
+    missing = [n for n in wanted if n not in rig]
+    if missing:
+        boxes = sorted(n for n in names if "_Box_" in n)[:12]
+        raise ValueError(
+            f"this rig has no finger controller for {', '.join(missing[:6])}"
+            f"{' ...' if len(missing) > 6 else ''}. Its box controllers start: "
+            f"{', '.join(boxes) or 'none'}. Key them directly with set_controller_rotation, "
+            "or name them like index_01_Box_l / f_index1_Box_l."
+        )
+    return {n: rig[n] for n in wanted}
+
+
 @mcp.tool()
 def pose_fingers(
     side: str,
@@ -416,7 +453,7 @@ def pose_fingers(
     thumb: list[float] | None = None,
     spread: float | None = None,
     per_finger: dict[str, list[float]] | None = None,
-    rest_file: str | None = "ue5_quinn",
+    rest_file: str | None = "auto",
     base_frame: int = 0,
 ) -> dict:
     """Key a hand shape on ``side`` (``"l"``/``"r"``) at ``frames``.
@@ -427,19 +464,38 @@ def pose_fingers(
     for the thumb's three segments, ``spread`` = degrees between neighbouring
     fingers, and ``per_finger`` = {"index": [a, b, c], ...} overrides.
 
-    Angles are absolute from the open rest hand: ``rest_file`` names a captured
-    finger rest pose (``"ue5_quinn"`` ships; capture another rig with
-    ``capture_finger_rest``). With ``rest_file=None`` they are applied on top of
-    the hand at ``base_frame``. Local Z flexes, local Y spreads.
+    Works on rigs that name their finger controllers Unreal's way (``index_01_Box_l``)
+    or Cascadeur's (``f_index1_Box_l``, the Cascy sample). Local Z flexes (positive
+    closes), local Y spreads.
+
+    Angles are measured from an open rest hand. ``rest_file="auto"`` uses the shipped
+    ``ue5_quinn`` rest pose on an Unreal-named rig, and on any other rig applies the
+    angles on top of the hand at ``base_frame`` (so ``base_frame`` should hold the
+    untouched rest hand). Name a rest pose captured with ``capture_finger_rest`` to use
+    that, or pass ``None`` to always build on ``base_frame``.
+
+    A hand left in the rest pose through a whole shot reads as a stiff paddle: give a
+    walk or run ``relaxed`` at least, a little tighter as the arm swings forward.
     """
     keys = finger_keys(side, preset, curl, thumb, spread, per_finger)
-    params: dict[str, Any] = {"keys": {str(int(f)): keys for f in frames}, "base_frame": base_frame}
+    rig = _rig_fingers(list(keys))
+    unreal_names = all(rig[n] == n for n in keys)
+    if rest_file == "auto":
+        rest_file = "ue5_quinn" if unreal_names else None
+    named = {rig[n]: v for n, v in keys.items()}
+    params: dict[str, Any] = {
+        "keys": {str(int(f)): named for f in frames},
+        "base_frame": base_frame,
+    }
     if rest_file:
         path = pt.DATA_DIR / f"{rest_file}_fingers_rest.json"
         data = json.loads((path if path.exists() else Path(rest_file)).read_text(encoding="utf-8"))
-        params["base_quaternions"] = {n: q for n, q in data["quaternions"].items() if n in keys}
+        params["base_quaternions"] = {
+            rig[n]: q for n, q in data["quaternions"].items() if n in keys
+        }
     result = pt._scall("local_rotation_keys_set", **params)
     result["controllers"] = len(keys)
+    result["measured_from"] = rest_file or f"the hand at frame {base_frame}"
     return result
 
 
@@ -447,13 +503,16 @@ def pose_fingers(
 def capture_finger_rest(save_to: str, frame: int = 0) -> dict:
     """Save every finger controller's local rotation at ``frame`` as a rest pose for
     pose_fingers. Run it on a freshly loaded, unanimated rig."""
-    names = [
+    wanted = [
         f"{f}_{s}_Box_{side}"
         for side in "lr"
         for f in ("thumb", *FINGERS)
         for s in ("01", "02", "03")
     ]
-    q = pt._scall("local_rotations_get", object_names=names, frame=frame)["quaternions"]
+    rig = _rig_fingers(wanted)
+    got = pt._scall("local_rotations_get", object_names=list(rig.values()), frame=frame)
+    # Saved under this module's names, so one file serves pose_fingers on any naming.
+    q = {n: got["quaternions"][rig[n]] for n in wanted if rig[n] in got["quaternions"]}
     Path(save_to).write_text(json.dumps({"quaternions": q}, indent=1), encoding="utf-8")
     return {"saved_to": save_to, "controllers": len(q)}
 

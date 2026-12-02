@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from poppet_mcp import pipeline_tools as pt
@@ -38,13 +40,80 @@ def test_finger_keys_rejects_bad_input():
         rt.finger_keys("l", "claw")
 
 
+def _rig(names):
+    return {"objects": [{"name": n} for n in names]}
+
+
+UNREAL_HAND = [
+    f"{f}_{s}_Box_{side}"
+    for side in "lr"
+    for f in ("thumb", "index", "middle", "ring", "pinky")
+    for s in ("01", "02", "03")
+]
+CASCY_HAND = [
+    f"f_{f}{s}_Box_{side}"
+    for side in "lr"
+    for f in ("thumb", "index", "middle", "ring", "pinky")
+    for s in (1, 2, 3)
+]
+
+
 def test_pose_fingers_uses_shipped_rest(monkeypatch):
-    rec = Recorder({"local_rotation_keys_set": {"frames": 1, "values": 15}})
+    rec = Recorder(
+        {
+            "objects_list": _rig(UNREAL_HAND + ["hand_Box_l", "pelvis_MainPoint"]),
+            "local_rotation_keys_set": {"frames": 1, "values": 15},
+        }
+    )
     monkeypatch.setattr(pt, "_call", rec)
     out = rt.pose_fingers("l", [4], preset="relaxed")
-    _, params = rec.calls[0]
+    _, params = rec.calls[-1]
     assert set(params["keys"]) == {"4"} and len(params["base_quaternions"]) == 15
-    assert out["controllers"] == 15
+    assert "index_02_Box_l" in params["keys"]["4"]
+    assert out["controllers"] == 15 and out["measured_from"] == "ue5_quinn"
+
+
+def test_pose_fingers_finds_cascys_finger_names(monkeypatch):
+    # Live on the Cascy sample: its fingers are f_index1_Box_l, not index_01_Box_l, so
+    # pose_fingers keyed nothing and the hands stayed splayed through a whole walk.
+    rec = Recorder(
+        {
+            "objects_list": _rig(CASCY_HAND + ["hand_Box_l", "f_index1_MainPoint_l"]),
+            "local_rotation_keys_set": {"frames": 2, "values": 15},
+        }
+    )
+    monkeypatch.setattr(pt, "_call", rec)
+    out = rt.pose_fingers("l", [0, 24], curl=[20, 25, 15], thumb=[12, 8, 5])
+    _, params = rec.calls[-1]
+    keys = params["keys"]["24"]
+    assert len(keys) == 15 and keys["f_index2_Box_l"] == [0.0, 0.0, 25.0]
+    assert keys["f_thumb1_Box_l"] == [0.0, 0.0, 12.0]
+    # Unreal's rest pose does not fit another rig: the angles go on top of the base frame.
+    assert "base_quaternions" not in params
+    assert out["measured_from"] == "the hand at frame 0"
+
+
+def test_pose_fingers_says_what_the_rig_calls_its_fingers(monkeypatch):
+    rec = Recorder({"objects_list": _rig(["Finger1_Box_L", "hand_Box_l"])})
+    monkeypatch.setattr(pt, "_call", rec)
+    with pytest.raises(ValueError, match="no finger controller for index_01_Box_l.*Finger1_Box_L"):
+        rt.pose_fingers("l", [0], preset="relaxed")
+    assert [c for c, _ in rec.calls] == ["objects_list"]
+
+
+def test_capture_finger_rest_saves_under_one_naming(monkeypatch, tmp_path):
+    rec = Recorder(
+        {
+            "objects_list": _rig(CASCY_HAND),
+            "local_rotations_get": lambda p: {
+                "quaternions": {n: [0, 0, 0, 1] for n in p["object_names"]}
+            },
+        }
+    )
+    monkeypatch.setattr(pt, "_call", rec)
+    out = rt.capture_finger_rest(str(tmp_path / "cascy_fingers_rest.json"))
+    saved = json.loads((tmp_path / "cascy_fingers_rest.json").read_text())["quaternions"]
+    assert out["controllers"] == 30 and "pinky_03_Box_r" in saved
 
 
 def test_action_catalogue_and_filter():

@@ -133,6 +133,11 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
     held most of the time, and that take passed the sliding check with 21 cm of slide.
   - The digest reports `in_place.worst_slip` (how far the worst planted foot strays from
     a steady glide) and says so in the chart.
+- `pose_fingers` and `capture_finger_rest` did nothing on Cascadeur's own Cascy sample: they
+  looked for Unreal's finger names (`index_01_Box_l`) and Cascy's are `f_index1_Box_l`. They
+  now find the rig's finger controllers under either naming, say what the rig calls its
+  boxes when they find none, and on a rig that is not Unreal-named apply the angles on top
+  of the hand at `base_frame` instead of Unreal's rest pose (`rest_file="auto"`).
 - `ik_fk` guide, corrected from a live test: the per-frame `Timeline.Change to FK key`
   changes every layer too, not only the selected controllers; one layer is changed through
   the layer editor (`change_section`), shown in the guide. On keys 2 to 6 frames apart FK
