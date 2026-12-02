@@ -91,7 +91,9 @@ class Scene:
     """A fresh 61-frame copy of the sample, pinned, closed again on exit."""
 
     def __init__(self, sample: Path, run_dir: Path, check_id: str):
-        self.path = run_dir / f"{check_id}.casc"
+        # "T1" plus the check's own word: parity-T1-reach.casc
+        word = CHECKS[check_id][0].split(":")[0].replace(" ", "-") if check_id in CHECKS else ""
+        self.path = run_dir / f"parity-{check_id}{'-' + word if word else ''}.casc"
         shutil.copy2(sample, self.path)
         self.tab: str | None = None
 

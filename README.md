@@ -151,7 +151,7 @@ A run is scored on four things:
 - **A side-by-side sheet:** the tutorial's frames on top, the AI's below.
 - **What the agent did:** its tool calls, the guides it read, its errors and its cost.
 
-Everything lands in `%LOCALAPPDATA%\poppet\bench\runs\<task>-<time>\` (`report.md`,
+Everything lands in `%LOCALAPPDATA%\poppet\bench\runs\<date>\<task>-<time>\` (`report.md`,
 `scores.json`, `side_by_side.png`, `transcript.jsonl`). `POPPET_BENCH_DIR` moves it: point it
 under `%TEMP%` when the shell is sandboxed, because Cascadeur must be able to open the run's
 scene, and a sandbox can hide files written under `%LOCALAPPDATA%`. Needs Cascadeur open, `ffmpeg`, the

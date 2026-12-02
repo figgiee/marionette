@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import time
 from pathlib import Path
 
 from poppet_mcp import bench
@@ -13,17 +12,13 @@ from poppet_mcp import bench
 def _run_dir(task: dict, given: str | None) -> Path:
     if given:
         return Path(given)
-    return bench.bench_home() / "runs" / f"{task['id']}-{time.strftime('%Y%m%d-%H%M%S')}"
+    return bench.new_run_dir(task["id"])
 
 
 def _parity(only: list[str] | None, given: str | None) -> int:
     from poppet_mcp.bench import parity
 
-    run_dir = (
-        Path(given)
-        if given
-        else bench.bench_home() / "runs" / (f"parity-{time.strftime('%Y%m%d-%H%M%S')}")
-    )
+    run_dir = Path(given) if given else bench.new_run_dir("parity")
     results = parity.run_parity(run_dir, only)
     (run_dir / "parity.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
     for r in results:

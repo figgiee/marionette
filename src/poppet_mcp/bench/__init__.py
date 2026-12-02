@@ -317,6 +317,26 @@ def cascadeur_sees(path: Path) -> bool | None:
     return {"True": True, "False": False}.get(raw.strip())
 
 
+def run_scene(task: dict[str, Any], run_dir: Path) -> Path:
+    """The run's scene, named for what it is: ``walk_cycle-ai-take.casc``.
+
+    Runs made before the files had names keep working: their ``scene.casc`` is found.
+    """
+    named = run_dir / f"{task['id']}-ai-take.casc"
+    legacy = run_dir / "scene.casc"
+    return legacy if legacy.exists() and not named.exists() else named
+
+
+def new_run_dir(label: str) -> Path:
+    """``runs/2026-12-02/walk_cycle-2337``: one folder per day, one per run inside it."""
+    day = bench_home() / "runs" / time.strftime("%Y-%m-%d")
+    base = f"{label}-{time.strftime('%H%M')}"
+    path, n = day / base, 2
+    while path.exists():
+        path, n = day / f"{base}-{n}", n + 1
+    return path
+
+
 def run_agent(
     task: dict[str, Any],
     run_dir: Path,
@@ -325,7 +345,7 @@ def run_agent(
 ) -> dict[str, Any]:
     """Copy the scene into ``run_dir`` and let a headless Claude animate it."""
     run_dir.mkdir(parents=True, exist_ok=True)
-    scene = run_dir / "scene.casc"
+    scene = run_scene(task, run_dir)
     shutil.copy2(find_scene(task["scene"]), scene)
     if cascadeur_sees(scene) is False:
         raise RuntimeError(SANDBOX_HINT.format(path=scene))
@@ -543,9 +563,11 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         **task["checks"],
     }
     a, b = task["frames"]
-    scene = run_dir / "scene.casc"
+    scene = run_scene(task, run_dir)
     if not scene.exists() or cascadeur_sees(scene) is False:
-        why = "no scene.casc in the run folder" if not scene.exists() else "Cascadeur can't see it"
+        why = (
+            f"no {scene.name} in the run folder" if not scene.exists() else "Cascadeur can't see it"
+        )
         return _unscored(task, run_dir, f"Not scored: {why}. {SANDBOX_HINT.format(path=scene)}")
     try:
         srv.load_scene(str(scene))

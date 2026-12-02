@@ -222,7 +222,7 @@ def test_a_run_without_a_scene_still_gets_a_report(monkeypatch, tmp_path):
     (run / "transcript.jsonl").write_text("", encoding="utf-8")
     monkeypatch.setattr(bench, "cascadeur_sees", lambda path: None)
     out = bench.score(bench.load_task("walk_cycle"), run)
-    assert out["hard_passed"] is False and "no scene.casc" in out["verdict"]
+    assert out["hard_passed"] is False and "no walk_cycle-ai-take.casc" in out["verdict"]
     md = (run / "report.md").read_text(encoding="utf-8")
     assert "Not scored" in md and "POPPET_BENCH_DIR" in md
     assert json.loads((run / "scores.json").read_text(encoding="utf-8"))["verdict"]
@@ -270,3 +270,18 @@ def test_the_agent_is_sealed_to_the_mcp(monkeypatch, tmp_path):
     assert allowed == ["mcp__cascadeur", "Read"]
     blocked = cmd[cmd.index("--disallowedTools") + 1 : cmd.index("--max-turns")]
     assert {"Bash", "PowerShell", "Grep", "Skill"} <= set(blocked)
+
+
+def test_runs_and_their_scenes_are_named_for_what_they_are(monkeypatch, tmp_path):
+    import time
+
+    monkeypatch.setenv("POPPET_BENCH_DIR", str(tmp_path))
+    task = bench.load_task("walk_cycle")
+    first = bench.new_run_dir(task["id"])
+    assert first.parent == tmp_path / "runs" / time.strftime("%Y-%m-%d")
+    assert first.name.startswith("walk_cycle-")
+    first.mkdir(parents=True)
+    assert bench.new_run_dir(task["id"]) != first  # a second run in the same minute
+    assert bench.run_scene(task, first).name == "walk_cycle-ai-take.casc"
+    (first / "scene.casc").write_text("old run")
+    assert bench.run_scene(task, first).name == "scene.casc"  # runs made before the rename

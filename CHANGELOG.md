@@ -34,6 +34,8 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   the planted feet is detected and removed before supports are read (`in_place`), so the
   chart shows alternating feet instead of one long flight. The benchmark's `in_place`
   check counts only slipping against that glide.
+- Benchmark files are named for what they are: runs go to `runs/<date>/<task>-<time>/`,
+  the agent's scene is `<task>-ai-take.casc`, and parity scenes are `parity-T1-reach.casc`.
 - `save_scene(project=..., take=...)` files a scene as
   `Documents/Cascadeur/poppet-projects/<project>/<take>-v01.casc`. Routine saves replace the
   latest version and `new_version=True` starts the next; names that say nothing (`scene`,
