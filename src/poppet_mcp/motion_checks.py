@@ -201,9 +201,9 @@ def heel_stand_ins(contacts: dict[str, Any], names: set[str] | list[str]) -> dic
 
 @mcp.tool()
 def lint_take(
-    frame_start: int,
-    frame_end: int,
-    contacts: dict[str, list[list[int]]],
+    frame_start: int = 0,
+    frame_end: int | None = None,
+    contacts: dict[str, list[list[int]]] | None = None,
     com_point: str = "pelvis_MainPoint",
     slide_tolerance_cm: float = 2.0,
     ballistic_tolerance: float = 0.35,
@@ -227,10 +227,32 @@ def lint_take(
       rises compared with a ballistic arc under the scene's gravity. A ratio far
       from 1 means AutoPhysics cannot follow the keys.
 
+    Without ``frame_end`` the lint runs to the clip's last frame. Without ``contacts`` it
+    reads the spans the scene's feet, balls and hands already have (``setup_contacts`` or
+    ``set_fulcrum_spans`` set them) and lists them in ``contacts_read_from_scene``.
+
     The pelvis is a stand-in for the centre of mass; pass ``"Center of Mass"`` if
     the rig has that object. Passing the lint does not mean the take reads well.
     """
     timing = _scall("scene_timing")
+    if frame_end is None:
+        frame_end = int(timing["frames"]) - 1
+    read_back = None
+    if contacts is None:
+        scene = {o.get("name") for o in _scall("objects_list").get("objects", [])}
+        wanted = [
+            f"{part}_MainPoint_{side}"
+            for part in ("foot", "toe", "ball", "hand")
+            for side in "lr"
+            if f"{part}_MainPoint_{side}" in scene
+        ]
+        spans = _scall("fulcrum_spans_get", points=wanted)["spans"] if wanted else {}
+        contacts = read_back = {name: s for name, s in spans.items() if s}
+        if not contacts:
+            raise ValueError(
+                "No contacts are set on the feet or hands of this scene: pass contacts, or "
+                "run setup_contacts first."
+            )
     g = timing.get("gravity_per_frame") or GRAVITY_CM_S2 / 900.0
     heels = {}
     if in_place:
@@ -250,10 +272,13 @@ def lint_take(
         in_place,
         heels,
     )
-    return {
+    out = {
         "gravity_per_frame_cm": g,
         "clip_frames": timing.get("frames"),
         "problems": [p for p in problems if "why" in p],
         "airborne_phases": [p for p in problems if p["kind"] == "airborne_phase"],
         "passed": not any("why" in p for p in problems),
     }
+    if read_back is not None:
+        out["contacts_read_from_scene"] = read_back
+    return out
