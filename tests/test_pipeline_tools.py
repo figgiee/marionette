@@ -767,3 +767,47 @@ def test_lint_take_reads_the_clip_and_the_contacts_from_the_scene(monkeypatch):
     )
     with pytest.raises(ValueError, match="setup_contacts"):
         mc.lint_take()
+
+
+def test_lint_take_tells_a_walk_on_the_spot_from_one_that_travels(monkeypatch):
+    # Live E19/E20 (2026-12-02): lint_take() with no arguments read in_place as False and
+    # flagged the treadmill glide of every planted foot as 42 to 75 cm of sliding.
+    from poppet_mcp import motion_checks as mc
+
+    spans = {"foot_MainPoint_l": [[0, 17]], "foot_MainPoint_r": [[15, 32]]}
+
+    def track(name, f, on_the_spot):
+        if "pelvis" in name:
+            return [0.0, 94.0, 0.0 if on_the_spot else 4.3 * f]
+        if "Self0" in name:  # the heel, 3 cm behind the ankle
+            return track(name.replace("Self0Point", "MainPoint"), f, on_the_spot)[:2] + [
+                track(name.replace("Self0Point", "MainPoint"), f, on_the_spot)[2] - 3.0
+            ]
+        a, b = spans[name.replace("Self0Point", "MainPoint")][0]
+        g = min(max(f, a), b) - a
+        start = 30.0 if name.endswith("_l") else 25.0
+        if on_the_spot:
+            return [10.0, 10.0, start - 4.3 * g]  # glides back with the floor
+        return [10.0, 10.0, start + (0 if name.endswith("_l") else 70.0)]  # held still
+
+    for on_the_spot in (True, False):
+        names = ["foot_MainPoint_l", "foot_MainPoint_r", "foot_Self0Point_l", "foot_Self0Point_r"]
+
+        def fake(command, **params):
+            return {
+                "scene_timing": {"frames": 33, "gravity_per_frame": 1.0889},
+                "objects_list": {"objects": [{"name": n} for n in names]},
+                "fulcrum_spans_get": {"spans": spans},
+            }[command]
+
+        def sample(objs, a, b, step, on_the_spot=on_the_spot):
+            return {n: [track(n, f, on_the_spot) for f in range(a, b + 1)] for n in objs}
+
+        monkeypatch.setattr(mc, "_scall", fake)
+        monkeypatch.setattr(mc, "_sample", sample)
+        out = mc.lint_take()
+        assert out["in_place_detected"] is on_the_spot
+        assert out["passed"], out["problems"]
+        if on_the_spot:  # said outright, the old reading still applies
+            assert not mc.lint_take(in_place=False)["passed"]
+        assert "in_place_detected" not in mc.lint_take(in_place=on_the_spot)

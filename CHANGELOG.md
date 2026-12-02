@@ -8,6 +8,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Added
 
+- `lint_take` tells a walk on the spot by itself when `in_place` is left out: every
+  planted point gliding the same way while the body stays put. It reports
+  `in_place_detected`. Live, `lint_take()` with no arguments flagged the treadmill glide of
+  every planted foot on two walks as 42 to 75 cm of sliding.
 - `lint_take` runs with no arguments: the clip's whole range, and the contact spans the
   scene's feet, balls and hands already have (listed in `contacts_read_from_scene`).
 - The guides and `physics_pass` say that `fulcrum_motion_cleaning` must not be run on a

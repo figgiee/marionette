@@ -122,7 +122,7 @@ def lint_tracks(
                 why = (
                     f"{name} is a support from {a} to {b} but moves {drift:.1f} cm. "
                     "Hold its world position across the span (same position on both keys). "
-                    "For a walk or run on the spot pass in_place=True: the planted foot is "
+                    "If this is a walk or run on the spot, pass in_place=True: the planted foot is "
                     "then checked against its steady glide."
                 )
             if drift > slide_tolerance_cm:
@@ -199,6 +199,46 @@ def heel_stand_ins(contacts: dict[str, Any], names: set[str] | list[str]) -> dic
     return out
 
 
+def looks_in_place(
+    tracks: dict[str, list[list[float]]],
+    frames: list[int],
+    contacts: dict[str, list[list[int]]],
+    com_point: str,
+) -> bool:
+    """Whether the take is a walk or run on the spot, read from the tracks.
+
+    On the spot every planted point glides the same way at about the same speed while the
+    body stays where it is. In a walk that travels the planted feet hold still.
+    """
+    index = {f: i for i, f in enumerate(frames)}
+    glides = []
+    for name, spans in contacts.items():
+        track = tracks.get(name)
+        if not track:
+            continue
+        for a, b in spans:
+            idx = [index[f] for f in range(a, b + 1) if f in index]
+            if len(idx) < 3:
+                continue
+            n = idx[-1] - idx[0]
+            p, q = track[idx[0]], track[idx[-1]]
+            glides.append(((q[0] - p[0]) / n, (q[2] - p[2]) / n))
+    if len(glides) < 2:
+        return False
+    mx = sum(g[0] for g in glides) / len(glides)
+    mz = sum(g[1] for g in glides) / len(glides)
+    speed = math.hypot(mx, mz)
+    if speed < 0.5:  # cm a frame: planted feet that hold still
+        return False
+    if any(g[0] * mx + g[1] * mz < 0.7 * speed * math.hypot(*g) for g in glides):
+        return False  # not one belt
+    com = tracks.get(com_point)
+    if not com:
+        return True
+    travel = math.hypot(com[-1][0] - com[0][0], com[-1][2] - com[0][2])
+    return travel < 0.25 * speed * (len(frames) - 1)
+
+
 @mcp.tool()
 def lint_take(
     frame_start: int = 0,
@@ -207,13 +247,15 @@ def lint_take(
     com_point: str = "pelvis_MainPoint",
     slide_tolerance_cm: float = 2.0,
     ballistic_tolerance: float = 0.35,
-    in_place: bool = False,
+    in_place: bool | None = None,
 ) -> dict:
     """Check a blocked take for physically impossible motion before running physics.
 
-    For a walk or run on the spot (a treadmill cycle) pass ``in_place=True``: the planted
-    feet glide backward at one speed there, and are checked against that glide instead of
-    against standing still. An ankle contact (``foot_MainPoint``) is then measured at its
+    For a walk or run on the spot (a treadmill cycle) the planted feet glide backward at
+    one speed. Left out, ``in_place`` is read from the take (every planted point gliding
+    the same way while the body stays put) and reported as ``in_place_detected``; pass
+    True or False to say it yourself. On the spot the feet are checked against that glide
+    instead of against standing still. An ankle contact (``foot_MainPoint``) is then measured at its
     heel (``foot_Self0Point``) when the rig has one, because the heel is what rides the
     floor from the heel strike on; give the ball of the foot (``toe_MainPoint``) a span that
     starts when the foot is flat.
@@ -254,13 +296,18 @@ def lint_take(
                 "run setup_contacts first."
             )
     g = timing.get("gravity_per_frame") or GRAVITY_CM_S2 / 900.0
+    frames = list(range(frame_start, frame_end + 1))
+    tracks = _sample(sorted(set(contacts) | {com_point}), frame_start, frame_end, 1)
+    detected = None
+    if in_place is None:
+        in_place = detected = looks_in_place(tracks, frames, contacts, com_point)
     heels = {}
     if in_place:
         scene = {o.get("name") for o in _scall("objects_list").get("objects", [])}
         heels = heel_stand_ins(contacts, scene)
-    names = sorted(set(contacts) | set(heels.values()) | {com_point})
-    tracks = _sample(names, frame_start, frame_end, 1)
-    frames = list(range(frame_start, frame_end + 1))
+        extra = sorted(set(heels.values()) - set(tracks))
+        if extra:
+            tracks.update(_sample(extra, frame_start, frame_end, 1))
     problems = lint_tracks(
         tracks,
         frames,
@@ -281,4 +328,6 @@ def lint_take(
     }
     if read_back is not None:
         out["contacts_read_from_scene"] = read_back
+    if detected is not None:
+        out["in_place_detected"] = detected
     return out
