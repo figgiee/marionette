@@ -109,15 +109,33 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 - Guides: `View.Inbetweening_Run` is for motion that travels. On a walk in place it keeps
   the keys but plants the stance foot near each key (hold, snap, overshoot, measured on
   Cascy); an in-place cycle stays on Bezier. The posing guide lists what made the walk read.
+- Benchmark judge pages, second pass (found by checking the judge's remarks against
+  measured data: it said "the loop pops" on a loop that closes to 0.00 cm):
+  - The AI row is labelled with its own frame numbers. It carried the tutorial's
+    percentages while showing frames shifted by the phase match, so "AI 0%" was frame 17.
+  - A looping take is paired with the tutorial on the left heel strike when the task gives
+    `reference.left_heel_strike_frac`; otherwise the judge is told the rows are only
+    roughly in step. The motion-curve shift gave 0.09 to 0.99 for takes of one walk.
+  - Reference stills are saved at up to 1280 px (`digest_video(still_width=...)`, was 480).
+  - Three guide lines cross each row at fixed heights, to make a hip bob visible.
+  - New camera preset `three_quarter_right`; the walk task uses it, because
+    `three_quarter` showed the take mirrored against the tutorial.
 - Benchmark judge: it now reads `judge_page-NN.png` pages (6 moments each, at most 1560 px
   wide, each row cropped to where its figure moves) instead of the one-strip
   `side_by_side.png`. The strip was 7200 px wide for a walk; a vision model scales that
   down until a figure is about 30 px tall, and the judge called a 13.5 degree lean "bolt
   upright". Scores from the strip are not comparable with scores from the pages.
-- `digest_take(in_place=True)`: a keyed walk on the spot whose planted feet glide unevenly
-  between keys read as "airborne" for much of the cycle. A foot that slips against the belt
-  at up to 60% of its speed now still counts as planted (the same bar the benchmark's
-  foot-slide check uses).
+- `digest_take(in_place=True)` and the benchmark's sliding check on a walk in place, fixed
+  against foot tracks sampled from three live takes (kept as a test fixture):
+  - A foot is planted while it is low and not swinging forward. Before, it also had to
+    move at the belt's speed, and a take whose stance foot is held and then snapped back
+    (what Cascadeur's AI in-between does to a treadmill walk) read as airborne on 26 of 49
+    frames.
+  - The belt's speed is each foot's net travel over its time on the ground, from the
+    ankles. The old median of frame-to-frame moves came out 0 for a take whose feet are
+    held most of the time, and that take passed the sliding check with 21 cm of slide.
+  - The digest reports `in_place.worst_slip` (how far the worst planted foot strays from
+    a steady glide) and says so in the chart.
 - `set_point_physics` / `set_autophysics_frames`: the keys they add at the edges of a frame
   run no longer mark the take as edited (`pass_status` said "contacts older than the last
   edit" right after `setup_contacts`), and no key is added past the last frame of the clip.

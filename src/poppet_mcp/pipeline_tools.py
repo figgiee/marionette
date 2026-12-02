@@ -1217,6 +1217,7 @@ CAMERA_PRESETS = {
     "side_left": (520.0, 15.0, 0.0),
     "side_right": (-520.0, 15.0, 0.0),
     "three_quarter": (330.0, 65.0, 270.0),
+    "three_quarter_right": (-330.0, 65.0, 270.0),  # the same view from the other side
     "front": (0.0, 15.0, 520.0),
     "back": (0.0, 40.0, -520.0),
     # The ARPG demo's game camera: pitch -60 degrees, 2000 cm away, 60 degree horizontal
@@ -1347,10 +1348,11 @@ def render_frames(
     ``fps`` (use the scene's frame rate for real-time playback).
 
     Camera: either an explicit ``camera_position``/``camera_target``, or a
-    ``camera_preset`` (``side_left``, ``side_right``, ``three_quarter``, ``front``,
-    ``back``, ``game_topdown``) placed relative to ``follow_point``. The camera stays fixed at the
-    first frame's framing unless ``track_camera`` is set. Fixed framing is the
-    honest review shot: the body travels through the frame and feet stay visible.
+    ``camera_preset`` (``side_left``, ``side_right``, ``three_quarter``,
+    ``three_quarter_right``, ``front``, ``back``, ``game_topdown``) placed relative to
+    ``follow_point``. The camera stays fixed at the first frame's framing unless
+    ``track_camera`` is set. Fixed framing is the honest review shot: the body travels
+    through the frame and feet stay visible.
 
     ``contact_sheet_every`` > 0 also writes ``sheet.png`` from every Nth frame.
     """
