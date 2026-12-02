@@ -56,6 +56,11 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Fixed
 
+- `ik_fk` guide, corrected from a live test: the per-frame `Timeline.Change to FK key`
+  changes every layer too, not only the selected controllers; one layer is changed through
+  the layer editor (`change_section`), shown in the guide. On keys 2 to 6 frames apart FK
+  and IK arm keys differ by at most 0.6 cm, and after an AutoPhysics pass the key type
+  changes nothing, because the pass stores every frame.
 - `set_point_physics` / `set_autophysics_frames`: the keys they add at the edges of a frame
   run no longer mark the take as edited (`pass_status` said "contacts older than the last
   edit" right after `setup_contacts`), and no key is added past the last frame of the clip.
