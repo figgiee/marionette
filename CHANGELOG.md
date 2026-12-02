@@ -38,6 +38,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   tutorial; scores are turned back into tutorial and AI afterwards (`judge_blind.json`). The
   named judge is told which row a professional made, and eight different walks all scored
   20 to 21 against the tutorial's 28: this tells a gap in the motion from one in the labels.
+- The bench renders a take again when some frames come out at another size than the rest,
+  and stops the score if they still do. Live, frames 0-6 of one render came out as a small
+  viewport box: the judge page showed the take as a speck and no video was written.
 - Camera preset `three_quarter_right_high` (looking down about 22 degrees), now the walk
   task's camera: the tutorial's playback looks down on the character, our renders were
   from chest height.

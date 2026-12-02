@@ -910,14 +910,17 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         want = matching_frames([(f + shift) % 1.0 if shift else f for f in fractions], [a, b])
         render_dir = run_dir / "render"
         step = max(1, (b - a) // 48)
-        pt.render_frames(
-            a,
-            b,
-            str(render_dir),
-            frame_step=step,
-            camera_preset=task["camera"],
-            encode_mp4=True,
-            fps=int(fps),
+        render_whole(
+            lambda: pt.render_frames(
+                a,
+                b,
+                str(render_dir),
+                frame_step=step,
+                camera_preset=task["camera"],
+                encode_mp4=True,
+                fps=int(fps),
+            ),
+            render_dir,
         )
         video = render_dir / "take.mp4"
         if video.is_file() and step == 1:
@@ -1109,6 +1112,38 @@ def motion_box(
     if area > 0.85 or area < 0.002:
         return None
     return [round(v, 4) for v in (x0, y0, x1, y1)]
+
+
+def odd_sized_frames(render_dir: Path) -> list[int]:
+    """Rendered frames whose picture size differs from most of the others."""
+    from PIL import Image
+
+    sizes = {}
+    for path in sorted(render_dir.glob("[0-9][0-9][0-9][0-9].png")):
+        with Image.open(path) as im:
+            sizes[int(path.stem)] = im.size
+    if not sizes:
+        return []
+    usual = max(set(sizes.values()), key=list(sizes.values()).count)
+    return [f for f, size in sizes.items() if size != usual]
+
+
+def render_whole(render, render_dir: Path, tries: int = 2) -> None:
+    """Render, and render again when some frames came out at another size.
+
+    Live (E21, 2026-12-02) frames 0-6 of a render came out as a 640x480 viewport inside a
+    1280x720 frame: the judge page then showed the take as a speck and no video was
+    written. A render that is still uneven after ``tries`` stops the score.
+    """
+    for _ in range(max(1, tries)):
+        render()
+        odd = odd_sized_frames(render_dir)
+        if not odd:
+            return
+    raise RuntimeError(
+        f"frames {odd} of the render in {render_dir} kept coming out at another size "
+        "than the rest; the judge pages would not be fair. Check Cascadeur's viewport."
+    )
 
 
 def judge_pages(
