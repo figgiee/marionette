@@ -85,7 +85,8 @@ moving on a statue.
    them.** Select the interval with at least 2 key frames (`select_interval`), then
    `run_action("View.Inbetweening_Run")`. It keeps your keys exactly and shapes only the
    frames between them (checked live: 5 walk keys held to 0.0 cm and the loop still
-   closed). `View.Inbetweening_RunMotionGeneration` is a different thing: it invents the
+   closed). It plants feet in the world, so not on a walk in place: there the stance foot
+   holds and snaps; leave an in-place cycle on Bezier (`cascadeur_guide("posing")`). `View.Inbetweening_RunMotionGeneration` is a different thing: it invents the
    motion and moves your keys too (10 to 30 cm in the same test, and it broke the loop).
    Use it for a rough first pass you will re-key, never on keys you want kept or on a loop.
 3. **Exact whole-body placement:** `block_poses` (toolset `blocking`) solves every point

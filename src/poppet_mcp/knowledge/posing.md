@@ -74,14 +74,26 @@ ranges to start from for a relaxed adult walk; render and adjust.
 4. If the pass opened the loop, fix the keys and run the pass again. Do not re-key the last
    frame after the final pass: that edit makes the pass out of date, and exports refuse.
 
-## Fewer keys, filled by Cascadeur
+## Fewer keys, and what fills between them
 
-Five keys a cycle (contact, passing, contact, passing, contact) filled with
-`run_action("View.Inbetweening_Run")` on the selected interval kept every key, closed the
-loop and passed the sliding-feet check where a key on every pose had not. Add the down and
-up poses as keys when the hips look flat: the judge's first complaint about a five-key walk
-was a pelvis that barely rises and falls. Do not use motion generation on a loop: it moves
-the keys.
+Nine to eleven keys a cycle (contact, down, mid-swing, passing, up, twice) read better
+than a key on every pose. What goes between them depends on whether the feet travel:
+
+- **A walk or run in place (a treadmill cycle): leave the keys on Bezier interpolation.**
+  Do not run `View.Inbetweening_Run` on it. Measured on Cascy: the AI in-between keeps the
+  keys but plants the stance foot near each key (it expects feet fixed in the world), so
+  the foot holds for three frames, snaps back 7 cm a frame, overshoots and comes forward
+  again. The same keys on Bezier glide evenly. Key the stance foot on a constant backward
+  step per frame (stride length divided by the stance frames).
+- **Motion that travels** (feet fixed in the world while planted): select the interval and
+  `run_action("View.Inbetweening_Run")`. It keeps every key and shapes the frames between.
+- Never use motion generation (`View.Inbetweening_RunMotionGeneration`) on keys you want
+  kept or on a loop: it moves the keys 10 to 30 cm.
+
+What made the walk read, in the order it helped: a hip bob of 5 to 6 cm (down after
+contact, highest at passing), 13 degrees of forward lean split over stomach and chest with
+the head carried forward and level, hands 27 to 30 cm out from the centre line so they
+clear the thighs, elbows pointing back, and the stance foot on an even glide.
 
 ## Then look
 

@@ -27,7 +27,8 @@ ballistic flight) and the **cleanup tools** (foot sliding, collisions). Your job
    `drag_controller` (it drags AutoPosing controllers, so the whole body follows); read
    `cascadeur_guide("autoposing")` first. Then let Cascadeur's
    AI fill between the keys (`View.Inbetweening_Run` on an interval with 2+ keys; it keeps
-   the keys as they are). Review blocking with STEP interpolation, then switch to BEZIER. With
+   the keys as they are). Not on a walk or run in place: the AI fill plants feet in the
+   world, so a treadmill foot holds and snaps; leave that on Bezier. Review blocking with STEP interpolation, then switch to BEZIER. With
    `block_poses`, read `cascadeur_guide("posing")` first: the spine twist, the lean and the
    arm swing are optional keys, and it shows how to close a loop before the physics pass.
 4. **Timing.** Spacing sells weight. Fewer frames = fast and light, more = slow and heavy.

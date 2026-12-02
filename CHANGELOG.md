@@ -106,6 +106,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   first.
 - The benchmark agent can no longer use Bash, PowerShell, Grep or skills that the user's
   own settings allow: a run measures the MCP alone.
+- Guides: `View.Inbetweening_Run` is for motion that travels. On a walk in place it keeps
+  the keys but plants the stance foot near each key (hold, snap, overshoot, measured on
+  Cascy); an in-place cycle stays on Bezier. The posing guide lists what made the walk read.
 - Benchmark judge: it now reads `judge_page-NN.png` pages (6 moments each, at most 1560 px
   wide, each row cropped to where its figure moves) instead of the one-strip
   `side_by_side.png`. The strip was 7200 px wide for a walk; a vision model scales that
