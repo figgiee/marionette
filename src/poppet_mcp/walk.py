@@ -22,7 +22,7 @@ import numpy as np
 
 from poppet_mcp.posing import euler
 
-CASCY_LEG_CM = 83.9  # rest thigh-to-ankle distance on Cascy: every length below is per this
+CASCY_LEG_CM = 83.9  # how high Cascy's hip stands over its ankle: lengths below are per this
 CYCLE = 48  # the recipe's own length in frames; other lengths stretch it
 HALF_STRIDE = 28.0 / CASCY_LEG_CM  # of the leg: ankles 62 cm apart on Cascy, feet 26 cm wide
 FOOT_X = 13.0 / 9.6  # of the hip's half width: wider than the hips, narrower than rest
@@ -57,7 +57,7 @@ class Dims:
 
     pelvis: tuple[float, float, float]
     ankle_y: float
-    leg: float  # thigh to ankle as the rig stands
+    leg: float  # how high the hip stands over the ankle at rest
     leg_full: float  # thigh + shin: the furthest a foot can be from its hip
     hip: tuple[float, float, float]  # left thigh point, from the pelvis
     shoulder_x: float
@@ -66,14 +66,15 @@ class Dims:
     forearm: float
 
 
+# The Cascy sample, as ``dims`` reads its shipped rest pose (data/cascy_rest.json).
 CASCY = Dims(
-    pelvis=(0.0, 95.63, -5.2),
+    pelvis=(0.0, 95.63, -5.19),
     ankle_y=11.72,
     leg=83.9,
-    leg_full=86.0,
-    hip=(9.6, -0.6, 0.0),
+    leg_full=86.1,
+    hip=(9.6, 0.0, 0.0),
     shoulder_x=17.9,
-    shoulder_dy=47.4,
+    shoulder_dy=47.2,
     upper_arm=26.4,
     forearm=23.1,
 )
@@ -88,19 +89,25 @@ def dims(r0: dict[str, Any]) -> Dims:
     def dist(a: str, b: str) -> float:
         return float(np.linalg.norm(p(a) - p(b)))
 
+    def mid(name: str) -> np.ndarray:
+        return (p(name + "_l") + p(name + "_r")) / 2
+
     pel = p("pelvis_MainPoint")
-    hip = (p("thigh_MainPoint_l") - p("thigh_MainPoint_r")) / 2
-    hip[1] = (p("thigh_MainPoint_l")[1] + p("thigh_MainPoint_r")[1]) / 2 - pel[1]
-    hip[2] = (p("thigh_MainPoint_l")[2] + p("thigh_MainPoint_r")[2]) / 2 - pel[2]
+    hip = mid("thigh_MainPoint") - pel
+    ankle_y = float(mid("foot_MainPoint")[1])
     return Dims(
         pelvis=tuple(float(v) for v in pel),
-        ankle_y=float((p("foot_MainPoint_l")[1] + p("foot_MainPoint_r")[1]) / 2),
-        leg=dist("thigh_MainPoint_l", "foot_MainPoint_l"),
+        ankle_y=ankle_y,
+        leg=float(mid("thigh_MainPoint")[1]) - ankle_y,
         leg_full=dist("thigh_MainPoint_l", "calf_MainPoint_l")
         + dist("calf_MainPoint_l", "foot_MainPoint_l"),
-        hip=(abs(float(hip[0])), float(hip[1]), float(hip[2])),
+        hip=(
+            abs(float(p("thigh_MainPoint_l")[0] - p("thigh_MainPoint_r")[0])) / 2,
+            float(hip[1]),
+            float(hip[2]),
+        ),
         shoulder_x=abs(float(p("arm_MainPoint_l")[0] - p("arm_MainPoint_r")[0])) / 2,
-        shoulder_dy=float((p("arm_MainPoint_l")[1] + p("arm_MainPoint_r")[1]) / 2 - pel[1]),
+        shoulder_dy=float(mid("arm_MainPoint")[1] - pel[1]),
         upper_arm=dist("arm_MainPoint_l", "forearm_MainPoint_l"),
         forearm=dist("forearm_MainPoint_l", "hand_MainPoint_l"),
     )

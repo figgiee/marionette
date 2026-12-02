@@ -550,8 +550,8 @@ def block_walk_cycle(
     rest pose is read from frame 0, which is only right on a rig that is not animated yet
     (``"ue5_quinn"`` ships). The rig must face +Z in its rest pose.
 
-    Afterwards run ``physics_pass(steps=["autophysics_on", "autophysics_snap",
-    "collision_cleaning"])`` and ``take_audit``. Treat the result as a base: change the
+    Afterwards run the physics pass the reply spells out in ``next_call`` and then
+    ``take_audit``. Treat the result as a base: change the
     character of the walk by re-keying single poses with ``block_poses`` on the frames in
     ``key_frames`` (and mirror the change half a cycle later), not by starting over.
     """
@@ -583,11 +583,29 @@ def block_walk_cycle(
         set_autophysics_frames(plan["priority_frames"], priority_frame=True)
         report["contacts"] = plan["contacts"]
         report["priority_frames"] = plan["priority_frames"]
+    # The pass as a call that runs as written (objects and the range are required).
+    report["next_call"] = {
+        "tool": "physics_pass",
+        "arguments": {
+            "objects": [
+                rig.to_rig(n)
+                for n in (
+                    "pelvis_MainPoint",
+                    "foot_MainPoint_l",
+                    "foot_MainPoint_r",
+                    "hand_MainPoint_l",
+                    "hand_MainPoint_r",
+                )
+            ],
+            "frame_start": 0,
+            "frame_end": int(frames),
+            "steps": ["autophysics_on", "autophysics_snap", "collision_cleaning"],
+        },
+    }
     report["next"] = (
-        'physics_pass(steps=["autophysics_on", "autophysics_snap", "collision_cleaning"]), '
-        "then take_audit, then render and look."
+        "Run next_call, then take_audit, then render and look."
         if contacts
-        else "setup_contacts, then physics_pass and take_audit."
+        else "setup_contacts first, then next_call, take_audit, render and look."
     )
     return report
 

@@ -24,6 +24,13 @@ def _keys(plan):
     return {p["frame"]: p["pose"] for p in plan["poses"]}
 
 
+def test_cascys_numbers_are_its_shipped_rest_pose():
+    rest = json.loads((pt.DATA_DIR / "cascy_rest.json").read_text(encoding="utf-8"))
+    got = walk.dims(Rig(rest["points"]).r0)
+    for field, want in walk.CASCY.__dict__.items():
+        assert getattr(got, field) == pytest.approx(want, abs=0.06), field
+
+
 def test_the_walk_on_cascy_is_the_hand_run_take():
     # The numbers of the hand-run take that passed every hard check with 0 cm of slip
     # (2026-12-02): keys at 0/2/4/8/12/18 and their mirrors, feet 13 cm from the midline,
@@ -189,7 +196,15 @@ def test_block_walk_cycle_does_the_whole_setup_in_order(monkeypatch):
     ]
     assert priority and priority[0]["frames"] == [0, 2, 24, 26, 48]
     assert out["key_frames"][0] == "contact L" and out["key_frames"][26] == "settle R"
-    assert out["size"]["ankles_apart_cm"] > 60 and "physics_pass" in out["next"]
+    assert out["size"]["ankles_apart_cm"] > 60 and "next_call" in out["next"]
+    # Live: the first hint read physics_pass(steps=[...]) and failed as written, because
+    # objects and the frame range are required. The reply carries the whole call.
+    call = out["next_call"]
+    assert call["tool"] == "physics_pass" and call["arguments"]["frame_end"] == 48
+    assert "foot_MainPoint_l" in call["arguments"]["objects"]
+    import inspect
+
+    assert set(call["arguments"]) <= set(inspect.signature(pt.physics_pass).parameters)
     assert out["rest_source"] == "file:ue5_quinn"
 
 
@@ -201,7 +216,10 @@ def test_block_walk_cycle_keeps_going_on_a_rig_without_finger_controllers(monkey
     assert "no finger controller" in out["fingers"]["skipped"]
     assert sorted(out["key_frames"]) == [0, 1, 2, 4, 6, 9, 12, 13, 14, 16, 18, 21, 24]
     assert not [c for c, _ in rec.calls if c in ("fulcrum_spans_set", "behaviour_set")]
-    assert out["next"].startswith("setup_contacts")
+    assert (
+        out["next"].startswith("setup_contacts")
+        and out["next_call"]["arguments"]["frame_end"] == 24
+    )
 
 
 def test_block_walk_cycle_reads_cascys_fingers(monkeypatch):
