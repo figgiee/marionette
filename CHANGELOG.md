@@ -85,6 +85,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Fixed
 
+- `cascadeur-bench`: the judge was told "a planted foot slips at most 0 cm" for a take
+  that slipped 0.94 cm under the 1 cm bar; it now gets the measured slip. Each run's scene
+  is named for its run (`walk_cycle-0452-ai-take.casc`) and scored by file path, so two
+  runs open at once can't be mixed up.
 - `digest_take` sampled the rig's `EdgeView_...MainPoint<->...` helper objects and failed
   ("has no Position channel"). It now takes point controllers only, hands, feet and pelvis
   first.

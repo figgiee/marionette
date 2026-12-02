@@ -328,7 +328,7 @@ def test_a_run_without_a_scene_still_gets_a_report(monkeypatch, tmp_path):
     (run / "transcript.jsonl").write_text("", encoding="utf-8")
     monkeypatch.setattr(bench, "cascadeur_sees", lambda path: None)
     out = bench.score(bench.load_task("walk_cycle"), run)
-    assert out["hard_passed"] is False and "no walk_cycle-ai-take.casc" in out["verdict"]
+    assert out["hard_passed"] is False and "no run-ai-take.casc" in out["verdict"]
     md = (run / "report.md").read_text(encoding="utf-8")
     assert "Not scored" in md and "POPPET_BENCH_DIR" in md
     assert json.loads((run / "scores.json").read_text(encoding="utf-8"))["verdict"]
@@ -406,9 +406,17 @@ def test_runs_and_their_scenes_are_named_for_what_they_are(monkeypatch, tmp_path
     assert first.name.startswith("walk_cycle-")
     first.mkdir(parents=True)
     assert bench.new_run_dir(task["id"]) != first  # a second run in the same minute
-    assert bench.run_scene(task, first).name == "walk_cycle-ai-take.casc"
+    # Live: every run's scene was walk_cycle-ai-take.casc, and two open at once sent a
+    # sealed run's tools to the wrong tab. The scene carries its run's name.
+    assert bench.run_scene(task, first).name == f"{first.name}-ai-take.casc"
     (first / "scene.casc").write_text("old run")
     assert bench.run_scene(task, first).name == "scene.casc"  # runs made before the rename
+    (first / "walk_cycle-ai-take.casc").write_text("run from before this change")
+    assert bench.run_scene(task, first).name == "walk_cycle-ai-take.casc"
+    copied = tmp_path / "judge-walk-E13"
+    copied.mkdir()
+    (copied / "walk_cycle-0452-ai-take.casc").write_text("a copied run keeps its file")
+    assert bench.run_scene(task, copied).name == "walk_cycle-0452-ai-take.casc"
 
 
 def test_cli_prints_a_report_on_a_cp1252_console(monkeypatch):
@@ -464,6 +472,12 @@ def test_the_size_of_a_walk_is_measured_not_guessed_from_stills():
     assert "the hips rise and fall 7.7 cm" in facts
     assert "a planted foot slips at most 1.94 cm against the steady glide" in facts
     assert facts[-1] == "the last frame matches the first"
+    # Live (E13): a 0.94 cm slip under the 1 cm bar lists no slide, and the judge was told
+    # "at most 0 cm". The measured slip goes in.
+    under = bench.judge_facts(
+        {"foot_slides": {}, "worst_slip_cm": 0.94, "in_place_glide_cm_per_frame": [0.0, -2.3]}
+    )
+    assert under == ["a planted foot slips at most 0.94 cm against the steady glide"]
     # Live: the judge called exact mirror keys "asymmetric steps" (near leg against far leg
     # in a three-quarter view).
     assert any("mirror images of each other to within 1.6 cm" in f for f in facts)
