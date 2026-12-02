@@ -370,6 +370,26 @@ def test_in_place_walk_slides_only_when_the_glide_is_uneven():
     assert slides["foot_MainPoint_l"][0]["slide_cm"] > 3.0
 
 
+def test_in_place_slides_are_read_at_the_heel_and_ball_when_the_rig_has_them():
+    # Live (take E17): the sliding check read the ankles with a belt of 3.4 cm a frame and
+    # found 11 cm of "slide" on a walk whose heel rode the floor within 0.12 cm; the belt
+    # under a flat foot was 4.3.
+    from tests.test_digest import _rolling_walk
+
+    frames = list(range(32))
+    rolling, belt = bench.foot_slides(
+        _rolling_walk(ankle_on_the_belt=False), frames, 1.0, in_place=True
+    )
+    assert rolling == {} and belt == [0.0, -4.0]
+
+    skating, belt = bench.foot_slides(
+        _rolling_walk(ankle_on_the_belt=True), frames, 1.0, in_place=True
+    )
+    assert belt == [0.0, -4.0]
+    assert skating and all(p.startswith(("toe_", "foot_Self0Point")) for p in skating)
+    assert max(s["slide_cm"] for spans in skating.values() for s in spans) > 3
+
+
 def test_a_held_then_snapped_stance_foot_fails_the_sliding_check():
     # Live: this take (5 keys filled by Cascadeur's AI in-between) passed the sliding check
     # with a measured glide of 0, because its stance foot is held for eight frames at a

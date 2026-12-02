@@ -59,6 +59,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   belt's line scored 1.97 cm or 0.68 cm depending on a 0.02 cm difference at a height
   threshold, while the ball of the foot skated about 7 cm under them unmeasured. The
   recorded Bezier take that read 3 cm at the ankle reads 5.7 cm at the ball.
+- Benchmark: the sliding-feet hard check of a walk in place reads the heel and the ball
+  as the digest does, with the floor speed measured under a flat foot. It still read the
+  ankles with its own estimate: live, on a walk whose heel rode the floor within 0.12 cm
+  it put the floor at 3.4 cm a frame (it was 4.3) and reported 11 cm of slide.
 - Benchmark: the walk tutorial's cycle is 32 frames at 30 fps, not 48 (its editor selects
   frames 32-64 as one cycle, and the playback repeats every 1.056 s). The walk task is now
   frames 0-32 with `reference.loop_s = 1.056`. One pass of a loop no longer counts its
