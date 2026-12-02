@@ -2354,6 +2354,13 @@ def _d_pose_keys_set(params, scene):
     # 2026-12-02 on the 1-frame Cascy sample), and the layer edit that grows it must
     # not share a modify_update with value writes (see _d_keyframe_set).
     last_key = max(int(f) for f in keys)
+    # reset: the clip becomes ``length`` frames, 0..length-1, and never shorter than the
+    # last key. Found live 2026-12-02: reset_frames=48 with a key on frame 48 failed in
+    # run_update ("flat_map::at key not found"), and reset_frames=49 left a 50-frame clip
+    # with an unkeyed frame 49 that then had to be removed layer by layer. Keying needs one
+    # spare frame after the last key inside the same edit, so the spare frame is added
+    # here and trimmed in a second edit below.
+    length = max(int(frames_total), last_key + 1) if reset else None
     if not reset and last_key > _animation_range(scene)[1]:
 
         def extend(model, update, sc, session):
@@ -2381,7 +2388,7 @@ def _d_pose_keys_set(params, scene):
             empty = csc.layers.layer.Section()
             for lid in lv.all_layer_ids():
                 if not lid.is_null():
-                    le.set_section(empty, int(frames_total), lid)
+                    le.set_section(empty, length, lid)
             model.fit_animation_size_by_layers()
             updater.generate_update()
         layer_ids = [lid for lid in lv.all_layer_ids() if not lid.is_null()]
@@ -2416,6 +2423,23 @@ def _d_pose_keys_set(params, scene):
     except RuntimeError as exc:
         where = f" while {at['step']}" if at else ""
         raise RuntimeError(f"{exc}{where}. Nothing was keyed; the scene is unchanged.") from exc
+    if reset:
+
+        def trim(model, update, sc, session):
+            le = model.layers_editor()
+            for lid in list(scene.layers_viewer().all_layer_ids()):
+                if lid.is_null():
+                    continue
+                if length - 1 > last_key:
+                    le.set_fixed_interpolation_or_key_if_need(lid, length - 1, True)
+                le.unset_section(length, lid)
+
+        try:
+            _checked_modify(scene, "cascadeur-mcp: trim clip after pose keys", trim, session=True)
+        except RuntimeError as exc:
+            written["trim_failed"] = str(exc)
+        written["clip_frames"] = _animation_range(scene)[1] + 1
+        written["last_frame"] = length - 1
     return written
 
 
