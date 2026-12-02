@@ -243,34 +243,50 @@ def stub_index(install: Path) -> tuple[ApiEntry, ...]:
     return _stub_index(str(stubs), stubs.stat().st_mtime)
 
 
+# Ranking bonus per kind: a class or function is a better first hit than an enum value.
+KIND_BONUS = {"class": 2, "function": 1, "method": 1, "module": 1, "attribute": -3}
+
+
+def _norm(text: str) -> str:
+    """Lowercase and drop underscores, so ``auto_posing`` and ``AutoPosing`` compare equal."""
+    return text.lower().replace("_", "")
+
+
+def _stem(token: str) -> str:
+    """Drop a plural ``s``: ``autophysics`` finds ``AutoPhysicTool``, ``layers`` ``layer``."""
+    if len(token) >= 4 and token.endswith("s") and not token.endswith("ss"):
+        return token[:-1]
+    return token
+
+
 def _tokens(query: str) -> list[str]:
-    return [t for t in re.split(r"[^a-z0-9_]+", query.lower()) if t]
+    return [_stem(_norm(t)) for t in re.split(r"[^a-z0-9_]+", query.lower()) if _norm(t)]
 
 
 def _score(entry: ApiEntry, tokens: list[str]) -> int:
-    name = entry.qualname.lower()
+    name = _norm(entry.qualname)
     leaf = name.rsplit(".", 1)[-1]
-    doc = entry.doc.lower()
+    rest = _norm(entry.doc) + " " + _norm(entry.signature)
     score = 0
     for tok in tokens:
-        if tok == leaf:
+        if tok in (leaf, _stem(leaf)):
             score += 6
         elif tok in leaf:
             score += 4
         elif tok in name:
             score += 2
-        elif tok in doc or tok in entry.signature.lower():
+        elif tok in rest:
             score += 1
         else:
             return 0
-    return score
+    return score + KIND_BONUS.get(entry.kind, 0)
 
 
 def search_stubs(install: Path, query: str, limit: int) -> list[dict]:
     tokens = _tokens(query)
     if not tokens:
         return []
-    scored = [(s, e) for e in stub_index(install) if (s := _score(e, tokens))]
+    scored = [(s, e) for e in stub_index(install) if (s := _score(e, tokens)) > 0]
     scored.sort(key=lambda se: (-se[0], len(se[1].qualname)))
     return [
         {
@@ -284,32 +300,51 @@ def search_stubs(install: Path, query: str, limit: int) -> list[dict]:
     ]
 
 
+SCRIPT_CONTEXT = 2  # lines shown above and below a match
+SCRIPT_MAX_WINDOW = 14  # a merged run of nearby matches never shows more lines than this
+
+
 def search_scripts(install: Path, query: str, limit: int) -> list[dict]:
+    """Lines in Cascadeur's bundled Python that use every word of ``query``.
+
+    Matches close together in one file are merged into one hit (``match_lines`` lists them),
+    so ``limit`` counts distinct places, not near-duplicate windows.
+    """
     root = install / SCRIPTS_SUBDIR
     tokens = _tokens(query)
     if not root.is_dir() or not tokens:
         return []
     hits: list[dict] = []
     for count, path in enumerate(sorted(root.rglob("*.py"))):
-        if count >= MAX_SCRIPT_FILES or len(hits) >= limit:
+        if count >= MAX_SCRIPT_FILES:
             break
         try:
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
             continue
+        current: dict | None = None
         for i, line in enumerate(lines):
-            low = line.lower()
-            if all(t in low for t in tokens):
-                lo, hi = max(0, i - 2), min(len(lines), i + 3)
-                hits.append(
-                    {
-                        "where": f"{path.relative_to(install)}:{i + 1}",
-                        "code": "\n".join(x[:MAX_LINE_CHARS] for x in lines[lo:hi]),
-                    }
-                )
-                if len(hits) >= limit:
-                    break
-    return hits
+            if not all(t in _norm(line) for t in tokens):
+                continue
+            lo, hi = max(0, i - SCRIPT_CONTEXT), min(len(lines), i + SCRIPT_CONTEXT + 1)
+            if current and lo <= current["hi"] and hi - current["lo"] <= SCRIPT_MAX_WINDOW:
+                current["hi"] = hi
+                current["match_lines"].append(i + 1)
+                continue
+            if len(hits) >= limit:
+                break
+            current = {"path": path, "lines": lines, "lo": lo, "hi": hi, "match_lines": [i + 1]}
+            hits.append(current)
+        if len(hits) >= limit:
+            break
+    return [
+        {
+            "where": f"{h['path'].relative_to(install)}:{h['match_lines'][0]}",
+            "match_lines": h["match_lines"],
+            "code": "\n".join(x[:MAX_LINE_CHARS] for x in h["lines"][h["lo"] : h["hi"]]),
+        }
+        for h in hits
+    ]
 
 
 @mcp.tool()
@@ -318,7 +353,8 @@ def search_cascadeur_api(query: str, kind: str = "api", limit: int = 20) -> dict
 
     ``kind="api"`` (default) searches the ``.pyi`` stubs that ship with the installed
     Cascadeur: every module, class, method and attribute, with signatures. Every word of
-    ``query`` must match (e.g. ``"fulcrum"``, ``"layers editor key"``, ``"modify session"``).
+    ``query`` must match (case, underscores and a plural "s" are ignored, so ``autophysics``
+    finds ``AutoPhysicTool``) (e.g. ``"fulcrum"``, ``"layers editor key"``, ``"modify session"``).
     ``kind="scripts"`` searches Nekki's own bundled Python for lines using those words: real
     usage examples. ``kind="all"`` does both.
 

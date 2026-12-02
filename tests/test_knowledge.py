@@ -82,12 +82,25 @@ def fake_install(tmp_path, monkeypatch):
             def get_behaviour(self, object_id: int, name: str) -> object: ...
             layer_count: int
         def find_object(name: str) -> int: ...
+        class Fixation:
+            Fulcrum: int
+        class AutoPhysicTool:
+            """AutoPhysics editor."""
+            def turn_off_all_fulcrum_points(self) -> None: ...
+        class AutoPosingTool:
+            def auto_posing_update(self) -> None: ...
     ''')
     )
     scripts = tmp_path / "resources" / "scripts" / "python" / "commands"
     scripts.mkdir(parents=True)
     (scripts / "fix.py").write_text(
-        "import csc\n\n\ndef run(scene):\n    editor.set_fulcrum_state(pid, 3, True)\n"
+        "import csc\n\n\ndef run(scene):\n"
+        "    editor.set_fulcrum_state(pid, 3, True)\n"
+        "    editor.set_fulcrum_state(pid, 4, True)\n"
+        "    x = 1\n"
+        "    editor.set_fulcrum_state(pid, 6, True)\n"
+        + "\n" * 20
+        + "    editor.set_fulcrum_state(pid, 9, False)\n"
     )
     monkeypatch.setenv(knowledge.INSTALL_ENV, str(tmp_path))
     knowledge._stub_index.cache_clear()
@@ -134,7 +147,13 @@ def test_get_api_full_docstring_and_misses(fake_install):
     miss = knowledge.get_cascadeur_api("ModelEditr")
     assert "error" in miss and "did_you_mean" in miss
     module = knowledge.get_cascadeur_api("csc.model")
-    assert {m["name"] for m in module["members"]} == {"ModelEditor", "find_object"}
+    assert {m["name"] for m in module["members"]} == {
+        "ModelEditor",
+        "find_object",
+        "Fixation",
+        "AutoPhysicTool",
+        "AutoPosingTool",
+    }
 
 
 def test_missing_install_is_actionable(tmp_path, monkeypatch):
@@ -143,3 +162,23 @@ def test_missing_install_is_actionable(tmp_path, monkeypatch):
     out = knowledge.search_cascadeur_api("fulcrum")
     assert out["error"] == "Cascadeur install not found."
     assert knowledge.INSTALL_ENV in out["fix"]
+
+
+def test_search_matches_plurals_and_underscores(fake_install):
+    """'autophysics' must find AutoPhysicTool; 'auto posing' must find AutoPosingTool."""
+    names = [h["name"] for h in knowledge.search_cascadeur_api("autophysics")["api"]]
+    assert names[0] == "csc.model.AutoPhysicTool"
+    names = [h["name"] for h in knowledge.search_cascadeur_api("autoposing")["api"]]
+    assert "csc.model.AutoPosingTool" in names
+    assert "csc.model.AutoPosingTool.auto_posing_update" in names
+
+
+def test_search_ranks_enum_values_below_classes_and_methods(fake_install):
+    hits = knowledge.search_cascadeur_api("fulcrum")["api"]
+    assert hits[-1]["name"] == "csc.model.Fixation.Fulcrum"
+    assert hits[0]["kind"] == "method"
+
+
+def test_search_scripts_merges_nearby_matches(fake_install):
+    hits = knowledge.search_cascadeur_api("set_fulcrum_state", kind="scripts")["scripts"]
+    assert [h["match_lines"] for h in hits] == [[5, 6, 8], [29]]
