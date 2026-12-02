@@ -72,6 +72,17 @@ def test_get_scene_info_forwards_to_scene_info(stub_conn):
     stub.request.assert_called_once_with("scene_info", {})
 
 
+def test_get_scene_info_is_about_the_pinned_scene(stub_conn, monkeypatch):
+    # Live: with one scene pinned and another tab on screen, get_scene_info described the
+    # tab on screen, while every data tool read and wrote the pinned one.
+    from poppet_mcp import pipeline_tools
+
+    stub, srv = stub_conn
+    monkeypatch.setattr(pipeline_tools, "_target_scene", "C:/runs/walk-E15/take.casc")
+    srv.get_scene_info()
+    stub.request.assert_called_once_with("scene_info", {"scene_name": "C:/runs/walk-E15/take.casc"})
+
+
 def test_set_selection_forwards_object_names(stub_conn):
     stub, srv = stub_conn
     srv.set_selection(object_names=["pelvis_Box", "foot_Box_l"])
