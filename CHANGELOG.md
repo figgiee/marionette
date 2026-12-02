@@ -14,6 +14,13 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   inside each read). The old judge was told which row a professional made and is kept as
   `--named`: live, the tutorial scored 28 to 30 named and 16 to 19 blind beside the same two
   walks, the walks 19 to 21 named and 17 blind, and the tutorial beside itself 19 and 19.
+- Foot slip on a walk in place is read where the foot touches the floor: at the heel
+  (`foot_Self0Point`, now sampled with the main points) and at the ball, each while it is
+  within 1 cm of the floor under it, and the belt's speed is read while a foot is flat.
+  It was read at the ankle, which is never on the floor: live, ankles keyed exactly on the
+  belt's line scored 1.97 cm or 0.68 cm depending on a 0.02 cm difference at a height
+  threshold, while the ball of the foot skated about 7 cm under them unmeasured. The
+  recorded Bezier take that read 3 cm at the ankle reads 5.7 cm at the ball.
 - Benchmark: the walk tutorial's cycle is 32 frames at 30 fps, not 48 (its editor selects
   frames 32-64 as one cycle, and the playback repeats every 1.056 s). The walk task is now
   frames 0-32 with `reference.loop_s = 1.056`. One pass of a loop no longer counts its
