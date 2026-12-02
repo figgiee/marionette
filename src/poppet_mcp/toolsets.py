@@ -78,6 +78,7 @@ TOOLSETS: dict[str, Toolset] = {
         "rig audit, fingers, telemetry and motion sampling.",
         (
             "block_poses",
+            "block_walk_cycle",
             "set_pose_keys",
             "autoposing_locks",
             "lock_controllers",

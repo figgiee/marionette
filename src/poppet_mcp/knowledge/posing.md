@@ -44,19 +44,34 @@ the hip than the leg is long straightens the leg fully and pulls the foot short,
 
 ## A walk cycle, as starting numbers
 
+**Start from `block_walk_cycle`** (toolset `blocking`). One call keys the whole cycle on the
+spot, sized to the rig: the tutorial's stride and bob, heel strike and settle, back-foot kick,
+hip and shoulder twist, arm pendulum with a late elbow and wrist, relaxed fingers, the foot
+contacts and the priority frames. Then `physics_pass` and `take_audit`, render, and change
+its character by re-keying single poses (and their mirror half a cycle later). The table and
+the notes below say what is in it and what to keep true when you change it.
+
 Take `L` = the rest hip height (the leg length). One step is half the cycle. These are
 ranges to start from for a relaxed adult walk; render and adjust. The low end of each
 range is the size of the official tutorial's walk.
 
 | Pose | When (of one step) | Legs | Hips and spine | Arms |
 |---|---|---|---|---|
-| Contact | 0 | front heel `0.28-0.38 L` ahead of the pelvis, toes up 15-25°; back foot the same distance behind, heel lifted, toes bent 20-30° | pelvis `0.02-0.04 L` below standing; `pelvis_rot` yaw 5-8° toward the front leg; `chest_rot` yaw 8-12° the other way; lean forward 3-5° | hand opposite the front leg `0.25-0.35 L` ahead of the shoulder, elbow bent; the other hand `0.2-0.3 L` behind |
+| Contact | 0 | front heel `0.28-0.38 L` ahead of the pelvis, toes up 15-25°; back foot the same distance behind, heel lifted, toes bent 20-30° | pelvis `0.02-0.04 L` below standing; `pelvis_rot` yaw 5-8° so the front leg's hip leads (left foot in front: negative yaw); spine yaw the other way so the forward arm's shoulder leads; lean forward 3-5° | hand opposite the front leg `0.25-0.35 L` ahead of the shoulder, elbow bent; the other hand `0.2-0.3 L` behind |
 | Down | about 1/8 | front foot flat, knee bends to take the weight; back toes leave the floor | pelvis at its lowest, `0.03-0.06 L` below standing, shifted 2-3 cm toward the front foot | arms at their widest |
 | Passing | 1/2 | support leg nearly straight under the pelvis; swing foot beside it, lifted about `0.1 L`, knee bent | pelvis rising; yaw near 0; hip on the swing side drops 3-5° (roll) | hands pass the hips, elbows still slightly bent |
 | Up | about 3/4 | support heel lifts, pushing off the toes; swing leg reaches forward | pelvis at its highest, at or just above standing | arms swinging through to the other side |
 | Contact | 1 | the mirror of the first contact | mirror | mirror |
 
 - The second step is the first with left and right swapped, and yaw and roll negated.
+- **Which way is the twist?** Positive yaw turns the character to its left, which brings
+  its *right* side forward. At the contact with the left foot in front, the left hip leads
+  (`pelvis_rot` yaw about -5) and the right shoulder leads, because the right arm is the one
+  in front (`stomach_rot` + `chest_rot` yaw about +15 to +19 against the pelvis). Seven
+  hand-run takes had both signs the other way round, so each shoulder went back as its arm
+  came forward. Numbers alone did not show it; every one was reviewed as "rigid upper body,
+  hands hovering beside the hips". Check it in a top or front render: the forward hand's
+  shoulder must be the forward shoulder.
 - **Walking in place** (a treadmill walk): the pelvis stays over one spot and each planted
   foot slides straight back at one steady speed from contact to push-off. Give the planted
   foot evenly spaced positions along Z on its keys.
@@ -119,7 +134,8 @@ What the arm and hand need, from four takes that changed only the upper body:
 - **Relax the fingers** with `pose_fingers`, a little tighter on the forward swing. The
   rest pose's splayed fingers read as paddles in every still.
 - Chest yaw against the pelvis has to be 15 to 19° (pelvis 5°) to show at all, and it shows
-  from the front far more than in a three-quarter view.
+  from the front far more than in a three-quarter view. Hang the arm from where that twist
+  puts the shoulder, not from a shoulder that stays over the hip.
 - **Keep the swinging hand clear of the thigh** (upper arm about 8° out from the body).
   A hand that brushes the leg is pushed away by collision cleaning in the physics pass
   (15 cm on one take), and the balance correction for that reaches the stance feet: the

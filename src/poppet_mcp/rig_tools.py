@@ -458,6 +458,13 @@ def _rig_fingers(wanted: list[str]) -> dict[str, str]:
     return {n: rig[n] for n in wanted}
 
 
+def _finger_rest(rest_file: str, rig: dict[str, str]) -> dict[str, list[float]]:
+    """A saved open hand (shipped name or file path), under the rig's own controller names."""
+    path = pt.DATA_DIR / f"{rest_file}_fingers_rest.json"
+    data = json.loads((path if path.exists() else Path(rest_file)).read_text(encoding="utf-8"))
+    return {rig[n]: q for n, q in data["quaternions"].items() if n in rig}
+
+
 @mcp.tool()
 def pose_fingers(
     side: str,
@@ -504,11 +511,7 @@ def pose_fingers(
         "base_frame": base_frame,
     }
     if rest_file:
-        path = pt.DATA_DIR / f"{rest_file}_fingers_rest.json"
-        data = json.loads((path if path.exists() else Path(rest_file)).read_text(encoding="utf-8"))
-        params["base_quaternions"] = {
-            rig[n]: q for n, q in data["quaternions"].items() if n in keys
-        }
+        params["base_quaternions"] = _finger_rest(rest_file, rig)
     result = pt._scall("local_rotation_keys_set", **params)
     result["controllers"] = len(keys)
     result["measured_from"] = rest_file or f"the hand at frame {base_frame}"
@@ -519,6 +522,97 @@ def pose_fingers(
             "untouched rig once and pass its file as rest_file to make every key absolute."
         )
     return result
+
+
+@mcp.tool()
+def block_walk_cycle(
+    frames: int = 48,
+    stride: float = 1.0,
+    arm_swing: float = 1.0,
+    fingers: bool = True,
+    contacts: bool = True,
+    rest_file: str | None = None,
+) -> dict:
+    """Block a whole walk cycle on the spot in one call, sized to the open rig.
+
+    Keys a looping walk over frames 0 to ``frames`` (48 is a relaxed walk at 30 fps) and
+    clears whatever was keyed before. It is the walk that passed every check by hand on
+    Cascadeur's Cascy sample: the official tutorial's size (ankles about 62 cm apart on
+    Cascy, hips rising and falling about 3 cm), a heel strike with a settle key, a back-foot
+    kick, the leading hip and the opposite shoulder turning forward, arms that swing from
+    the shoulder with the elbow and wrist arriving late, and relaxed fingers that close as
+    the hand comes forward. In-betweens are Bezier; the planted foot glides at one steady
+    speed, so there is no slip to clean.
+
+    ``stride`` scales the step and ``arm_swing`` the arm's angle (1.0 is the tutorial's).
+    With ``contacts`` it also sets the foot and toe contacts and the AutoPhysics priority
+    frames that hold the planted feet. ``rest_file`` as in ``block_poses``: without it the
+    rest pose is read from frame 0, which is only right on a rig that is not animated yet
+    (``"ue5_quinn"`` ships). The rig must face +Z in its rest pose.
+
+    Afterwards run ``physics_pass(steps=["autophysics_on", "autophysics_snap",
+    "collision_cleaning"])`` and ``take_audit``. Treat the result as a base: change the
+    character of the walk by re-keying single poses with ``block_poses`` on the frames in
+    ``key_frames`` (and mirror the change half a cycle later), not by starting over.
+    """
+    from poppet_mcp import walk
+
+    rig, rest_source = pt._rig(rest_file=rest_file)
+
+    def solve(pose: dict) -> dict:
+        return {rig.from_rig(name): xyz for name, xyz in rig.solve(pose).items()}
+
+    plan = walk.walk_cycle(rig.r0, frames, stride, arm_swing, solve)
+    pt.block_poses(
+        plan["poses"], reset_frames=int(frames) + 1, rest_file=rest_file, interpolation="BEZIER"
+    )
+    report: dict[str, Any] = {
+        "frames": [0, int(frames)],
+        "key_frames": {p["frame"]: p["label"] for p in plan["poses"]},
+        "size": plan["size"],
+        "rest_source": rest_source,
+        "interpolation": "BEZIER",
+    }
+    if fingers:
+        try:
+            report["fingers"] = _walk_fingers(plan["fingers"])
+        except ValueError as exc:
+            report["fingers"] = {"skipped": str(exc)}
+    if contacts:
+        setup_contacts(plan["contacts"])
+        set_autophysics_frames(plan["priority_frames"], priority_frame=True)
+        report["contacts"] = plan["contacts"]
+        report["priority_frames"] = plan["priority_frames"]
+    report["next"] = (
+        'physics_pass(steps=["autophysics_on", "autophysics_snap", "collision_cleaning"]), '
+        "then take_audit, then render and look."
+        if contacts
+        else "setup_contacts, then physics_pass and take_audit."
+    )
+    return report
+
+
+def _walk_fingers(per_key: list[dict]) -> dict:
+    """Key both hands on every walk key in one call, measured from one open hand."""
+    keys: dict[int, dict[str, list[float]]] = {}
+    for item in per_key:
+        shape = finger_keys(item["side"], per_finger=item["per_finger"])
+        keys.setdefault(int(item["frame"]), {}).update(shape)
+    rig = _rig_fingers(sorted({name for shape in keys.values() for name in shape}))
+    rest = shipped_finger_rest(rig)
+    params: dict[str, Any] = {
+        "keys": {str(f): {rig[n]: v for n, v in shape.items()} for f, shape in keys.items()},
+        "base_frame": 0,
+    }
+    if rest:
+        params["base_quaternions"] = _finger_rest(rest, rig)
+    result = pt._scall("local_rotation_keys_set", **params)
+    # One call reads the open hand once, so the keys can't stack on each other.
+    return {
+        "frames": result.get("frames", len(keys)),
+        "controllers": len(rig),
+        "measured_from": rest or "the hand at frame 0",
+    }
 
 
 @mcp.tool()

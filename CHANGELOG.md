@@ -8,6 +8,11 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Added
 
+- `block_walk_cycle` (toolset `blocking`): one call keys a whole walk cycle on the spot,
+  sized to the open rig, with its finger keys, foot contacts and AutoPhysics priority
+  frames. It is the walk that passed every hard check by hand on the Cascy sample, with the
+  hips and shoulders turning the right way round (the hand-run takes had the leading hip
+  and shoulder going backward). `poppet_mcp.walk` holds the recipe as pure functions.
 - `drag_controller(point, to | delta, frame)`: poses with AutoPosing the way an animator
   does, by selecting the point's AutoPosing controller and dragging it in the viewport with
   events made inside Cascadeur (the real mouse and keyboard are not used). The whole body
