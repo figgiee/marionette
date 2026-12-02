@@ -8,11 +8,12 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Added
 
-- `cascadeur-bench judge --blind`: a control for the judge. The same stills are shown as
-  rows A and B, the AI on top in every second read, with nothing that says which row is the
-  tutorial; scores are turned back into tutorial and AI afterwards (`judge_blind.json`). The
-  named judge is told which row a professional made, and eight different walks all scored
-  20 to 21 against the tutorial's 28: this tells a gap in the motion from one in the labels.
+- `cascadeur-bench judge` is blind by default. The same stills are shown as rows A and B,
+  the AI on top in every second read, with nothing that says which row is the tutorial;
+  scores are turned back into tutorial and AI afterwards (`judge_blind.json`, with the gap
+  inside each read). The old judge was told which row a professional made and is kept as
+  `--named`: live, the tutorial scored 28 to 30 named and 16 to 19 blind beside the same two
+  walks, the walks 19 to 21 named and 17 blind, and the tutorial beside itself 19 and 19.
 - Cascy's rest pose ships: `block_poses(rest_file="cascy")` poses the Cascy sample from its
   true rest pose even when frame 0 already has keys. `scene_info` reports `scene_path`, the
   file the reply is about (the pinned scene, which need not be the tab on screen).

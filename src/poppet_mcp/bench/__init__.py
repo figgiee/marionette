@@ -1206,7 +1206,12 @@ def _ask_judge(prompt: str, model: str | None) -> str:
 def judge(
     task: dict[str, Any], run_dir: Path, model: str | None = None, repeats: int = 3
 ) -> dict[str, Any]:
-    """Read the judge pages ``repeats`` times and keep the middle score on every line."""
+    """The named judge: it is told which row is the tutorial. Kept for comparison only.
+
+    Its 8 to 9 point gap between the tutorial and every walk tried came from the labels
+    (see ``judge_blind``, which the CLI runs by default). Reads the pages ``repeats`` times
+    and keeps the middle score on every line.
+    """
     sheet = run_dir / "side_by_side.png"
     pages = sorted(run_dir.glob("judge_page-*.png"))
     if not pages and not sheet.exists():
@@ -1232,6 +1237,8 @@ def judge(
 # ----------------------------------------------------------------------------
 
 RUBRIC_BLIND = Path(__file__).with_name("rubric_blind.md")
+# Raised whenever what the blind judge is told changes, like JUDGE_VERSION for the named one.
+BLIND_JUDGE_VERSION = 2
 
 
 def blind_facts(scores: dict[str, Any]) -> dict[str, list[str]]:
@@ -1248,8 +1255,11 @@ def blind_facts(scores: dict[str, Any]) -> dict[str, list[str]]:
     for key, text in names.items():
         row = (scores.get("gait") or {}).get(key) or {}
         if "tutorial" in row and "ai" in row:
-            out["tutorial"].append(text.format(round(row["tutorial"], 1)))
-            out["ai"].append(text.format(round(row["ai"], 1)))
+            # Whole centimetres for both: "62" beside "62.1" says which one was read off
+            # stills and which was measured in the scene.
+            digits = 0 if key == "stride_cm" else 1
+            for side in ("tutorial", "ai"):
+                out[side].append(text.format(round(float(row[side]), digits)))
     return out
 
 
@@ -1333,10 +1343,12 @@ def judge_blind(
 ) -> dict[str, Any]:
     """Judge the take against the tutorial without telling the judge which row is which.
 
-    The named judge is told the top row is a professional's and the bottom an AI's, and its
-    rubric's example scores the tutorial higher. This control lays the same stills out as
-    rows A and B, with the AI on top in every second read, and asks for a score for each.
-    A gap that is still there blind is in the motion; a gap that closes was in the labels.
+    This is the judge to trust. The named judge is told the top row is a professional's
+    and the bottom an AI's, and its rubric's example scores the tutorial higher: live, the
+    tutorial scored 28 to 30 named and 16 to 19 blind next to the same two walks, the walks
+    19 to 21 named and 17 blind, and the tutorial beside a copy of itself 19 and 19. Here
+    the same stills are rows A and B, with the AI on top in every second read, and each
+    row gets a score. A gap that is still there blind is in the motion.
     The figures still differ (the tutorial's stills are video frames of its own character),
     so the judge may recognise the rows: ``called_hand_made`` says how often it picked
     which. Writes ``judge_blind.json``; ``judge.json`` is left alone.
@@ -1368,7 +1380,13 @@ def judge_blind(
         prompt = blind_prompt(task, pages, ai_on_top, scored.get("pairing"), facts)
         reads.append(parse_blind(_ask_judge(prompt, model), ai_on_top))
     data = combine_reads(reads)
-    data["judge_version"] = f"{JUDGE_VERSION}-blind"
+    data["judge_version"] = f"blind-{BLIND_JUDGE_VERSION}"
+    # Reads differ from one another by more than the rows do (identical rows scored 18 to
+    # 21 across four reads, and the same within each read), so the gap is taken inside
+    # each read and then averaged.
+    gaps = [t - a for t, a in zip(data["totals"]["tutorial"], data["totals"]["ai"])]
+    data["gap_per_read"] = gaps
+    data["mean_gap"] = round(sum(gaps) / len(gaps), 2)
     data["better"] = [r["better"] for r in reads]
     data["called_hand_made"] = [r["called_hand_made"] for r in reads]
     data["every_read"] = reads

@@ -43,6 +43,14 @@ def _utf8_console() -> None:
             pass
 
 
+def _judge(args, task, run_dir):
+    """The blind judge unless ``--named``: rows A and B, the AI on top in every second read."""
+    if args.named:
+        return bench.judge(task, run_dir, args.model, args.judge_reads)
+    # An even number of reads, so each row is on top as often as the other.
+    return bench.judge_blind(task, run_dir, args.model, args.judge_reads + args.judge_reads % 2)
+
+
 def main(argv: list[str] | None = None) -> int:
     _utf8_console()
     ap = argparse.ArgumentParser(prog="cascadeur-bench", description=__doc__)
@@ -66,14 +74,15 @@ def main(argv: list[str] | None = None) -> int:
                 default=3,
                 help="how many times the judge reads the pages; the middle score is kept",
             )
-        if name == "judge":
+        if name in ("run", "judge"):
             p.add_argument(
-                "--blind",
+                "--named",
                 action="store_true",
-                help="control: rows are called A and B, the AI is on top in every second "
-                "read, and the judge is not told which row is the tutorial "
-                "(writes judge_blind.json)",
+                help="the old judge, which is told which row is the tutorial. Its gap came "
+                "from the labels; kept for comparison (writes judge.json)",
             )
+        if name == "judge":
+            p.add_argument("--blind", action="store_true", help="the default; kept as a flag")
         if name == "run":
             p.add_argument("--max-turns", type=int, default=200)
             p.add_argument("--no-score", action="store_true")
@@ -103,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
             bench.score(task, run_dir)
             print((run_dir / "report.md").read_text(encoding="utf-8"))
         if args.judge:
-            print(json.dumps(bench.judge(task, run_dir, args.model, args.judge_reads), indent=1))
+            print(json.dumps(_judge(args, task, run_dir), indent=1))
         print(f"Run folder: {run_dir}")
         return 0
     if args.cmd == "score":
@@ -111,12 +120,7 @@ def main(argv: list[str] | None = None) -> int:
         print((run_dir / "report.md").read_text(encoding="utf-8"))
         return 0
     if args.cmd == "judge":
-        if args.blind:
-            # An even number of reads, so each row is on top as often as the other.
-            reads = args.judge_reads + args.judge_reads % 2
-            print(json.dumps(bench.judge_blind(task, run_dir, args.model, reads), indent=1))
-            return 0
-        print(json.dumps(bench.judge(task, run_dir, args.model, args.judge_reads), indent=1))
+        print(json.dumps(_judge(args, task, run_dir), indent=1))
         return 0
     return 1
 
