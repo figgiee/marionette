@@ -40,6 +40,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   are not its own renders (live, a Cascadeur primer in the user's skills folder); and a
   task whose tutorial shows its result only as a screen capture says so with
   `reference.not_judged`, which the blind judge refuses instead of scoring the cursor.
+- The guides and `physics_pass` say that `fulcrum_motion_cleaning` must not be run on a
+  walk in place: it pins the gliding feet to the world (live: feet moved up to 39 cm and
+  the loop broke).
 - Cascy's rest pose ships: `block_poses(rest_file="cascy")` poses the Cascy sample from its
   true rest pose even when frame 0 already has keys. `scene_info` reports `scene_path`, the
   file the reply is about (the pinned scene, which need not be the tab on screen).

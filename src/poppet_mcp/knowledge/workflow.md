@@ -38,7 +38,8 @@ ballistic flight) and the **cleanup tools** (foot sliding, collisions). Your job
    on the spot pass `in_place=True`: the planted foot glides back on purpose there, and the
    lint checks it against a steady glide instead of calling every step a slide.
 7. **Physics pass.** `physics_pass(steps=["autophysics_on", "autophysics_snap",
-   "collision_cleaning"])`, then `fulcrum_motion_cleaning` if feet still slide.
+   "collision_cleaning"])`, then `fulcrum_motion_cleaning` if feet still slide (never on a walk in place: it
+   pins the gliding feet to the world).
    See `cascadeur_guide("autophysics")` and `cascadeur_guide("collision")`.
 8. **Look at it.** `render_frames(... contact_sheet_every=...)` or `review_sheet`, from a side
    and a three-quarter view. Numbers passing is not the same as motion reading well. With a
