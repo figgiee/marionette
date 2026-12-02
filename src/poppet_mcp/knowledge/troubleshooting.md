@@ -1,0 +1,17 @@
+# When things go wrong
+
+| Symptom | Likely cause | Do this |
+|---|---|---|
+| Tool times out | Cascadeur busy, a modal dialog, or long main-thread work | `list_dialogs` → `answer_dialog`; split the work; `get_script_server_status` |
+| Every call fails after a restart | Script server not started | Re-run the bootstrap line or install autostart (`cascadeur-autostart --install`) |
+| Action "ran" but nothing changed | Unverified action ID, missing selection, or wrong frame | Check the log lines `run_action` returns; select first; set the frame |
+| Character floats or falls | No contacts, or contacts not keyed at span edges | `setup_contacts`, read back the spans |
+| Feet slide | Contact spans missing or too short; IK/FK wrong on the planted leg | `lint_take`, fix spans, `fulcrum_motion_cleaning` |
+| Pose explodes after AutoPosing | Too many locks or a huge move | `undo`, lock fewer points, smaller steps |
+| Stiff, robotic motion | Every point keyed; LINEAR interpolation; IK on swinging limbs | Fewer keys, BEZIER, FK on free limbs, physics pass |
+| Physics made it worse | Impossible blocking or missing contacts | `undo`, `lint_take`, fix, rerun once |
+| Cascadeur crashed | Long script, native video export, or a known shutdown crash in Qt | Reopen the last saved copy; tell the user which step was running |
+| Video mocap or AI tools silently fail | Expired Cascadeur login | `cascadeur_preflight` reports it |
+
+Before risky steps: `save_scene` to a new file. After a crash, say which tool and arguments were
+running when it happened, so it can be reproduced.

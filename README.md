@@ -7,7 +7,7 @@
 [![Version 1.1.1](https://img.shields.io/badge/version-1.1.1-green.svg)](CHANGELOG.md)
 
 Model Context Protocol server for [Cascadeur](https://cascadeur.com/) **2026.2.3+**.
-cascadeur-mcp gives Claude (or any MCP client) **45 typed tools** for character animation —
+cascadeur-mcp gives Claude (or any MCP client) **91 typed tools**, grouped into toolsets, for character animation —
 scene/rig inspection, sparse keyframes, AutoPosing, AutoPhysics, telemetry, layers,
 scene I/O, FBX, viewport capture, escape hatches — and drives Cascadeur through the
 **built-in MCP script server that ships with Cascadeur 2026.2**.
@@ -96,6 +96,26 @@ whenever Cascadeur launches. Restart Cascadeur once after installing; after that
 console step is needed. Remove it with `uvx cascadeur-autostart --uninstall`.
 The core integration stays install-free — the add-on is purely optional convenience.
 
+## The brain: guide, API search and toolsets
+
+The tools are the hands; these give the model the knowledge to use them well.
+
+- **Server instructions.** Every client gets a short onboarding manual in the MCP
+  handshake: what AutoPosing, AutoPhysics and the cleanup tools do, the order to work in,
+  and the rules that keep motion from looking stiff.
+- **`cascadeur_guide(topic)`** and the `cascadeur://guide/{topic}` resources: short
+  explainers for `workflow`, `autoposing`, `contacts` (fulcrums), `autophysics`,
+  `collision`, `ik_fk`, `timing`, `api` and `troubleshooting`, each tied to the tools that
+  act on it. Source: [`src/poppet_mcp/knowledge/`](src/poppet_mcp/knowledge/).
+- **`search_cascadeur_api(query)` → `get_cascadeur_api(name)`**: search the `.pyi` stubs
+  Cascadeur 2026.2+ ships in `resources/scripts/stubs`, and Nekki's bundled Python for real
+  usage, then read exact signatures. Reads the install on this PC, so it always matches
+  your Cascadeur version; Cascadeur does not need to be running.
+- **Toolsets.** The model starts with the ~30 `core` tools (the animation loop) instead
+  of all 91. `list_toolsets` shows the rest (`blocking`, `physics`, `takes`, `layers`,
+  `selection`, `scene`, `review`, `unreal`, `raw`) and `enable_toolset(name)` turns a set
+  on mid-session. Set `CASCADEUR_MCP_TOOLSETS=all` to get every tool from the start.
+
 ## Architecture
 
 ```
@@ -122,12 +142,14 @@ an upgraded cascadeur-mcp re-bootstraps automatically instead of using stale han
 | `POPPET_URL` | auto-discovered, else `http://127.0.0.1:8765` | Script server base URL. |
 | `POPPET_TIMEOUT` | `35` | Seconds the MCP server waits for a tool response (must stay above Cascadeur's ~30 s cap). |
 | `POPPET_SERVER_PORT` | `8765` | Preferred port the **bootstrap** tries first; it walks upward if taken. |
+| `CASCADEUR_MCP_TOOLSETS` | `core` | Toolsets on at start, comma-separated, or `all` for every tool (alias `POPPET_TOOLSETS`). |
+| `CASCADEUR_DIR` | auto-detected | The Cascadeur install whose stubs and scripts `search_cascadeur_api` reads. |
 
 The `POPPET_*` env names and the `poppet-mcp` / `poppet-bootstrap` console scripts
 are kept as compatibility aliases (the project shipped as *poppet* before this
 release); the Python package is still `poppet_mcp`.
 
-## Tools (46)
+## Tools
 
 `run_autophysics` requests the native **Snap to Auto Physics** action. It returns
 `status="requested"`, `completion_verified=false` and `converged=null`; inspect

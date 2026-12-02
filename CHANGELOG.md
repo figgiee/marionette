@@ -8,6 +8,18 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Added
 
+- Server `instructions`: an onboarding manual sent in the MCP handshake (what AutoPosing,
+  AutoPhysics and cleanup do, the order to work in, rules against stiff motion).
+- `cascadeur_guide(topic)` and `cascadeur://guide`, `cascadeur://guide/{topic}` resources:
+  explainers for workflow, AutoPosing, contacts, AutoPhysics, collision, IK/FK key types,
+  timing, the csc API and troubleshooting.
+- `search_cascadeur_api` and `get_cascadeur_api`: search Cascadeur's shipped `.pyi` stubs
+  and bundled scripts on this PC, then read exact signatures (`CASCADEUR_DIR` overrides
+  the install location).
+- Toolsets: only the `core` set (~30 tools) is on at start; `list_toolsets` and
+  `enable_toolset` turn on the rest and notify the client (`tools.listChanged`).
+  `CASCADEUR_MCP_TOOLSETS=all` restores every tool at start.
+
 - `import_ue_clip`: imports an Unreal-exported clip upright onto a Cascadeur Unreal
   rig (declares the file Y-up so Cascadeur does not turn it twice) and checks it
   against an Unreal readback of the same clip.

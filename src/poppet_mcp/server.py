@@ -12,6 +12,8 @@ it as a private module. See ``docs/architecture.md`` for the full story.
 Environment:
   POPPET_URL      default http://127.0.0.1:8765
   POPPET_TIMEOUT  default 35 seconds (the script server caps a call at ~30s)
+  CASCADEUR_MCP_TOOLSETS  default "core"; comma-separated toolsets or "all"
+  CASCADEUR_DIR   the Cascadeur install, for search_cascadeur_api (auto-detected)
 """
 
 from __future__ import annotations
@@ -25,9 +27,10 @@ from pydantic import Field
 
 from poppet_mcp import __version__, pass_ledger
 from poppet_mcp.cascadeur_connection import CascadeurConnection
+from poppet_mcp.instructions import INSTRUCTIONS
 from poppet_mcp.runtime import runtime_version
 
-mcp = FastMCP("cascadeur-mcp")
+mcp = FastMCP("cascadeur-mcp", instructions=INSTRUCTIONS)
 # Report the real package version in the MCP handshake when the SDK allows it.
 try:  # pragma: no cover - depends on the installed MCP SDK internals
     mcp._mcp_server.version = __version__
@@ -836,11 +839,30 @@ def csc_schema() -> str:
 # ----------------------------------------------------------------------------
 
 
-# Pipeline tools register themselves on ``mcp`` at import time.
-from poppet_mcp import pipeline_tools  # noqa: E402,F401
+# Pipeline tools, the knowledge layer and the toolset switches register themselves on
+# ``mcp`` at import time.
+from poppet_mcp import knowledge, pipeline_tools, toolsets  # noqa: E402,F401
+
+
+def _advertise_tool_list_changes() -> None:
+    """Declare ``tools.listChanged`` so clients refresh after ``enable_toolset``."""
+    from mcp.server.lowlevel.server import NotificationOptions
+
+    lowlevel = mcp._mcp_server
+    original = lowlevel.create_initialization_options
+
+    def create_initialization_options(notification_options=None, experimental_capabilities=None):
+        return original(
+            notification_options or NotificationOptions(tools_changed=True),
+            experimental_capabilities,
+        )
+
+    lowlevel.create_initialization_options = create_initialization_options
 
 
 def main() -> None:
+    toolsets.configure_from_env()
+    _advertise_tool_list_changes()
     mcp.run()
 
 

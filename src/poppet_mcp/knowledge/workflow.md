@@ -1,0 +1,51 @@
+# How an animator works in Cascadeur (and how you should)
+
+Cascadeur is a physics-aware keyframe animation tool. Its value is three engines that do
+the hard parts for you: **AutoPosing** (a neural net builds a natural body from a few
+points), **AutoPhysics** (makes the motion physically believable: balance, momentum,
+ballistic flight) and the **cleanup tools** (foot sliding, collisions). Your job is to
+*direct* those engines, not to replace them by computing every joint yourself.
+
+## The loop
+
+1. **Check the link and the rig.** `cascadeur_preflight`, then `rig_audit` once per rig.
+   Save a copy of the scene before big edits (`save_scene`), so every experiment is undoable.
+2. **Get a motion source.** Prefer, in order:
+   a. an existing clip (library, mocap, FBX via `import_fbx` / `import_ue_clip`);
+   b. Cascadeur's video mocap or AI motion generation (`View.Inbetweening_RunMotionGeneration`);
+   c. hand-blocked key poses (below).
+   A clip you edit almost always looks better than motion invented from numbers.
+3. **Block key poses, sparsely.** Key only the storytelling poses (contact, down, passing,
+   up, anticipation, apex, landing). On each, place the *main* points only (pelvis, chest,
+   head, hands, feet) and let AutoPosing fill the rest. See `cascadeur_guide("autoposing")`.
+   Review blocking with STEP interpolation, then switch to BEZIER.
+4. **Timing.** Spacing sells weight. Fewer frames = fast and light, more = slow and heavy.
+   Ease in and out of holds; arcs for swinging limbs (FK keys). See `cascadeur_guide("timing")`
+   and `cascadeur_guide("ik_fk")`.
+5. **Contacts.** Tell Cascadeur which hand or foot carries weight on which frames
+   (`setup_contacts`). AutoPhysics treats those as supports. See `cascadeur_guide("contacts")`.
+6. **Lint before physics.** `lint_take` catches sliding planted feet and impossible airborne
+   arcs. Fix those first: AutoPhysics cannot rescue impossible blocking.
+7. **Physics pass.** `physics_pass(steps=["autophysics_on", "autophysics_snap",
+   "collision_cleaning"])`, then `fulcrum_motion_cleaning` if feet still slide.
+   See `cascadeur_guide("autophysics")` and `cascadeur_guide("collision")`.
+8. **Look at it.** `render_frames(... contact_sheet_every=...)` or `review_sheet`, from a side
+   and a three-quarter view. Numbers passing is not the same as motion reading well.
+9. **Audit and export.** `take_audit`, `pass_status`, then `export_fbx` / `export_ue_clip`.
+   Exports refuse until contacts, physics and an audit ran after the last edit.
+
+## Golden rules
+
+- **Don't key every controller on every frame.** Dense keys are stiff and leave AutoPhysics
+  nothing to improve. A few strong poses + interpolation + physics looks alive.
+- **Don't solve the whole body yourself.** `block_poses` / `set_pose_keys` write every point
+  from geometry; use them for precise placement, not as the default way to pose a character.
+- **One change, then look.** Render after each physics or cleanup step; compare with the last.
+- **Checkpoint first.** Save a copy before physics, unbaking or retiming; `undo` exists but a
+  saved copy survives a crash.
+- **Read before you write.** Use `get_scene_info`, `keys_report`, `get_point_physics` rather
+  than assuming state.
+- **Unknown API? Look it up.** `search_cascadeur_api("...")`, then `get_cascadeur_api("...")`
+  for the exact signature, before writing `execute_csc_code`. Never guess method names.
+
+Units: centimetres, Y up, the character faces +Z in its rest pose, its left is +X.
