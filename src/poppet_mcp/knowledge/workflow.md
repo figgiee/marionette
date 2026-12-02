@@ -9,7 +9,9 @@ ballistic flight) and the **cleanup tools** (foot sliding, collisions). Your job
 ## The loop
 
 1. **Check the link and the rig.** `cascadeur_preflight`, then `rig_audit` once per rig.
-   Save a copy of the scene before big edits (`save_scene`), so every experiment is undoable.
+   File the scene before big edits with `save_scene(project="cascy-walk-cycle",
+   take="blocking")`, and pass `new_version=True` before a risky step, so every experiment
+   is undoable. Put renders and exports in the folders the reply names (`put_files_here`).
 2. **Get a motion source.** Prefer, in order:
    a. an existing clip (library, mocap, FBX via `import_fbx` / `import_ue_clip`);
    b. AI motion generation (`View.Inbetweening_RunMotionGeneration`) between a few whole-body

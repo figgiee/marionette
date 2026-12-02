@@ -17,7 +17,8 @@ Cascadeur does the hard parts with three engines. Direct them; don't replace the
 - Cleanup: fulcrum motion cleaning (foot sliding) and collision penetration cleaning.
 
 Work in this order:
-1. cascadeur_preflight. Save a copy of the scene before big edits.
+1. cascadeur_preflight. File the scene before big edits: save_scene(project=..., take=...)
+   names it for what it is, and new_version=True keeps the old one as the way back.
 2. Start from real motion when you can (imported clip, mocap, motion generation). Given a
    reference video, images or mocap, digest it whole first (digest_video, digest_take)
    and plan every key pose and contact before touching a key.

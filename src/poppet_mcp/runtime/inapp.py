@@ -2213,12 +2213,24 @@ _HANDLERS = {
 # ---------------------------------------------------------------------------
 
 
+def _cascadeur_version():
+    """The running Cascadeur's version, e.g. ``2026.3.0`` (stub: csc.SystemVariables)."""
+    try:
+        import csc
+
+        return str(csc.SystemVariables.git_version())
+    except Exception:
+        return None
+
+
 def _d_ping(params, scene):
     """Cheap identity/liveness probe: proves the runtime is loaded and on-thread."""
     return {
         "pong": True,
         "runtime_version": RUNTIME_VERSION,
         "python": sys.version.split()[0],
+        "cascadeur_version": _cascadeur_version(),
+        "executable": sys.executable,
         "has_scene": scene is not None,
     }
 

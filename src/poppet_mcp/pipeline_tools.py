@@ -106,6 +106,16 @@ def use_scene(scene_name: str | None) -> dict:
 # ----------------------------------------------------------------------------
 
 
+# The oldest Cascadeur this project is checked against (POPPET_MIN_CASCADEUR overrides).
+MIN_CASCADEUR = tuple(int(n) for n in os.environ.get("POPPET_MIN_CASCADEUR", "2026.3").split("."))
+
+
+def version_tuple(text: str | None) -> tuple[int, ...] | None:
+    """``"2026.2.3.0.16863"`` or ``"v2026.3"`` as ``(2026, 2, 3, ...)``; None when unreadable."""
+    numbers = re.findall(r"\d+", text or "")
+    return tuple(int(n) for n in numbers) if len(numbers) >= 2 else None
+
+
 def _scan_log(path: Path, max_bytes: int = 400_000) -> dict:
     if not path.exists():
         return {"log_found": False}
@@ -128,9 +138,10 @@ def cascadeur_preflight() -> dict:
 
     Returns ``ready`` plus a ``problems`` list with the fix for each one. Checks:
     the script server answers; a scene is open; the in-app runtime matches this
-    client. Signing in to Cascadeur is optional: when the log shows no valid login,
-    ``signed_in`` is False and ``warnings`` says which features need one (Animation
-    Unbaking and video mocap); everything else works signed out.
+    client. ``cascadeur_version`` is the running app's version; one older than 2026.3 is
+    a warning, because two installs can sit side by side. Signing in is optional: when
+    the log shows no valid login, ``signed_in`` is False and ``warnings`` says which
+    features need one (Animation Unbaking and video mocap); everything else works.
     """
     problems: list[str] = []
     warnings: list[str] = []
@@ -152,6 +163,14 @@ def cascadeur_preflight() -> dict:
             report.update(ping)
             if not ping.get("has_scene"):
                 problems.append("No scene is open in Cascadeur. Open or create one.")
+            running = version_tuple(ping.get("cascadeur_version"))
+            if running and running < MIN_CASCADEUR:
+                want = ".".join(str(n) for n in MIN_CASCADEUR)
+                warnings.append(
+                    f"Cascadeur {ping['cascadeur_version']} is running; this project targets "
+                    f"{want} or newer. Close it and start the newer install, or results and "
+                    "action IDs may not match."
+                )
         except Exception as exc:
             problems.append(f"Runtime ping failed: {exc}")
     log = _scan_log(CASCADEUR_LOG)
