@@ -38,6 +38,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   tutorial; scores are turned back into tutorial and AI afterwards (`judge_blind.json`). The
   named judge is told which row a professional made, and eight different walks all scored
   20 to 21 against the tutorial's 28: this tells a gap in the motion from one in the labels.
+- Camera preset `three_quarter_right_high` (looking down about 22 degrees), now the walk
+  task's camera: the tutorial's playback looks down on the character, our renders were
+  from chest height.
 - The blind judge splits its gap into the motion's share (`content_gap`) and what the
   bottom row gains for being at the bottom (`row_position_points`), with a `verdict` and
   `better_was_bottom_row`. Live on Opus 5.5, the bottom row won every read of three walks

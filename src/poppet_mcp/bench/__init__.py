@@ -40,6 +40,7 @@ CAMERAS = {
     "side_right",
     "three_quarter",
     "three_quarter_right",
+    "three_quarter_right_high",
     "front",
     "back",
     "game_topdown",

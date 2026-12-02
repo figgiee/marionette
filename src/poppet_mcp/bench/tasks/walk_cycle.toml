@@ -16,8 +16,10 @@ scene = "samples/Cascy.casc"
 frames = [0, 32]  # one cycle: two steps of 16 frames at 30 fps (the tutorial's final timeline 0-96 holds three)
 # The final playback is seen from the front three-quarter, walking in place. Read on the
 # judge pages of five takes: "three_quarter" showed the AI row mirrored against the
-# tutorial, so the task uses the view from the other side.
-camera = "three_quarter_right"
+# tutorial, so the task uses the view from the other side. The tutorial's camera also looks
+# down about 20-25 degrees (read on the E19 pages, 2026-12-02), so it is the high one; takes
+# rendered before that were seen from chest height.
+camera = "three_quarter_right_high"
 brief = """
 Make Cascy walk in place, as the tutorial does: one full walk cycle, a left step and a right
 step of 16 frames each, that loops cleanly with the last frame matching the first. The body
