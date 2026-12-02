@@ -476,10 +476,36 @@ def test_the_tutorials_timing_lands_flat_and_keeps_the_back_foot_down(frames):
     half = frames // 2
     assert plan["contacts"]["foot_MainPoint_l"] == [[0, round(27 * frames / 48)]]
     assert plan["contacts"]["toe_MainPoint_r"] == [
-        [0, round(34 * frames / 48) - half],
+        [0, round(30 * frames / 48) - half],
         [half, frames],
     ]
-    found = _slip(_walk_tracks("cascy", frames, eased=True, style="tutorial"), frames)
+    tracks = _walk_tracks("cascy", frames, eased=True, style="tutorial")
+    found = _slip(tracks, frames)
     assert found["worst_slip"]["cm"] < 0.8
     with pytest.raises(ValueError, match="style"):
         walk.walk_cycle(rig.r0, frames=frames, style="moonwalk")
+
+
+@pytest.mark.parametrize("style", ["heel_strike", "tutorial"])
+@pytest.mark.parametrize("frames", [24, 32, 48, 64])
+def test_the_contact_spans_pass_lint_take(style, frames):
+    # Live E20 (2026-12-02): lint_take() on the tutorial style flagged the ball 7 cm off its
+    # glide, because its span ran on while the foot stood on its toe tip. The same keys,
+    # eased as Cascadeur does, read by the lint with the spans the tool sets.
+    from poppet_mcp import motion_checks as mc
+
+    rig, solve = _cascy()
+    plan = walk.walk_cycle(rig.r0, frames=frames, solve=solve, style=style)
+    tracks = _walk_tracks("cascy", frames, eased=True, style=style)
+    contacts = plan["contacts"]
+    problems = mc.lint_tracks(
+        tracks,
+        list(range(frames + 1)),
+        contacts,
+        "pelvis_MainPoint",
+        1.0889,
+        in_place=True,
+        measured_at=mc.heel_stand_ins(contacts, set(tracks)),
+    )
+    assert not [p for p in problems if "why" in p]
+    assert mc.looks_in_place(tracks, list(range(frames + 1)), contacts, "pelvis_MainPoint")

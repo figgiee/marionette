@@ -8,6 +8,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Added
 
+- `block_walk_cycle(style="tutorial")` ends the ball's contact span where the back foot
+  goes onto its toe tip (was 4 frames later at 32 frames): live, `lint_take` read the
+  ball 7 cm off its glide on the rest of the span. A test lints both styles at 24 to 64
+  frames with the tool's own spans.
 - `block_walk_cycle` (toolset `blocking`): one call keys a whole walk cycle on the spot,
   sized to the open rig, with its finger keys, foot contacts and AutoPhysics priority
   frames. It is the walk that passed every hard check by hand on the Cascy sample, with the

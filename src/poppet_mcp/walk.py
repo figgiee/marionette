@@ -95,7 +95,9 @@ TUTORIAL_KEYS = (
     (16, "passing", 3.0, 1.8, 0, 4, 2, 0.0, (0, 0), (10.28, 1 / 28, 20, 0)),
     (20, "reach", 2.0, 1.6, 3, 2, -10, 1.5, (0, 0), (5.28, 20 / 28, -8, 0)),
 )
-TUTORIAL_SPANS = {"foot": (0, 27), "toe": (0, 34)}
+# The ball carries weight until the back foot's toe tip takes over (its push-off key): on
+# the tip the ball rises, and a span running on past it failed lint_take live (E20, 7 cm).
+TUTORIAL_SPANS = {"foot": (0, 27), "toe": (0, 30)}
 STYLES = {
     "heel_strike": (KEYS, CONTACT_SPANS),
     "tutorial": (TUTORIAL_KEYS, TUTORIAL_SPANS),
