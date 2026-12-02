@@ -52,7 +52,7 @@ def conn(monkeypatch, tmp_path):
 def test_save_scene_files_a_named_take(conn, tmp_path):
     out = srv.save_scene(project="cascy-walk-cycle", take="after physics")
     want = str(tmp_path / "cascy-walk-cycle" / "after-physics-v01.casc")
-    conn.request.assert_called_once_with("save_scene", {"path": want})
+    conn.request.assert_any_call("save_scene", {"path": want})
     assert out["path"] == want and "name_note" not in out
 
 
@@ -77,3 +77,38 @@ def test_save_scene_argument_rules(conn, monkeypatch):
 def test_autosave_files_unsaved_tabs_by_day_and_tab_name():
     code = srv._AUTOSAVE_CODE
     assert "'%Y-%m-%d'" in code and "'unsaved-'" in code and "untitled-%Y%m%d" not in code
+
+
+@pytest.mark.ledger
+def test_saving_under_a_new_name_moves_the_pin_and_the_pass_record(monkeypatch, tmp_path):
+    """A model saved its scene as blocking-v01 mid-run; the pin and the ledger stayed behind."""
+    from poppet_mcp import pass_ledger, pipeline_tools
+
+    monkeypatch.setenv("POPPET_AUTOSAVE", "0")
+    monkeypatch.setenv(naming.PROJECTS_ENV, str(tmp_path))
+    old = "C:/runs/walk_cycle-ai-take.casc"
+
+    def request(command, params):
+        if command == "scene_info":
+            return {"scene_name": "walk_cycle-ai-take.casc"}
+        if command == "exec_csc":
+            return {"repr": repr(old)}
+        return {"path": params.get("path"), "exists": True}
+
+    fake = MagicMock()
+    fake.request.side_effect = request
+    monkeypatch.setattr(srv, "_connection", lambda: fake)
+    monkeypatch.setattr(pipeline_tools, "_target_scene", "walk_cycle-ai-take.casc")
+    pass_ledger.mark(old, "contacts", {"points": ["foot_l"]})
+
+    out = srv.save_scene(project="cascy-walk-cycle", take="blocking")
+    new = out["path"].replace("\\", "/")
+    assert out["renamed_tab"] == {
+        "from": "walk_cycle-ai-take.casc",
+        "to": "blocking-v01.casc",
+        "pass_record_moved": True,
+        "pin_moved": True,
+    }
+    assert pipeline_tools._target_scene == "blocking-v01.casc"
+    assert "contacts" in pass_ledger.status(new)["steps"]
+    assert pass_ledger.status(old)["steps"] == {}

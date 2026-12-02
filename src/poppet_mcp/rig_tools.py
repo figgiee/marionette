@@ -211,6 +211,33 @@ def _span_frames(spans: list[list[int]]) -> list[int]:
     return sorted({f for a, b in spans for f in range(int(a), int(b) + 1)})
 
 
+def _to_rig_names(contacts: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    """Map point names between Cascadeur's and Unreal's spelling, whichever the rig has."""
+    from poppet_mcp.posing import UE_NAMES
+
+    if not contacts:
+        return contacts, {}
+    listed = pt._scall("objects_list")
+    objects = listed.get("objects") if isinstance(listed, dict) else None
+    have = {o["name"] for o in objects or [] if o.get("name")}
+    if not have:
+        return contacts, {}
+    out: dict[str, Any] = {}
+    renamed: dict[str, str] = {}
+    for name, spans in contacts.items():
+        use = name
+        if name not in have:
+            for stock, ue in UE_NAMES:
+                for a, b in ((stock, ue), (ue, stock)):
+                    other = name.replace(a, b, 1) if name.startswith(a) else None
+                    if other and other in have:
+                        use = other
+            if use != name:
+                renamed[name] = use
+        out[use] = spans
+    return out, renamed
+
+
 @mcp.tool()
 def setup_contacts(
     contacts: dict[str, list[list[int]]],
@@ -228,10 +255,16 @@ def setup_contacts(
     and optional fulcrum ``collision_radius``/``max_speed`` (how far and how fast
     the contact may slide). Span edges are keyed first.
 
-    Typical feet: ``{"foot_MainPoint_l": [[0, 11]], "ball_MainPoint_l": [[0, 11]]}``
+    Typical feet: ``{"foot_MainPoint_l": [[0, 11]], "toe_MainPoint_l": [[0, 11]]}``
     (heel and toe together). Hands on a vault box: ``{"hand_MainPoint_l": [[25, 29]]}``.
+    Rigs name the same points differently: Cascadeur's own rigs (the Cascy sample) say
+    ``toe_`` and ``forearm_``, Unreal rigs say ``ball_`` and ``lowerarm_``. Either spelling
+    is accepted and mapped to the open rig; ``renamed`` in the reply lists what was mapped.
     """
+    contacts, renamed = _to_rig_names(contacts)
     report: dict[str, Any] = {"fulcrums": pt.set_fulcrum_spans(contacts)}
+    if renamed:
+        report["renamed"] = renamed
     all_frames = None
     for point, spans in contacts.items():
         on = _span_frames(spans)
