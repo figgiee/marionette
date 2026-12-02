@@ -213,6 +213,94 @@ def test_default_points_skip_helpers_and_keep_hands_and_feet(monkeypatch):
     assert root == "pelvis_MainPoint"
 
 
+def test_default_points_take_the_heels_with_them(monkeypatch):
+    # The heel is not a main point, but it is what lands first.
+    names = ["foot_MainPoint_l", "foot_Self0Point_l", "toe_MainPoint_l", "pelvis_MainPoint"]
+    names += ["EdgeView_foot_Self0Point_l<->toe_MainPoint_l", "toe_DirectionPoint_l"]
+    monkeypatch.setattr(dg, "_scall", lambda command: {"objects": [{"name": n} for n in names]})
+    points, contacts, _, _ = dg._default_points()
+    assert contacts == ["foot_MainPoint_l", "foot_Self0Point_l", "toe_MainPoint_l"]
+    assert set(contacts) <= set(points)
+    assert dg.sole_points(contacts) == ["foot_Self0Point_l", "toe_MainPoint_l"]
+
+
+def _rolling_walk(ankle_on_the_belt: bool, n: int = 32, belt: float = 4.0) -> dict:
+    """A walk in place whose feet roll: heel strike toes up, flat, then onto the ball.
+
+    Either the part on the floor rides the belt (the heel, then the ball) and the ankle
+    travels over it, or the ankle is put on the belt's line and the heel and ball skate.
+    """
+    heel, ball = (-3.1, -9.3), (14.6, -8.8)  # from the ankle: (forward, up), Cascy's foot
+    half = n // 2
+
+    def turned(v, deg):
+        c, sn = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+        return (v[0] * c - v[1] * sn, v[0] * sn + v[1] * c)
+
+    def foot(x: float, phase: int) -> dict[str, list]:
+        out: dict[str, list] = {"foot": [], "heel": [], "toe": []}
+        for f in range(n):
+            t = (f - phase) % n
+            line = 30.0 - belt * t  # where a flat foot's ankle would be on the belt
+            if t <= 3:  # heel strike: toes up, rolling flat
+                pitch, pin = 30.0 * (1 - t / 3), heel
+            elif t <= 9:
+                pitch, pin = 0.0, None
+            elif t <= half:  # the heel lifts, the ball stays
+                pitch, pin = -35.0 * (t - 9) / (half - 9), ball
+            else:  # swing: up, forward, and coming down toes up
+                k = (t - half) / half
+                pitch, pin = -35.0 + 65.0 * k, None
+            if t > half:
+                k = (t - half) / half
+                start = 30.0 - belt * half + ball[0] - turned(ball, -35.0)[0]
+                end = 30.0 + heel[0] - turned(heel, 30.0)[0]
+                ankle = [
+                    start + (end - start) * k,
+                    9.3 + 6.8 * (1 - k) + 12 * math.sin(math.pi * k),
+                ]
+            elif pin is None or ankle_on_the_belt:
+                ankle = [line, 9.3 + (pin[1] - turned(pin, pitch)[1] if pin else 0.0)]
+            else:
+                r = turned(pin, pitch)
+                ankle = [line + pin[0] - r[0], 9.3 + pin[1] - r[1]]
+            for name, v in (("foot", (0.0, 0.0)), ("heel", heel), ("toe", ball)):
+                r = turned(v, pitch)
+                out[name].append([x, ankle[1] + r[1], ankle[0] + r[0]])
+        return out
+
+    tracks = {"pelvis_MainPoint": [[0.0, 95.0, 0.0]] * n}
+    for side, x, phase in (("l", 10.0, 0), ("r", -10.0, half)):
+        f = foot(x, phase)
+        tracks[f"foot_MainPoint_{side}"] = f["foot"]
+        tracks[f"foot_Self0Point_{side}"] = f["heel"]
+        tracks[f"toe_MainPoint_{side}"] = f["toe"]
+    return tracks
+
+
+def test_slip_in_place_is_read_at_the_heel_and_the_ball_not_at_the_ankle():
+    # Live at 32 frames a cycle: ankles keyed exactly on the belt's line scored 1.97 cm of
+    # slip or 0.68 depending on whether frame 0 fell within 3.00 cm of the ankle's lowest
+    # height, while the ball of the foot skated about 7 cm under it unmeasured.
+    frames = list(range(32))
+    rolling = _rolling_walk(ankle_on_the_belt=False)
+    feet = [p for p in rolling if p != "pelvis_MainPoint"]
+    assert dg.estimate_belt(rolling, feet) == pytest.approx([0.0, -4.0])
+    good = dg.digest_tracks(rolling, frames, FPS, contact_points=feet, in_place=True)
+    assert "airborne" not in good["per_frame_support"]
+    assert good["in_place"]["cm_s"] == pytest.approx(120.0)
+    assert "worst_slip" not in good["in_place"] or good["in_place"]["worst_slip"]["cm"] < 0.3
+    # The ankle of that walk does not ride the belt, and is not asked to.
+    ankle = dg.belt_slides(rolling["foot_MainPoint_l"], [0.0, -4.0], frames)
+    assert ankle and ankle[0]["slide_cm"] > 4
+
+    skating = _rolling_walk(ankle_on_the_belt=True)
+    assert dg.estimate_belt(skating, feet) == pytest.approx([0.0, -4.0])  # read while flat
+    bad = dg.digest_tracks(skating, frames, FPS, contact_points=feet, in_place=True)
+    worst = bad["in_place"]["worst_slip"]
+    assert worst["cm"] > 3 and worst["point"].startswith(("toe_MainPoint", "foot_Self0Point"))
+
+
 def _treadmill(stance_speed=lambda t: 2.5, n: int = 48) -> dict[str, list[list[float]]]:
     """A walk on the spot: each foot glides back for half the cycle, then swings forward."""
     half = n // 2
@@ -280,10 +368,12 @@ def _live_walks():
     ("take", "belt_z", "slip_low", "slip_high"),
     [
         # Cascadeur's AI in-between on a treadmill walk: the stance foot holds, then snaps.
-        ("ai_inbetween_9keys", -2.32, 13.0, 18.0),
-        ("ai_inbetween_5keys", -2.58, 20.0, 22.0),
-        # The same kind of keys left on Bezier: an even glide.
-        ("bezier_11keys", -2.74, 2.5, 3.5),
+        ("ai_inbetween_9keys", -2.32, 16.0, 18.5),
+        ("ai_inbetween_5keys", -2.58, 20.0, 23.0),
+        # The same kind of keys left on Bezier: the ankle glides evenly (3 cm of slip when
+        # the slip was read at the ankle), but the ball of the foot skates under it while
+        # the heel lifts, and the ball is what is on the floor.
+        ("bezier_11keys", -2.74, 4.5, 6.5),
     ],
 )
 def test_real_in_place_walks_read_as_steps_with_their_slip(take, belt_z, slip_low, slip_high):

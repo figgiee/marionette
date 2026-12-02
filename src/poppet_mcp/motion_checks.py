@@ -77,40 +77,48 @@ def lint_tracks(
     slide_tolerance_cm: float = 2.0,
     ballistic_tolerance: float = 0.35,
     in_place: bool = False,
+    measured_at: dict[str, str] | None = None,
 ) -> list[dict]:
     """Pure check over sampled tracks; returns a list of problems with reasons.
 
     ``in_place`` is a walk or run on the spot: a planted foot rides the floor backward at
     one steady speed, so it is checked against that glide, along the floor only.
+    ``measured_at`` names, for a contact, the point whose track is checked in its place
+    (in place, an ankle's heel: see ``heel_stand_ins``).
     """
     problems: list[dict] = []
     index = {f: i for i, f in enumerate(frames)}
 
     for name, spans in contacts.items():
-        if name not in tracks:
+        at = (measured_at or {}).get(name, name) if in_place else name
+        if at not in tracks:
             continue
+        track = tracks[at]
         for a, b in spans:
             idx = [index[f] for f in range(a, b + 1) if f in index]
             if len(idx) < 2:
                 continue
-            anchor = tracks[name][idx[0]]
+            anchor = track[idx[0]]
             if in_place:
                 # Against a straight glide from the span's first frame to its last.
-                end, n = tracks[name][idx[-1]], idx[-1] - idx[0]
+                end, n = track[idx[-1]], idx[-1] - idx[0]
                 drift = max(
                     math.hypot(
-                        tracks[name][i][0] - (anchor[0] + (end[0] - anchor[0]) * (i - idx[0]) / n),
-                        tracks[name][i][2] - (anchor[2] + (end[2] - anchor[2]) * (i - idx[0]) / n),
+                        track[i][0] - (anchor[0] + (end[0] - anchor[0]) * (i - idx[0]) / n),
+                        track[i][2] - (anchor[2] + (end[2] - anchor[2]) * (i - idx[0]) / n),
                     )
                     for i in idx
                 )
+                where = f" (measured at its heel, {at})" if at != name else ""
                 why = (
                     f"{name} is a support from {a} to {b} but strays {drift:.1f} cm from a "
-                    "steady glide. On a walk in place the planted foot moves back at one "
-                    "speed: space its keys evenly along the stride."
+                    f"steady glide{where}. On a walk in place the part of the foot that is "
+                    "on the floor moves back at one speed: the heel from the heel strike, "
+                    "the ball of the foot while the heel lifts. Place the ankle so that "
+                    "point stays on the glide."
                 )
             else:
-                drift = max(math.dist(anchor, tracks[name][i]) for i in idx)
+                drift = max(math.dist(anchor, track[i]) for i in idx)
                 why = (
                     f"{name} is a support from {a} to {b} but moves {drift:.1f} cm. "
                     "Hold its world position across the span (same position on both keys). "
@@ -175,6 +183,22 @@ def lint_tracks(
     return problems
 
 
+def heel_stand_ins(contacts: dict[str, Any], names: set[str] | list[str]) -> dict[str, str]:
+    """For each ankle contact, the heel point of the same foot when the rig has one.
+
+    An ankle is never on the floor. While a foot rolls from the heel onto the sole the
+    heel rides the floor and the ankle travels over it, so on a walk in place an ankle that
+    is exactly on the glide means a heel that skates. Cascadeur's rigs carry the heel as
+    ``foot_Self0Point_l/r``.
+    """
+    out = {}
+    for name in contacts:
+        heel = name.replace("foot_MainPoint", "foot_Self0Point")
+        if heel != name and heel in names:
+            out[name] = heel
+    return out
+
+
 @mcp.tool()
 def lint_take(
     frame_start: int,
@@ -189,7 +213,10 @@ def lint_take(
 
     For a walk or run on the spot (a treadmill cycle) pass ``in_place=True``: the planted
     feet glide backward at one speed there, and are checked against that glide instead of
-    against standing still.
+    against standing still. An ankle contact (``foot_MainPoint``) is then measured at its
+    heel (``foot_Self0Point``) when the rig has one, because the heel is what rides the
+    floor from the heel strike on; give the ball of the foot (``toe_MainPoint``) a span that
+    starts when the foot is flat.
 
     ``contacts`` maps support points to the frame spans they carry weight, the same
     spans you give ``set_fulcrum_spans``. The lint reports:
@@ -205,11 +232,23 @@ def lint_take(
     """
     timing = _scall("scene_timing")
     g = timing.get("gravity_per_frame") or GRAVITY_CM_S2 / 900.0
-    names = sorted(set(contacts) | {com_point})
+    heels = {}
+    if in_place:
+        scene = {o.get("name") for o in _scall("objects_list").get("objects", [])}
+        heels = heel_stand_ins(contacts, scene)
+    names = sorted(set(contacts) | set(heels.values()) | {com_point})
     tracks = _sample(names, frame_start, frame_end, 1)
     frames = list(range(frame_start, frame_end + 1))
     problems = lint_tracks(
-        tracks, frames, contacts, com_point, g, slide_tolerance_cm, ballistic_tolerance, in_place
+        tracks,
+        frames,
+        contacts,
+        com_point,
+        g,
+        slide_tolerance_cm,
+        ballistic_tolerance,
+        in_place,
+        heels,
     )
     return {
         "gravity_per_frame_cm": g,

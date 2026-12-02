@@ -43,6 +43,13 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 - `block_walk_cycle` defaults to 32 frames, the official tutorial's pace at 30 fps (a step
   every 16 frames). It was 48, a slow stroll 1.5 times slower than the tutorial, from the
   same misreading of the tutorial's cycle as the benchmark's.
+- Foot slip on a walk in place is read where the foot touches the floor: at the heel
+  (`foot_Self0Point`, now sampled with the main points) and at the ball, each while it is
+  within 1 cm of the floor under it, and the belt's speed is read while a foot is flat.
+  It was read at the ankle, which is never on the floor: live, ankles keyed exactly on the
+  belt's line scored 1.97 cm or 0.68 cm depending on a 0.02 cm difference at a height
+  threshold, while the ball of the foot skated about 7 cm under them unmeasured. The
+  recorded Bezier take that read 3 cm at the ankle reads 5.7 cm at the ball.
 - Benchmark: the walk tutorial's cycle is 32 frames at 30 fps, not 48 (its editor selects
   frames 32-64 as one cycle, and the playback repeats every 1.056 s). The walk task is now
   frames 0-32 with `reference.loop_s = 1.056`. One pass of a loop no longer counts its
@@ -204,6 +211,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 - `lint_take(in_place=True)` checks a walk or run on the spot against the planted foot's
   steady glide. Without it the glide itself was reported as a 42 cm slide; the plain
   message now points to the flag.
+  In place, an ankle contact is measured at its heel (`foot_Self0Point`) when the rig has
+  one: the heel rides the floor from the heel strike on, and an ankle keyed exactly on
+  the glide meant a heel that skated.
 - `get_scene_info` describes the pinned scene when one is pinned (it described the tab on
   screen while the data tools worked on the pinned one). The `autophysics` guide says what
   Secondary motion does not do: on densely keyed arms it changed nothing measurable.

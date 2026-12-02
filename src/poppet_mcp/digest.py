@@ -44,6 +44,24 @@ def is_main_point(name: str) -> bool:
     return bool(_MAIN_POINT.fullmatch(name))
 
 
+_HEEL_POINT = re.compile(r"[\w ]*foot_Self0Point\w*")
+
+
+def is_heel_point(name: str) -> bool:
+    """The heel of a Cascadeur rig's foot, ``foot_Self0Point_l/r``: not a main point, but
+    with the ball of the foot (``toe_``/``ball_MainPoint``) it is what touches the floor."""
+    return bool(_HEEL_POINT.fullmatch(name))
+
+
+def sole_points(names: list[str]) -> list[str]:
+    """The points of the feet that touch the floor: heels and balls, never the ankles."""
+    return [
+        n
+        for n in names
+        if is_heel_point(n) or (is_main_point(n) and ("toe" in n.lower() or "ball" in n.lower()))
+    ]
+
+
 MAX_POINTS = 32
 GROUND_REACH_CM = 15.0
 
@@ -276,13 +294,28 @@ def _longest_run(flags: list[bool]) -> tuple[int, int] | None:
     return best
 
 
+def sole_floor(track: list[list[float]]) -> float:
+    """The floor under a heel or ball: the height it rests at, not the lowest it ever gets.
+
+    A sole point sits on the floor for a good part of every stride, so the height one
+    sample in seven is at or under is the floor; a short dip under it (a ball pressed
+    through the floor while the heel lifts) does not move it.
+    """
+    heights = sorted(p[1] for p in track)
+    return heights[int(0.15 * (len(heights) - 1))]
+
+
 def belt_contacts(
-    track: list[list[float]], belt: list[float], height_tol_cm: float = 3.0
+    track: list[list[float]],
+    belt: list[float],
+    height_tol_cm: float = 3.0,
+    floor_cm: float | None = None,
 ) -> list[bool]:
     """Where a point is on the ground of a belt that moves ``belt`` (``[x, z]`` per sample).
 
-    Planted means low (within ``height_tol_cm`` of the point's lowest height) and not
-    swinging forward (see ``BELT_SWING_SHARE``). How fast the foot glides back does not
+    Planted means low (within ``height_tol_cm`` of the point's lowest height, or of
+    ``floor_cm`` when the floor under it is known) and not swinging forward (see
+    ``BELT_SWING_SHARE``). How fast the foot glides back does not
     matter: a foot that holds and then snaps is still on the ground, and how far it strays
     from the steady glide is the foot-slide check's business. A single frame out of a
     planted run, with the point still low, is taken as planted (an overshoot coming back).
@@ -291,7 +324,7 @@ def belt_contacts(
     if not track or speed < 1e-6:
         return [False] * len(track)
     fwd = (-belt[0] / speed, -belt[1] / speed)
-    low = min(p[1] for p in track) + height_tol_cm
+    low = (min(p[1] for p in track) if floor_cm is None else floor_cm) + height_tol_cm
     last = len(track) - 1
     flags = []
     for i, p in enumerate(track):
@@ -303,6 +336,31 @@ def belt_contacts(
         if not flags[i] and flags[i - 1] and flags[i + 1] and track[i][1] <= low:
             flags[i] = True
     return flags
+
+
+FLAT_TOL_CM = 1.0
+
+
+def _belt_from_flat_feet(
+    tracks: dict[str, list[list[float]]], feet: list[str]
+) -> list[float] | None:
+    """The belt from each foot's longest stretch with heel and ball both on the floor."""
+    dx = dz = 0.0
+    steps = 0
+    for members in _group_by_limb(feet).values():
+        heels = [m for m in members if is_heel_point(m)]
+        balls = [m for m in sole_points(members) if not is_heel_point(m)]
+        if not heels or not balls:
+            continue
+        heel, ball = tracks[heels[0]], tracks[balls[0]]
+        low_h = sole_floor(heel) + FLAT_TOL_CM
+        low_b = sole_floor(ball) + FLAT_TOL_CM
+        run = _longest_run([h[1] <= low_h and b[1] <= low_b for h, b in zip(heel, ball)])
+        if run is None or run[1] - run[0] < 3:
+            continue
+        a, b = heel[run[0]], heel[run[1]]
+        dx, dz, steps = dx + b[0] - a[0], dz + b[2] - a[2], steps + run[1] - run[0]
+    return [dx / steps, dz / steps] if steps else None
 
 
 def estimate_belt(
@@ -317,11 +375,17 @@ def estimate_belt(
     evenly: measured on Cascy, Cascadeur's AI in-between holds the stance foot for eight
     frames and then snaps it back, and the typical move of such a foot is zero.
 
-    Ankle points (``foot`` in the name) are used when there are any: a toe stays down and
-    pivots while the heel lifts, which is not the belt's speed.
+    When a foot's heel and ball are both tracked, the belt is read while that foot is flat
+    (both within ``FLAT_TOL_CM`` of their lowest): only then does the whole foot ride the
+    floor. An ankle travels over the heel as the foot rolls flat and ahead of the ball as
+    the heel lifts, so its travel over a stance is shorter than the belt's. Without heel
+    and ball, ankle points (``foot`` in the name) are used when there are any.
     """
     feet = [f for f in feet if f in tracks and len(tracks[f]) > 1]
-    feet = [f for f in feet if "foot" in f.lower()] or feet
+    flat = _belt_from_flat_feet(tracks, feet)
+    if flat is not None:
+        return flat
+    feet = [f for f in feet if "foot" in f.lower() and not is_heel_point(f)] or feet
 
     def net(flags_of) -> list[float]:
         dx = dz = 0.0
@@ -357,6 +421,7 @@ def belt_slides(
     frames: list[int],
     tolerance_cm: float = 0.0,
     height_tol_cm: float = 3.0,
+    floor_cm: float | None = None,
 ) -> list[dict[str, Any]]:
     """Planted spans of a point on a belt, and how far it strays from the steady glide.
 
@@ -365,7 +430,7 @@ def belt_slides(
     centimetres for one that is held and then snapped back. Spans that slip more than
     ``tolerance_cm`` are returned as ``{"span": [first, last], "slide_cm": ...}``.
     """
-    flags = belt_contacts(track, belt, height_tol_cm)
+    flags = belt_contacts(track, belt, height_tol_cm, floor_cm)
     still = remove_belt(track, belt)
     out = []
     for first, last in spans(flags, list(range(len(flags)))):
@@ -399,7 +464,9 @@ def _supports(
         if own > ground + GROUND_REACH_CM:
             raw[p] = [False] * n
         elif belt is not None:
-            raw[p] = belt_contacts(tracks[p], belt)
+            # A heel or ball is low against the floor it rests on, not against a dip under it.
+            floor = sole_floor(tracks[p]) if sole_points([p]) else None
+            raw[p] = belt_contacts(tracks[p], belt, floor_cm=floor)
         else:
             raw[p] = contact_flags(tracks[p], fps, step, speed_cm_s=contact_speed_cm_s)
     limbs = {}
@@ -424,7 +491,9 @@ def digest_tracks(
     ``in_place`` is for a walk or run on the spot, where planted feet glide back like on
     a treadmill: a low foot is then a support unless it is swinging forward, and
     ``in_place.worst_slip`` says how far the worst planted foot strays from a steady
-    glide (a foot that is held and then snapped back strays by many cm). ``None`` detects it
+    glide (a foot that is held and then snapped back strays by many cm). It is read where
+    the foot touches the floor, at the heel and at the ball, while each is down; at the
+    ankle only on a rig that tracks neither. ``None`` detects it
     (nothing counts as planted, yet the lowest foot moves at a steady speed).
     """
     n = len(frames)
@@ -441,8 +510,17 @@ def digest_tracks(
                 tracks, contact_points, n, fps, step, contact_speed_cm_s, belt=found
             )
             belt = {"cm_per_frame": [round(v / step, 2) for v in found], "cm_s": round(speed, 1)}
+            # Slip is read where the foot touches the floor: the heel and the ball. Only a
+            # rig that tracks neither is read at its ankles.
             ankles = [p for p in feet if "foot" in p.lower()] or feet
-            slips = {p: belt_slides(tracks[p], found, frames) for p in ankles}
+            # A heel or ball counts as down only within FLAT_TOL_CM of the floor under it:
+            # a heel about to land, a ball still coming down as the foot rolls flat or
+            # already lifting onto the toe tip does not carry the foot yet, or any more.
+            soles = sole_points(feet)
+            slips = {
+                p: belt_slides(tracks[p], found, frames, 0.0, FLAT_TOL_CM, sole_floor(tracks[p]))
+                for p in soles
+            } or {p: belt_slides(tracks[p], found, frames) for p in ankles}
             worst = max(
                 ((sl["slide_cm"], p, sl["span"]) for p, found_ in slips.items() for sl in found_),
                 default=None,
@@ -823,7 +901,7 @@ def digest_video(
 
 def _default_points() -> tuple[list[str], list[str], str | None, str | None]:
     names = [o["name"] for o in _scall("objects_list").get("objects", []) if o.get("name")]
-    mains = [n for n in names if is_main_point(n)]
+    mains = [n for n in names if is_main_point(n) or is_heel_point(n)]
     contacts = [n for n in mains if any(w in n.lower() for w in FOOT_WORDS + ("hand",))]
     com = next((n for n in names if n.lower() == "center of mass"), None)
     root = next((n for n in mains if "pelvis" in n.lower()), None)
