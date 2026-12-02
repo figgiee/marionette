@@ -24,15 +24,20 @@ The same keys as FK swing in an arc. **Default: FK for free limbs, IK for limbs 
 
 ## Changing key types
 
-Select the interval, then run the action (verify with a render; these are catalogue actions):
+Select the interval, then run the action (all verified live on 2026-12-02):
 
 ```text
 select_interval(first, last)
-run_action("Timeline.Change to FK key on interval")   # or IK / GR / fulcrum
+run_action("Timeline.Change to FK key on interval")
+# also: "Timeline.Change to IK key on interval", "Timeline.Change to GR key on interval",
+#       "Timeline.Change to fulcrum key on interval"
 ```
 
-Per-frame versions without "on interval" exist too (`Timeline.Change to FK key`), and
-`run_action(..., frames=[...])` runs them once per frame.
+**The "on interval" actions change every layer in the timeline selection, not just the
+controllers you selected.** `select_interval` selects all layers, so the example above turns
+the whole body FK on those frames. To change one limb, change the whole interval and then
+put the planted limbs back (IK), or use the per-frame versions without "on interval"
+(`Timeline.Change to FK key`) with `run_action(..., frames=[...])`. Check with a render.
 
 ## Stretchy IK and IK weights
 

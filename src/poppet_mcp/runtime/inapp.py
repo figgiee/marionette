@@ -687,6 +687,7 @@ def _d_telemetry_read(params, scene):
 
     telemetry = {}
     missing = []
+    spaces = {}
 
     def mod(model, update, scene_updater):
         for label, oid in resolved:
@@ -700,6 +701,13 @@ def _d_telemetry_read(params, scene):
                 continue
             pos_attr = node.node_deep(pos_node_name)
             rot_attr = node.node_deep(rot_node_name)
+            spaces[label] = "local" if use_local else "world"
+            if use_local and pos_attr is None and rot_attr is None:
+                # Point controllers (hand_MainPoint_r, ...) have no local channel: an
+                # empty answer reads as "nothing moved", so fall back to world values.
+                pos_attr = node.node_deep("Position")
+                rot_attr = node.node_deep("Rotation")
+                spaces[label] = "world"
             per_frame = {}
             for f in frames:
                 entry = {}
@@ -745,6 +753,7 @@ def _d_telemetry_read(params, scene):
         "frames": frames,
         "missing": missing,
         "node_names": [pos_node_name, rot_node_name],
+        "spaces": spaces,
     }
 
 

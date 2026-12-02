@@ -93,6 +93,13 @@ _saved = []
 for _i, _s in enumerate(_sm.scenes()):
     _p = _s.get_path_name() or ''
     if not _p.lower().endswith('.casc'):
+        try:
+            # An empty tab nobody has saved (Cascadeur's start scene) has nothing to lose:
+            # saving it would only rename the user's tab and leave a file behind.
+            if not len(_s.domain_scene().model_viewer().get_objects()):
+                continue
+        except Exception:
+            pass
         os.makedirs(_dir, exist_ok=True)
         _p = os.path.join(_dir, time.strftime('untitled-%Y%m%d-%H%M%S') + '-' + str(_i) + '.casc')
     elif os.path.exists(_p) and not os.access(_p, os.W_OK):
@@ -156,29 +163,47 @@ def _call(command: str, **params: Any) -> Any:
         _autosave()
     if ledger_edit and pass_ledger.enabled() and command in pass_ledger.EDIT_COMMANDS:
         try:
-            scene = params.get("scene_name") or current_scene_name()
-            pass_ledger.mark(scene, "edited", command)
+            pass_ledger.mark(current_scene_name(params.get("scene_name")), "edited", command)
         except Exception as exc:  # pragma: no cover - the ledger must never fail a tool
             print(f"poppet pass ledger failed: {exc}", file=sys.stderr)
     return result
 
 
-def current_scene_name() -> str | None:
-    """The pass ledger's key for the visible tab: its file path, or its name when unsaved.
+def current_scene_name(scene_name: str | None = None) -> str | None:
+    """The pass ledger's key for a tab: its file path, or its name when unsaved.
 
-    A path keeps two files of the same name in different folders apart.
+    ``scene_name`` picks an open tab by name (exact, else unique prefix, as ``use_scene``
+    does); ``None`` means the visible tab. Every ledger read and write goes through here,
+    so a step recorded against a pinned tab and an edit recorded against the same tab
+    while it is visible land on one key. A path keeps two files of the same name in
+    different folders apart.
     """
-    out = _connection().request("exec_csc", {"code": _SCENE_KEY_CODE})
+    out = _connection().request("exec_csc", {"code": _SCENE_KEY_CODE.format(name=scene_name)})
     raw = out.get("repr") if isinstance(out, dict) else None
     if raw and raw not in ("None", "''"):
         return raw.strip("'\"").replace("\\\\", "/").replace("\\", "/")
+    if scene_name:
+        return scene_name
     info = _connection().request("scene_info", {})
     return info.get("scene_name") if isinstance(info, dict) else None
 
 
+def pinned_scene() -> str | None:
+    """The tab ``use_scene`` pinned, if any (it lives in pipeline_tools, which imports this)."""
+    return pipeline_tools._target_scene
+
+
 _SCENE_KEY_CODE = """
 import csc
-_cur = csc.app.get_application().current_scene()
+_name = {name!r}
+_app = csc.app.get_application()
+_cur = _app.current_scene()
+if _name:
+    _views = list(_app.get_scene_manager().scenes())
+    _m = [v for v in _views if v.name() == _name] or [
+        v for v in _views if v.name().startswith(_name)
+    ]
+    _cur = _m[0] if len(_m) == 1 else None
 result = (_cur.get_path_name() or _cur.name()) if _cur is not None else None
 """
 
@@ -455,13 +480,15 @@ def bake_range(layer_id: str, frame_start: int, frame_end: int) -> dict:
 
 
 @mcp.tool()
-def read_telemetry(controller_ids: list[str], frames: list[int]) -> dict:
-    """Read position + rotation (Euler) of controllers at specific frames.
+def read_telemetry(controller_ids: list[str], frames: list[int], local: bool = True) -> dict:
+    """Read position + rotation of controllers at specific frames.
 
     The feedback half of the AutoPosing/AutoPhysics loop: read what the solver
-    produced, then correct drift or timing.
+    produced, then correct drift or timing. ``local`` reads parent-relative values;
+    point controllers have no local channel, so they fall back to world values and
+    ``spaces`` says which each object used. Units: cm.
     """
-    return _call("telemetry_read", controller_ids=controller_ids, frames=frames)
+    return _call("telemetry_read", controller_ids=controller_ids, frames=frames, local=local)
 
 
 @mcp.tool()
@@ -570,13 +597,13 @@ def export_fbx(path: str, skip_pass_reason: str | None = None) -> dict:
 
 @mcp.tool()
 def pass_status() -> dict:
-    """Which steps of the full Cascadeur pass are missing for the visible scene.
+    """Which steps of the full Cascadeur pass are missing (pinned scene, else the visible tab).
 
     Every take, and every edit of an existing or library clip, needs contacts
     (setup_contacts), AutoPhysics with collision cleaning (physics_pass) and a passing
     take_audit, each run after the last edit. The export tools refuse until then.
     """
-    return pass_ledger.status(current_scene_name())
+    return pass_ledger.status(current_scene_name(pinned_scene()))
 
 
 # ----------------------------------------------------------------------------

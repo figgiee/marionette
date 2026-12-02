@@ -10,12 +10,14 @@ Two separate things share the word:
 
 ## Making the world solid
 
-- `add_box_obstacle(min_cm, max_cm, make_kinematic_collision=True)` adds a box and runs
-  `Collision.Add kinematic mesh` on it, so AutoPhysics and cleaning treat it as solid.
-- Other candidate actions (from the 2026.2.3 catalogue, not all verified live):
-  `Collision.Add box`, `Collision.Add capsule`, `Collision.Generate convex mesh`,
-  `Collision.Generate by skinning`, `Collision.Delete selected`. Run them with
-  `run_action(action_id, select=[object])` and check the log lines in the reply.
+- `add_box_obstacle(min_cm, max_cm, make_kinematic_collision=True)` adds a box and asks for
+  `Collision.Add kinematic mesh` on it. Read `kinematic_collision` in the reply: on
+  2026-12-02 Cascadeur did **not** know that action with the Collision panel closed, so the box
+  can end up visible but not solid. If so, tell the user to add it as a kinematic mesh by hand.
+- The other collision actions in the catalogue (`Collision.Add box`, `Collision.Add capsule`,
+  `Collision.Generate convex mesh`, `Collision.Generate by skinning`,
+  `Collision.Delete selected`) were not registered either in that check. `run_action` says so
+  (`exists: false` and a hint); don't retry them blindly.
 - "Kinematic" means the object moves only as animated; physics does not push it around.
 
 ## The floor

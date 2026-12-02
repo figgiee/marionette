@@ -25,6 +25,8 @@ def test_mutating_command_is_followed_by_autosave(stub):
     assert commands == ["pose_keys_set", "exec_csc"]
     code = conn.request.call_args_list[1].args[1]["code"]
     assert ".save(" in code and "get_path_name" in code
+    # An empty tab that was never saved is left alone.
+    assert "get_objects()" in code and "continue" in code
 
 
 @pytest.mark.autosave

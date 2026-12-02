@@ -366,6 +366,17 @@ def test_keyframe_set_position_envelope_writes_explicit_vector(csc_mock, fake_sc
     assert out["applied"]["position_new"] == [1.5, 2.5, 3.5]
 
 
+def test_telemetry_falls_back_to_world_for_point_controllers(fake_scene):
+    scene, node, _updater = _keyframe_scene()
+    pos_attr = MagicMock(name="position-attr")
+    pos_attr.value.return_value = [1.0, 2.0, 3.0]
+    # A point controller has "Position" but no "Local Position".
+    node.node_deep.side_effect = lambda name: pos_attr if name == "Position" else None
+    out = _dispatchers._d_telemetry_read({"controller_ids": ["name-oid-1"], "frames": [3]}, scene)
+    assert out["spaces"] == {"name-oid-1": "world"}
+    assert out["telemetry"]["name-oid-1"]["3"]["position"] == [1.0, 2.0, 3.0]
+
+
 def test_keyframe_set_raises_when_node_missing(fake_scene):
     scene, node, _updater = _keyframe_scene()
     node.node_deep.return_value = None

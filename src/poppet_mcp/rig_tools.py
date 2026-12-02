@@ -69,6 +69,7 @@ def list_actions(contains: str | None = None) -> dict:
         "count": len(actions),
         "actions": actions,
         "verified_live": data["verified_live"],
+        "not_registered_live": data.get("not_registered_live", {}),
         "note": data["source"],
     }
 
@@ -125,14 +126,21 @@ def run_action(
         and "Backtrace" not in line
         and not line.strip().split("#")[0].isdigit()
     ]
-    return {
+    catalogue = _load_actions()
+    out = {
         "action": action_id,
         "exists": not unknown,
         "runs": runs,
         "log": lines[-25:],
         "open_dialogs": pt._scall("dialogs_list")["dialogs"],
-        "known_good": action_id in _load_actions()["verified_live"],
+        "known_good": action_id in catalogue["verified_live"],
     }
+    if unknown and action_id in catalogue.get("not_registered_live", {}).get("actions", []):
+        out["hint"] = (
+            "Cascadeur registers this action only in some UI states (probably while its panel "
+            "is open). Do it another way, or ask the user to do this step by hand."
+        )
+    return out
 
 
 # ----------------------------------------------------------------------------

@@ -215,7 +215,16 @@ def test_physics_pass_reports_an_action_cascadeur_does_not_know(fake, monkeypatc
     monkeypatch.setattr(pt, "_call", cascadeur)
     result = pt.physics_pass(["pelvis_MainPoint"], 0, 4, timeout_sec=2)
     assert result["counts_as_physics_pass"] is False
-    assert set(result["steps_not_run"]) == {"autophysics_snap", "collision_cleaning"}
+    assert set(result["steps_not_run"]) == {
+        "autophysics_on",
+        "autophysics_snap",
+        "collision_cleaning",
+    }
+    # An unknown toggle is not toggled a second time.
+    switches = [
+        c for c in fake.calls if c[0] == "call_action" and "Switch" in c[1].get("action_id", "")
+    ]
+    assert len(switches) <= 1
 
 
 def test_physics_pass_rejects_unknown_step(fake):
@@ -496,5 +505,135 @@ def test_physics_pass_without_autophysics_on_is_not_a_full_pass(fake, monkeypatc
         return original(command, **params)
 
     monkeypatch.setattr(pt, "_call", cascadeur)
-    result = pt.physics_pass(["pelvis_MainPoint"], 0, 4, timeout_sec=2)
+    result = pt.physics_pass(
+        ["pelvis_MainPoint"], 0, 4, steps=["autophysics_snap", "collision_cleaning"], timeout_sec=2
+    )
     assert result["counts_as_physics_pass"] is False
+
+
+def _physics_log(fake, monkeypatch, tmp_path, script):
+    """A fake Cascadeur whose log answers each action with the next line ``script`` gives."""
+    log = tmp_path / "cascadeur_log.log"
+    log.write_text("")
+    monkeypatch.setattr(pt, "CASCADEUR_LOG", log)
+    original = fake.__call__
+    actions = []
+
+    def cascadeur(command, **params):
+        if command == "call_action":
+            actions.append(params["action_id"])
+            with log.open("a") as f:
+                f.write(script(params["action_id"], actions))
+            fake.calls.append((command, params))
+            return {"ok": True}
+        if command == "dialog_answer":
+            return {"pressed": 1}
+        if command == "dialogs_list":
+            return {"dialogs": []}
+        if command == "keys_report":
+            return {"key_frames": [0, 4]}
+        if command == "scene_timing":
+            return {"frames": 5}
+        return original(command, **params)
+
+    monkeypatch.setattr(pt, "_call", cascadeur)
+    return actions
+
+
+SWITCH = "AutoPhysicsTool.Switch Auto Physics"
+SNAP = "AutoPhysicsTool.Snap to Auto Physics"
+
+
+def test_default_physics_pass_is_a_full_pass(fake, monkeypatch, tmp_path):
+    def script(action, actions):
+        return {
+            SWITCH: "Autophysics core finished\n",
+            SNAP: "Command: Snap to autophysics\n",
+            "View.FixCollisions": "Collision cleaning completed from 0 to 4 frames\n",
+        }[action]
+
+    _physics_log(fake, monkeypatch, tmp_path, script)
+    result = pt.physics_pass(["pelvis_MainPoint"], 0, 4, timeout_sec=3)
+    assert [e["step"] for e in result["steps"]] == [
+        "autophysics_on",
+        "autophysics_snap",
+        "collision_cleaning",
+    ]
+    assert result["steps"][0]["toggles"] == 1
+    assert result["counts_as_physics_pass"] is True
+
+
+def test_autophysics_already_on_is_toggled_back_on(fake, monkeypatch, tmp_path):
+    def script(action, actions):
+        if action == SWITCH:
+            # The first toggle switches it off (no solve), the second back on.
+            return "" if actions.count(SWITCH) == 1 else "Autophysics core finished\n"
+        return {
+            SNAP: "Command: Snap to autophysics\n",
+            "View.FixCollisions": "Collision cleaning completed from 0 to 4 frames\n",
+        }[action]
+
+    actions = _physics_log(fake, monkeypatch, tmp_path, script)
+    result = pt.physics_pass(["pelvis_MainPoint"], 0, 4, timeout_sec=1)
+    on = result["steps"][0]
+    assert on["toggles"] == 2 and on["solver_finished"] is True and on["ran"] is True
+    assert "already on" in on["note"]
+    assert actions.count(SWITCH) == 2
+    assert result["counts_as_physics_pass"] is True
+
+
+def test_snap_with_autophysics_off_switches_it_on_and_snaps_again(fake, monkeypatch, tmp_path):
+    def script(action, actions):
+        if action == SNAP:
+            if SWITCH not in actions:
+                return "[Error] No working Autophysics\n"
+            return "Command: Snap to autophysics\n"
+        return {
+            SWITCH: "Autophysics core finished\n",
+            "View.FixCollisions": "Collision cleaning completed from 0 to 4 frames\n",
+        }[action]
+
+    actions = _physics_log(fake, monkeypatch, tmp_path, script)
+    result = pt.physics_pass(
+        ["pelvis_MainPoint"], 0, 4, steps=["autophysics_snap", "collision_cleaning"], timeout_sec=3
+    )
+    snap = result["steps"][0]
+    assert "No working Autophysics" in snap["recovered"]
+    assert snap["ran"] is True
+    assert actions == [SNAP, SWITCH, SNAP, "View.FixCollisions"]
+    assert result["counts_as_physics_pass"] is True
+
+
+def test_add_box_obstacle_reports_an_unregistered_collision_action(fake, tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    log = tmp_path / "cascadeur_log.log"
+    log.write_text("")
+    monkeypatch.setattr(pt, "CASCADEUR_LOG", log)
+    original = fake.__call__
+
+    def cascadeur(command, **params):
+        if command == "call_action":
+            with log.open("a") as f:
+                f.write("Action manager does not contain id: " + params["action_id"] + "\n")
+        return original(command, **params)
+
+    monkeypatch.setattr(pt, "_call", cascadeur)
+    result = pt.add_box_obstacle([-80, 0, 0], [80, 88, 45], name="Vault Box")
+    assert result["kinematic_collision"].startswith("not added")
+
+
+def test_ledger_key_follows_the_pinned_tab(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from poppet_mcp import pass_ledger
+    from poppet_mcp import server as srv
+
+    conn = MagicMock(name="conn")
+    conn.request = MagicMock(return_value={"repr": "'C:\\\\Temp\\\\take.casc'"})
+    monkeypatch.setattr(srv, "_connection", lambda: conn)
+    monkeypatch.setattr(pt, "_target_scene", "take.casc")
+    monkeypatch.setattr(pass_ledger, "enabled", lambda: True)
+    assert pt.scene_key() == "C:/Temp/take.casc"
+    code = conn.request.call_args.args[1]["code"]
+    assert "_name = 'take.casc'" in code and "get_path_name" in code
+    assert srv.current_scene_name("take.casc") == pt.scene_key()

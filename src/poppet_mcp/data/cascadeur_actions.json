@@ -1,13 +1,14 @@
 {
- "source": "Strings extracted from the Cascadeur 2026.2.3 install (AppData\\Local\\Cascadeur) on 2026-11-11. An ID here is a candidate: call_action raises nothing for an unknown ID, so check the effect. FixCollisionsTool.Collision Penetration Cleaning is NOT known to the action manager (2026-11-28); use View.FixCollisions.",
+ "source": "Strings extracted from the Cascadeur 2026.2.3 install (AppData\\Local\\Cascadeur) on 2026-11-11. An ID here is a candidate: call_action raises nothing for an unknown ID, so check the effect. FixCollisionsTool.Collision Penetration Cleaning is NOT known to the action manager (2026-11-28); use View.FixCollisions. Live check 2026-12-02: the Timeline key-type actions (FK, IK, GR, fulcrum, per frame and on interval) are known; the \"on interval\" ones act on the timeline layer selection, not on the selected controllers.",
  "verified_live": [
   "AutoPhysicsTool.Switch Auto Physics",
   "AutoPhysicsTool.Snap to Auto Physics",
   "AutoPosingTool.AutoPosing",
   "View.FixCollisions",
-  "Collision.Add kinematic mesh",
   "Scene.Undo",
-  "Scene.Redo"
+  "Scene.Redo",
+  "Timeline.Change to FK key on interval",
+  "Timeline.Change to IK key on interval"
  ],
  "actions": [
   "AutoPhysicsTool.Set priority frame",
@@ -233,5 +234,17 @@
   "VisualizerStateController.AllModes.Point controller mode",
   "VisualizerStateController.AllModes.Rigging view mode",
   "VisualizerStateController.AllModes.View mode"
- ]
+ ],
+ "not_registered_live": {
+  "checked": "2026-12-02 on Cascadeur 2026.2.3 with the Collision panel closed: each logged \"Action manager does not contain id\". They may register only while their panel or tool is open.",
+  "actions": [
+   "Collision.Add box",
+   "Collision.Add capsule",
+   "Collision.Add kinematic mesh",
+   "Collision.Generate convex mesh",
+   "Collision.Generate by skinning",
+   "Collision.Delete selected",
+   "BallisticTrajectoryTool.Ballistic trajectory"
+  ]
+ }
 }

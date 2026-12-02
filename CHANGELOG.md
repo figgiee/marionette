@@ -43,6 +43,25 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 - Autosave skips read-only scene files instead of leaving Cascadeur's temp copy
   next to them.
 
+### Fixed
+
+- `physics_pass` defaults to the full pass (`autophysics_on`, `autophysics_snap`,
+  `collision_cleaning`). The old default never switched AutoPhysics on, so Snap logged "No
+  working Autophysics", waited 30 s and never counted as a pass. `autophysics_on` now
+  toggles back when AutoPhysics was already on, and a Snap that finds it off switches it on
+  and snaps again (`recovered`).
+- The pass ledger keyed a pinned scene (`use_scene`) by tab name and edits by file path,
+  so physics, contacts and audits never counted and export stayed blocked. Every ledger
+  read and write now resolves the tab to one key.
+- `read_telemetry` returned nothing for point controllers (they have no local channel); it
+  now falls back to world values, takes `local`, and reports `spaces`.
+- Autosave no longer saves (and renames) an empty, never-saved tab.
+- `add_box_obstacle` and `run_action` say when Cascadeur doesn't register a collision
+  action (unknown with the Collision panel closed); the catalogue no longer lists
+  `Collision.Add kinematic mesh` as verified, and lists the actions found unregistered.
+- Guides: the "on interval" key-type actions change every layer in the timeline
+  selection, not only the selected controllers; GR and fulcrum key actions added.
+
 ## [1.1.1] — 2026-11-08
 
 ### Fixed

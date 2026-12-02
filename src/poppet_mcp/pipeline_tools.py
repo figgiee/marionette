@@ -464,7 +464,9 @@ def add_box_obstacle(
     ``min_cm``/``max_cm`` are opposite corners in world space (Y up). With
     ``make_kinematic_collision`` the new mesh is selected and Cascadeur's
     ``Collision.Add kinematic mesh`` action runs, so AutoPhysics and collision
-    cleaning treat it as solid. Verify by eye: the action is fire-and-forget.
+    cleaning treat it as solid. Cascadeur does not always register that action (it
+    was unknown with the Collision panel closed on 2026-12-02); the reply's
+    ``kinematic_collision`` says whether it was accepted.
     """
     folder = Path(os.environ.get("LOCALAPPDATA", ".")) / "cascadeur-mcp" / "obstacles"
     folder.mkdir(parents=True, exist_ok=True)
@@ -478,8 +480,18 @@ def add_box_obstacle(
             imported[0]["name"]
         ]
         _scall("selection_set", object_names=meshes)
+        offset = _log_offset()
         _scall("call_action", action_id="Collision.Add kinematic mesh")
         result["kinematic_collision_requested_for"] = meshes
+        time.sleep(0.5)
+        if _unknown_since(offset):
+            result["kinematic_collision"] = (
+                "not added: Cascadeur does not know 'Collision.Add kinematic mesh' right now "
+                "(it may register only while the Collision panel is open). The box is in the "
+                "scene but is not a collider; tell the user to add it as a kinematic mesh."
+            )
+        else:
+            result["kinematic_collision"] = "requested (check by eye)"
     return result
 
 
@@ -524,6 +536,8 @@ SNAP_DIALOG = "Apply AutoPhysics"
 SNAP_ANSWERS = {"all_frames": "All Frames", "only_keys": "Only keys"}
 SOLVER_DONE = "Autophysics core finished"
 UNKNOWN_ACTION = "Action manager does not contain id"
+# Logged by Snap when AutoPhysics is off: there is no physics result to write.
+NO_AUTOPHYSICS = "No working Autophysics"
 # The log line each step writes when it actually ran (Cascadeur 2026.2.3).
 STEP_EVIDENCE = {
     "autophysics_on": SOLVER_DONE,
@@ -551,6 +565,8 @@ def _wait_solver(offset: int, timeout: float, quiet_sec: float = 1.5) -> dict:
     lines: list[str] = []
     while time.monotonic() < deadline:
         lines = _log_since(offset)
+        if any(UNKNOWN_ACTION in line for line in lines):
+            break
         done = [i for i, line in enumerate(lines) if SOLVER_DONE in line]
         if done:
             if finished_at is None or done[-1] != finished_at[0]:
@@ -572,17 +588,96 @@ def _wait_solver(offset: int, timeout: float, quiet_sec: float = 1.5) -> dict:
     }
 
 
-def _wait_evidence(offset: int, marker: str | None, timeout: float) -> dict:
-    """Wait for ``marker`` in Cascadeur's log, or for the log to go quiet when there is none."""
+def _wait_evidence(
+    offset: int, marker: str | None, timeout: float, fail_marker: str | None = None
+) -> dict:
+    """Wait for ``marker`` in Cascadeur's log, or for the log to go quiet when there is none.
+
+    ``fail_marker`` ends the wait early: the result then carries ``failed`` (the log line).
+    """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         lines = _log_since(offset)
         if marker and any(marker in line for line in lines):
             return {"evidence": next(line for line in lines if marker in line).strip()[-160:]}
+        if fail_marker and any(fail_marker in line for line in lines):
+            failed = next(line for line in lines if fail_marker in line).strip()[-160:]
+            return {"evidence": None, "failed": failed}
         if any(UNKNOWN_ACTION in line for line in lines):
             return {"evidence": None}
         time.sleep(0.25)
     return {"evidence": None}
+
+
+def _switch_autophysics(timeout: float) -> dict:
+    offset = _log_offset()
+    _scall("call_action", action_id=PHYSICS_ACTIONS["autophysics_on"], _ledger_edit=False)
+    return _wait_solver(offset, timeout) | {"unknown_action": _unknown_since(offset)}
+
+
+def _unknown_since(offset: int) -> bool:
+    return any(UNKNOWN_ACTION in line for line in _log_since(offset))
+
+
+def _ensure_autophysics_on(timeout: float) -> dict:
+    """Leave AutoPhysics on and solved, whatever state it was in.
+
+    The action is a toggle and Cascadeur exposes no state to read. Switching it on logs a
+    solve; switching it off logs nothing. So: toggle, and if no solve is logged, it was on
+    and is now off, so toggle once more.
+    """
+    first = _switch_autophysics(timeout)
+    if first["solver_finished"] or first["unknown_action"]:
+        return first | {"toggles": 1}
+    second = _switch_autophysics(timeout)
+    out = second | {"toggles": 2}
+    if second["solver_finished"]:
+        out["note"] = "AutoPhysics was already on: one toggle switched it off, the next back on."
+    else:
+        out["warning"] = (
+            "No AutoPhysics solve was logged after two toggles. The solve may need a longer "
+            "timeout_sec. Check the AutoPhysics button in the toolbar, then run the pass again."
+        )
+    return out
+
+
+def _answer_snap_dialog(apply_to: str) -> str | None:
+    pressed = 0
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline and not pressed:
+        time.sleep(0.25)
+        pressed = _scall("dialog_answer", title=SNAP_DIALOG, button=SNAP_ANSWERS[apply_to])[
+            "pressed"
+        ]
+    return SNAP_ANSWERS[apply_to] if pressed else None
+
+
+def _snap(apply_to: str, timeout: float) -> dict:
+    offset = _log_offset()
+    _scall("call_action", action_id=PHYSICS_ACTIONS["autophysics_snap"], _ledger_edit=False)
+    entry: dict[str, Any] = {"dialog_answered": _answer_snap_dialog(apply_to)}
+    entry.update(_wait_evidence(offset, STEP_EVIDENCE["autophysics_snap"], timeout, NO_AUTOPHYSICS))
+    return entry
+
+
+def _physics_order(entries: list[dict]) -> list[str]:
+    """What actually happened, in order: ``on``, ``snap``, ``clean`` (failed steps left out)."""
+    seq = []
+    for e in entries:
+        if e.get("error") or e.get("ran") is False:
+            continue
+        if e["step"] == "autophysics_on":
+            seq.append("on")
+        elif e["step"] == "autophysics_snap":
+            seq += ["on", "snap"] if e.get("recovered") else ["snap"]
+        elif e["step"] == "collision_cleaning":
+            seq.append("clean")
+    return seq
+
+
+def _in_order(seq: list[str], wanted: tuple[str, ...] = ("on", "snap", "clean")) -> bool:
+    it = iter(seq)
+    return all(w in it for w in wanted)
 
 
 @mcp.tool()
@@ -624,7 +719,12 @@ def physics_pass(
     animation), ``collision_cleaning``, ``fulcrum_motion_cleaning`` (Cascadeur's
     FixFoot: removes hand and foot sliding inside fulcrum spans),
     ``freeze_physics`` (toggle frozen AutoPhysics) and ``autoposing``. Default:
-    ``["autophysics_snap", "collision_cleaning"]``.
+    ``["autophysics_on", "autophysics_snap", "collision_cleaning"]``, the full pass.
+
+    ``autophysics_on`` leaves AutoPhysics on whatever state it was in (the action is a
+    toggle; when no solve is logged it toggles back). If Snap finds AutoPhysics off
+    ("No working Autophysics"), the pass switches it on and snaps again, and the step
+    says ``recovered``.
 
     Snap opens Cascadeur's "Apply AutoPhysics" dialog; the tool answers it with
     ``apply_to``: ``all_frames`` (bake every frame, for mocap and final passes) or
@@ -635,7 +735,7 @@ def physics_pass(
     ``max_change_cm`` says how far physics moved each. A change is not proof of
     quality: render the range and look.
     """
-    steps = steps or ["autophysics_snap", "collision_cleaning"]
+    steps = steps or ["autophysics_on", "autophysics_snap", "collision_cleaning"]
     unknown = [s for s in steps if s not in PHYSICS_ACTIONS]
     if unknown:
         raise ValueError(f"unknown steps {unknown}; options: {sorted(PHYSICS_ACTIONS)}")
@@ -648,29 +748,23 @@ def physics_pass(
     report: dict[str, Any] = {"steps": []}
     for step in steps:
         offset = _log_offset()
-        _scall("call_action", action_id=PHYSICS_ACTIONS[step], _ledger_edit=False)
         entry: dict[str, Any] = {"step": step, "action": PHYSICS_ACTIONS[step]}
-        if step == "autophysics_snap":
-            pressed = 0
-            deadline = time.monotonic() + 5.0
-            while time.monotonic() < deadline and not pressed:
-                time.sleep(0.25)
-                pressed = _scall("dialog_answer", title=SNAP_DIALOG, button=SNAP_ANSWERS[apply_to])[
-                    "pressed"
-                ]
-            entry["dialog_answered"] = SNAP_ANSWERS[apply_to] if pressed else None
         if step == "autophysics_on":
-            entry.update(_wait_solver(offset, timeout_sec))
-            if not entry["solver_finished"]:
-                # The action toggles. No solve means either AutoPhysics was already on and is
-                # now off, or the solve is slower than timeout_sec. Toggling back blindly could
-                # switch a slow solve off, so report it and leave the state to the caller.
-                entry["warning"] = (
-                    "No AutoPhysics solve was logged. Either it was already on and this switched "
-                    "it off, or the solve needs a longer timeout_sec. Check the toolbar, then "
-                    "run the pass again."
-                )
+            entry.update(_ensure_autophysics_on(timeout_sec))
+            entry.pop("unknown_action", None)
+        elif step == "autophysics_snap":
+            snap = _snap(apply_to, min(timeout_sec, 20.0))
+            if snap.get("failed"):
+                # Snap found nothing to write because AutoPhysics is off: switch it on, let it
+                # solve, and snap again.
+                on = _ensure_autophysics_on(timeout_sec)
+                snap = _snap(apply_to, min(timeout_sec, 20.0)) | {
+                    "recovered": f"Snap logged {snap['failed']!r}; switched AutoPhysics on "
+                    f"(solver_finished={on['solver_finished']}) and snapped again."
+                }
+            entry.update(snap)
         else:
+            _scall("call_action", action_id=PHYSICS_ACTIONS[step], _ledger_edit=False)
             entry.update(_wait_evidence(offset, STEP_EVIDENCE.get(step), min(timeout_sec, 20.0)))
         lines = _log_since(offset)
         if any(UNKNOWN_ACTION in line for line in lines):
@@ -694,11 +788,7 @@ def physics_pass(
         report["warning"] = "A Cascadeur dialog is still open and may be waiting for input."
     not_run = [e["step"] for e in report["steps"] if e.get("ran") is False or e.get("error")]
     report["steps_not_run"] = not_run
-    order_ok = all(
-        s in steps for s in ("autophysics_on", "autophysics_snap", "collision_cleaning")
-    ) and steps.index("autophysics_on") < steps.index("autophysics_snap") < steps.index(
-        "collision_cleaning"
-    )
+    order_ok = _in_order(_physics_order(report["steps"]))
     clip_frames = int(_scall("scene_timing").get("frames") or 0)
     whole_clip = frame_start <= 0 and (not clip_frames or frame_end >= clip_frames - 1)
     complete = order_ok and whole_clip and not open_dialogs and not not_run
@@ -726,7 +816,7 @@ def scene_key() -> str | None:
     """The scene the pass ledger records against: the pinned scene, else the visible tab."""
     if not pass_ledger.enabled():
         return None
-    return _target_scene or current_scene_name()
+    return current_scene_name(_target_scene)
 
 
 # ----------------------------------------------------------------------------
