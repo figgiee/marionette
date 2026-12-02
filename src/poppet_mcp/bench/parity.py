@@ -14,7 +14,7 @@ T1 reach: drag the hand up 30 cm; shoulder and chest follow, feet stay.
    Hand within 1 cm of target, clavicle and chest each move 2+ cm, feet under 1 cm.
 T2 crouch: drag the pelvis down 25 cm; hips hinge, knees bend, feet stay.
    Pelvis within 3 cm of where it was dragged (straight down, not off to one side), feet
-   under 1 cm, chest leans 5+ cm further forward, knees at most 10 cm past the toes.
+   under 1 cm, chest leans 5+ cm further forward, knees at most 10 cm past the toe tips.
 T3 grounded physics: planted feet as fulcrums, AutoPhysics snapped.
    Full physics pass recorded, planted feet move under 0.5 cm, CoM over the feet.
 T4 jump arc: the airborne centre of mass follows a parabola.
@@ -207,7 +207,11 @@ def check_crouch(scene: Scene) -> dict[str, Any]:
     moved = _moved(before, after)
     lean_before = before[p["chest"]][2] - before[scene.pelvis][2]
     lean_after = after[p["chest"]][2] - after[scene.pelvis][2]
-    knee_past_toe = after[p["calf_l"]][2] - after[p["toe_l"]][2]
+    # toe_MainPoint is the ball of the foot, not the end of the toes. Measured on Cascy:
+    # ankle to toe point 14.6 cm along the foot, ankle to shoe tip 21.6 cm (1.48 times).
+    ankle_z, ball_z = after[p["foot_l"]][2], after[p["toe_l"]][2]
+    toe_tip_z = ankle_z + TOE_TIP_RATIO * (ball_z - ankle_z)
+    knee_past_toe = after[p["calf_l"]][2] - toe_tip_z
     feet = max(moved[p["foot_l"]], moved[p["foot_r"]])
     passed = (
         pelvis_error <= 3.0
@@ -222,6 +226,7 @@ def check_crouch(scene: Scene) -> dict[str, Any]:
             "feet_moved_cm": feet,
             "chest_lean_gain_cm": round(lean_after - lean_before, 2),
             "knee_past_toe_cm": round(knee_past_toe, 2),
+            "knee_past_ball_of_foot_cm": round(after[p["calf_l"]][2] - ball_z, 2),
             "moved_cm": moved,
             "posed_by": how,
         },
@@ -295,6 +300,7 @@ def check_jump_arc(scene: Scene) -> dict[str, Any]:
     return {"passed": err <= 2.0, "measured": {"parabola_error_cm": err, "airborne": [23, 37]}}
 
 
+TOE_TIP_RATIO = 1.48  # ankle-to-toe-tip over ankle-to-toe-point, measured on Cascy
 STEP_CM = 40.0
 
 

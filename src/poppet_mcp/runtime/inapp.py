@@ -3541,11 +3541,50 @@ def _drag_selection(scene):
     return out
 
 
+def _drag_item_texts(item, found, depth=0):
+    """Every piece of text shown in a QML item tree (labels and buttons alike)."""
+    try:
+        text = item.property("text")
+    except Exception:
+        text = None
+    if isinstance(text, str) and text.strip() and text.strip() not in found:
+        found.append(text.strip())
+    if depth < 40:
+        for child in item.childItems():
+            _drag_item_texts(child, found, depth + 1)
+    return found
+
+
+def _drag_blocking_dialog(win):
+    """The modal Cascadeur dialog that is open, if any: ``title``, ``text`` and ``buttons``.
+
+    While one is open Qt delivers no mouse event to the main window, so a click selects
+    nothing and a drag does nothing (seen live with the AutoPosing "Adjust AutoPosing lock
+    state to preserve current pose?" prompt).
+    """
+    from PySide6.QtGui import QGuiApplication
+
+    modal = QGuiApplication.modalWindow()
+    if modal is None or modal == win:
+        return None
+    out = {"title": modal.title(), "text": [], "buttons": []}
+    for title, qw in _quick_windows(modal.title()):
+        try:
+            out["buttons"] = [b.property("text") for b in _quick_buttons(qw.contentItem(), [])]
+            texts = _drag_item_texts(qw.contentItem(), [])
+            out["text"] = [t for t in texts if t not in out["buttons"]]
+        except Exception:
+            pass
+        break
+    return out
+
+
 def _drag_window_state(win):
     from PySide6.QtGui import QGuiApplication
 
     visibility = str(win.visibility()).split(".")[-1]
     return {
+        "dialog": _drag_blocking_dialog(win),
         "active": bool(win.isActive()),
         "exposed": bool(win.isExposed()),
         "minimized": visibility == "Minimized",
@@ -3604,6 +3643,8 @@ def _d_autoposing_drag_start(params, scene):
     window = _drag_window_state(win)
     if window["minimized"] or not window["exposed"]:
         return {"started": False, "why": "hidden", "window": window}
+    if window["dialog"]:
+        return {"started": False, "why": "dialog", "window": window}
     if params.get("require_active", False) and not window["active"]:
         return {"started": False, "why": "inactive", "window": window}
 

@@ -111,9 +111,9 @@ def test_camera_says_so_when_a_controller_sits_exactly_on_the_point():
 class FakeCascadeur:
     """A rig whose chest follows the hand by a tenth when a drag runs, as AutoPosing does."""
 
-    def __init__(self, active=True, follows=True, selects=True, minimized=False):
+    def __init__(self, active=True, follows=True, selects=True, minimized=False, dialog=None):
         self.active, self.follows, self.selects = active, follows, selects
-        self.minimized = minimized
+        self.minimized, self.dialog = minimized, dialog
         self.at = {
             "hand_MainPoint_r": [-25.2, 96.6, -0.3],
             "chest_MainPoint": [0.0, 130.0, 0.0],
@@ -132,6 +132,7 @@ class FakeCascadeur:
                 "active": self.active,
                 "exposed": not self.minimized,
                 "minimized": self.minimized,
+                "dialog": self.dialog,
                 "application_state": state,
             }
         if command == "scene_info":
@@ -203,6 +204,22 @@ def test_drag_refuses_while_the_window_is_minimised(cascadeur):
     out = pt.drag_controller("hand_MainPoint_r", delta=[0, 30, 0])
     assert out["dragged"] is False and "minimised" in out["why"]
     assert "does not have to be in front" in out["why"]
+    assert [c for c, _ in fake.calls] == ["scene_info", "window_state"]  # nothing was changed
+
+
+def test_drag_names_the_dialog_that_blocks_the_viewport(cascadeur):
+    # Live: this prompt was open, Qt sent no mouse event to the main window, and every drag
+    # came back as "the click did not select" with nothing wrong in the camera.
+    prompt = {
+        "title": "AutoPosing",
+        "text": ["Adjust AutoPosing lock state to preserve current pose?"],
+        "buttons": ["Yes - on all animation", "Yes", "No"],
+    }
+    fake = cascadeur(dialog=prompt)
+    out = pt.drag_controller("hand_MainPoint_r", delta=[0, 30, 0])
+    assert out["dragged"] is False
+    assert "'AutoPosing' says: Adjust AutoPosing lock state" in out["why"]
+    assert "answer_dialog" in out["why"] and "'Yes', 'No'" in out["why"]
     assert [c for c, _ in fake.calls] == ["scene_info", "window_state"]  # nothing was changed
 
 

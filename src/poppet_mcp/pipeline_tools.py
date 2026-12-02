@@ -330,8 +330,18 @@ WINDOW_HIDDEN = (
 )
 
 
+def _dialog_in_the_way(dialog: dict) -> str:
+    text = " ".join(dialog.get("text") or [])
+    return (
+        f"A Cascadeur dialog is open and blocks the viewport: {dialog.get('title')!r}"
+        + (f" says: {text}" if text else "")
+        + f". Buttons: {dialog.get('buttons')}. Nothing was changed. Answer it with "
+        "answer_dialog(title, button), then call drag_controller again"
+    )
+
+
 def window_state() -> dict:
-    """Cascadeur's window: ``active``, ``exposed``, ``minimized``, ``application_state``."""
+    """Cascadeur's window: ``active``, ``exposed``, ``minimized``, and an open ``dialog``."""
     return _call("window_state")
 
 
@@ -379,6 +389,8 @@ def drag_controller(
     state = window_state()
     if state.get("minimized") or not state.get("exposed", True):
         return {"dragged": False, "why": WINDOW_HIDDEN, "window": state}
+    if state.get("dialog"):
+        return {"dragged": False, "why": _dialog_in_the_way(state["dialog"]), "window": state}
 
     names = [o["name"] for o in _scall("objects_list")["objects"] if o.get("name")]
     if point not in names:
@@ -399,7 +411,11 @@ def drag_controller(
             break
         started = _scall("autoposing_drag_start", point=point, target=goal)
         if not started.get("started"):
-            why = WINDOW_HIDDEN if started.get("why") == "hidden" else started.get("why")
+            why = started.get("why")
+            if why == "hidden":
+                why = WINDOW_HIDDEN
+            elif why == "dialog":
+                why = _dialog_in_the_way((started.get("window") or {}).get("dialog") or {})
             drags.append({"started": False, "why": why})
             break
         deadline = time.monotonic() + 15.0
@@ -422,6 +438,7 @@ def drag_controller(
                 "clearance_px": status.get("clearance_px"),
                 "nearest_controller": status.get("nearest_controller"),
                 "in_plane": status.get("in_plane"),
+                "camera_distance": status.get("camera_distance"),
                 "problem": status.get("error") or (None if status.get("done") else "timed out"),
             }
         )
