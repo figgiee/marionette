@@ -112,26 +112,36 @@ def guide_topic_resource(topic: str) -> str:
 
 
 def install_candidates() -> list[Path]:
-    """Where Cascadeur may be installed, most specific first."""
-    out: list[Path] = []
+    """Where Cascadeur may be installed. ``CASCADEUR_DIR``, when set, is the only answer."""
     if os.environ.get(INSTALL_ENV):
-        out.append(Path(os.environ[INSTALL_ENV]))
+        return [Path(os.environ[INSTALL_ENV])]
+    out = [Path(r"C:\Program Files\Cascadeur")]
     local = os.environ.get("LOCALAPPDATA")
     if local:
         out.append(Path(local) / "Cascadeur")
-    out += [
-        Path(r"C:\Program Files\Cascadeur"),
-        Path("/Applications/Cascadeur.app/Contents/Resources"),
-    ]
+    out.append(Path("/Applications/Cascadeur.app/Contents/Resources"))
     return out
 
 
+def _installed_at(root: Path) -> float:
+    """When this install was written: the newest of its program file and its scripts."""
+    times = []
+    for item in (root / "cascadeur.exe", root / "resources" / "scripts"):
+        try:
+            times.append(item.stat().st_mtime)
+        except OSError:
+            continue
+    return max(times, default=0.0)
+
+
 def find_install() -> Path | None:
-    """The first candidate folder that contains ``resources/scripts``."""
-    for root in install_candidates():
-        if (root / "resources" / "scripts").is_dir():
-            return root
-    return None
+    """The Cascadeur install to read: the most recently installed one that has scripts.
+
+    Two versions can sit side by side (2026.2 under ``%LOCALAPPDATA%``, 2026.3 under
+    ``Program Files``); the stubs must come from the newer one. ``CASCADEUR_DIR`` pins it.
+    """
+    found = [r for r in install_candidates() if (r / "resources" / "scripts").is_dir()]
+    return max(found, key=_installed_at) if found else None
 
 
 def _no_install_error() -> dict:
@@ -139,7 +149,7 @@ def _no_install_error() -> dict:
     return {
         "error": "Cascadeur install not found.",
         "fix": f"Set {INSTALL_ENV} to the folder that contains resources\\scripts "
-        "(usually %LOCALAPPDATA%\\Cascadeur) in the MCP server's environment.",
+        "(for example C:\\Program Files\\Cascadeur) in the MCP server's environment.",
         "tried": tried,
     }
 

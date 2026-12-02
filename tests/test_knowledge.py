@@ -193,3 +193,34 @@ def test_short_words_match_whole_words_only(fake_install):
     assert words == ["set", "pin", "typing", "mode", "object", "id"]
     assert knowledge._contains("pin", "setpintypingmode", words)
     assert not knowledge._contains("pin", "typingmode", knowledge._words("typingMode"))
+
+
+def _install(root, age_s: float):
+    import os
+    import time
+
+    scripts = root / "resources" / "scripts"
+    scripts.mkdir(parents=True)
+    exe = root / "cascadeur.exe"
+    exe.write_text("")
+    stamp = time.time() - age_s
+    for item in (exe, scripts):
+        os.utime(item, (stamp, stamp))
+    return root
+
+
+def test_the_newest_install_wins_when_two_sit_side_by_side(tmp_path, monkeypatch):
+    old = _install(tmp_path / "local" / "Cascadeur", age_s=90 * 86400)
+    new = _install(tmp_path / "program files" / "Cascadeur", age_s=60)
+    monkeypatch.delenv(knowledge.INSTALL_ENV, raising=False)
+    monkeypatch.setattr(knowledge, "install_candidates", lambda: [old, new, tmp_path / "none"])
+    assert knowledge.find_install() == new
+    monkeypatch.setattr(knowledge, "install_candidates", lambda: [new, old])
+    assert knowledge.find_install() == new
+
+
+def test_cascadeur_dir_pins_the_install(tmp_path, monkeypatch):
+    pinned = _install(tmp_path / "pinned", age_s=365 * 86400)
+    monkeypatch.setenv(knowledge.INSTALL_ENV, str(pinned))
+    assert knowledge.install_candidates() == [pinned]
+    assert knowledge.find_install() == pinned
