@@ -62,6 +62,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 - Signing in to Cascadeur is optional. `cascadeur_preflight` is `ready` when signed out and
   says, under `warnings`, that only Animation Unbaking and video mocap need a sign-in. The
   guides and `unbake_take` say the same.
+- `set_pose_keys` and `block_poses` grow the clip before keying a frame past its end. On a
+  1-frame scene they used to fail with "the modify callback failed".
+- A failed scene edit now returns Cascadeur's actual error and, for pose keys, the point
+  and frame being written, instead of pointing at Cascadeur's event log.
 - `physics_pass` defaults to the full pass (`autophysics_on`, `autophysics_snap`,
   `collision_cleaning`). The old default never switched AutoPhysics on, so Snap logged "No
   working Autophysics", waited 30 s and never counted as a pass. `autophysics_on` now

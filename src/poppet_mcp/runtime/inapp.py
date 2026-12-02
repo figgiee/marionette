@@ -191,15 +191,36 @@ def _checked_modify(scene, title, callback, *, session=False, update=False):
     ``session`` selects the ``*_with_session`` variants; ``update`` selects the
     ``*_update*`` variants (both may be set).
     """
+    import functools
+
+    caught = {}
+
+    @functools.wraps(callback)  # keeps the callback's signature visible to introspection
+    def guarded(*args):
+        # Cascadeur swallows the callback's exception, so keep it to report it ourselves.
+        try:
+            return callback(*args)
+        except Exception as exc:
+            import traceback
+
+            tb = traceback.extract_tb(exc.__traceback__)
+            caught["error"] = f"{type(exc).__name__}: {exc}"
+            caught["line"] = tb[-1].lineno if tb else None
+            raise
+
     if session and update:
-        ok = scene.modify_update_with_session(title, callback)
+        ok = scene.modify_update_with_session(title, guarded)
     elif session:
-        ok = scene.modify_with_session(title, callback)
+        ok = scene.modify_with_session(title, guarded)
     elif update:
-        ok = scene.modify_update(title, callback)
+        ok = scene.modify_update(title, guarded)
     else:
-        ok = scene.modify(title, callback)
+        ok = scene.modify(title, guarded)
     if ok is False:
+        if caught:
+            raise RuntimeError(
+                f"Cascadeur rejected {title!r}: {caught['error']} (runtime line {caught['line']})"
+            )
         raise RuntimeError(
             f"Cascadeur rejected {title!r}: the modify callback failed "
             "(traceback is in Cascadeur's event log)"
@@ -2314,6 +2335,23 @@ def _d_pose_keys_set(params, scene):
     if reset and not frames_total:
         raise ValueError("reset needs frames (the clip length)")
     written = {"frames": 0, "values": 0}
+    at = {}
+
+    # A key past the end of the clip: grow the clip first. Writing a value there fails
+    # ("cannot set value on frame 5 ... last frame in animation is 0", found live
+    # 2026-12-02 on the 1-frame Cascy sample), and the layer edit that grows it must
+    # not share a modify_update with value writes (see _d_keyframe_set).
+    last_key = max(int(f) for f in keys)
+    if not reset and last_key > _animation_range(scene)[1]:
+
+        def extend(model, update, sc, session):
+            le = model.layers_editor()
+            for lid in list(scene.layers_viewer().all_layer_ids()):
+                if not lid.is_null():
+                    le.set_fixed_interpolation_or_key_if_need(lid, last_key, True)
+
+        _checked_modify(scene, "cascadeur-mcp: extend clip for pose keys", extend, session=True)
+        written["extended_to_frame"] = last_key
 
     def mod(model, update, updater):
         lv = scene.layers_viewer()
@@ -2339,7 +2377,10 @@ def _d_pose_keys_set(params, scene):
             f = int(fs)
             ids = set()
             for name, p in keys[fs].items():
+                at.update(frame=f, point=name)
                 node = update.get_object_by_id(objs[name]).root_group().node_deep("Position")
+                if node is None:
+                    raise ValueError(f"{name!r} has no Position channel; key a point controller")
                 node.set_value(np.asarray(p, dtype=float), f)
                 ids.add(node.data_id())
                 written["values"] += 1
@@ -2353,7 +2394,11 @@ def _d_pose_keys_set(params, scene):
             written["interpolation"] = str(interp_name).upper()
         le.normalize_sections(scene)
 
-    _checked_modify(scene, params.get("title") or "cascadeur-mcp pose keys", mod, update=True)
+    try:
+        _checked_modify(scene, params.get("title") or "cascadeur-mcp pose keys", mod, update=True)
+    except RuntimeError as exc:
+        where = f" while keying {at['point']!r} at frame {at['frame']}" if at else ""
+        raise RuntimeError(f"{exc}{where}. Nothing was keyed; the scene is unchanged.") from exc
     return written
 
 

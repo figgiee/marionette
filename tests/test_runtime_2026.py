@@ -68,10 +68,34 @@ def test_checked_modify_dispatches_all_variants():
     _dispatchers._checked_modify(scene, "m2", cb, session=True)
     _dispatchers._checked_modify(scene, "m3", cb, update=True)
     _dispatchers._checked_modify(scene, "m4", cb, session=True, update=True)
-    scene.modify.assert_called_once_with("m1", cb)
-    scene.modify_with_session.assert_called_once_with("m2", cb)
-    scene.modify_update.assert_called_once_with("m3", cb)
-    scene.modify_update_with_session.assert_called_once_with("m4", cb)
+    for method, title in (
+        (scene.modify, "m1"),
+        (scene.modify_with_session, "m2"),
+        (scene.modify_update, "m3"),
+        (scene.modify_update_with_session, "m4"),
+    ):
+        method.assert_called_once()
+        assert method.call_args.args[0] == title and callable(method.call_args.args[1])
+
+
+def test_checked_modify_reports_the_callbacks_own_error():
+    """Cascadeur swallows the exception and returns False; the caller still gets the cause."""
+    scene = MagicMock(name="scene")
+
+    def run(title, callback):
+        try:
+            callback("model", "update", "updater")
+        except Exception:
+            return False
+        return True
+
+    scene.modify_update.side_effect = run
+
+    def boom(*args):
+        raise RuntimeError("flat_map::at key not found")
+
+    with pytest.raises(RuntimeError, match="flat_map::at key not found"):
+        _dispatchers._checked_modify(scene, "op", boom, update=True)
 
 
 def test_mutation_handler_raises_when_modify_returns_false():
@@ -435,3 +459,68 @@ def test_active_layer_get_reports_selector_failure(fake_scene):
     out = _dispatchers._d_active_layer_get({}, fake_scene)
     assert out["active_layer_id"] is None
     assert "error" in out
+
+
+# ---------------------------------------------------------------------------
+# pose_keys_set: keys past the end of the clip
+# ---------------------------------------------------------------------------
+
+
+def _pose_scene(frames: int):
+    scene = MagicMock(name="scene")
+    mv = scene.model_viewer.return_value
+    mv.get_objects.return_value = ["hand"]
+    mv.get_object_name.side_effect = lambda oid: f"{oid}_MainPoint"
+    scene.data_viewer.return_value.get_animation_size.return_value = frames
+    layer = MagicMock(name="layer-id")
+    layer.is_null.return_value = False
+    scene.layers_viewer.return_value.all_layer_ids.return_value = [layer]
+    return scene, layer
+
+
+def test_pose_keys_past_the_end_grow_the_clip_first():
+    scene, layer = _pose_scene(frames=1)
+    editor = MagicMock(name="layers_editor")
+
+    def with_session(title, callback):
+        model = MagicMock(name="model")
+        model.layers_editor.return_value = editor
+        callback(model, MagicMock(), MagicMock(), MagicMock())
+        return True
+
+    scene.modify_with_session.side_effect = with_session
+    keys = {"0": {"hand_MainPoint": [0, 1, 2]}, "5": {"hand_MainPoint": [0, 2, 2]}}
+    out = _dispatchers._d_pose_keys_set({"keys": keys}, scene)
+    assert out["extended_to_frame"] == 5
+    editor.set_fixed_interpolation_or_key_if_need.assert_called_once_with(layer, 5, True)
+    # The clip grows in its own session edit, before the values are written.
+    order = [c[0] for c in scene.method_calls if c[0].startswith("modify")]
+    assert order == ["modify_with_session", "modify_update"]
+
+
+def test_pose_keys_inside_the_clip_do_not_touch_its_length():
+    scene, _ = _pose_scene(frames=61)
+    out = _dispatchers._d_pose_keys_set({"keys": {"30": {"hand_MainPoint": [0, 1, 2]}}}, scene)
+    assert "extended_to_frame" not in out
+    scene.modify_with_session.assert_not_called()
+
+
+def test_pose_keys_failure_says_which_point_and_frame():
+    scene, _ = _pose_scene(frames=61)
+
+    def update(title, callback):
+        upd = MagicMock(name="update")
+        node = upd.get_object_by_id.return_value.root_group.return_value.node_deep.return_value
+        node.set_value.side_effect = RuntimeError("flat_map::at key not found")
+        try:
+            callback(MagicMock(), upd, MagicMock())
+        except Exception:
+            return False
+        return True
+
+    scene.modify_update.side_effect = update
+    with pytest.raises(RuntimeError) as err:
+        _dispatchers._d_pose_keys_set({"keys": {"30": {"hand_MainPoint": [0, 1, 2]}}}, scene)
+    text = str(err.value)
+    assert "flat_map::at key not found" in text
+    assert "'hand_MainPoint' at frame 30" in text and "Nothing was keyed" in text

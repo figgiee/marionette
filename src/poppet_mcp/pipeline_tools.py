@@ -273,6 +273,7 @@ def set_pose_keys(
     Writes every value inside one undoable scene modification and sets a key on
     every animation layer at each frame. ``reset_frames`` clears all existing keys
     first and sets the clip length (use it when re-blocking a take from scratch).
+    A key past the end of the clip grows the clip to that frame first.
     ``interpolation`` sets the in-between type after each key: ``BEZIER`` (smooth,
     the default for blocking into motion), ``LINEAR`` or ``STEP`` (holds, for
     reviewing poses one by one); ``None`` leaves sections as they are.
