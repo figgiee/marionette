@@ -64,6 +64,14 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   Checked live on Cascy: all 30 finger controllers resolve. The reply now warns when the
   angles were added to `base_frame`'s hand (a second call stacks the curl once that frame is
   keyed), and the docstring gives the curl that reads as relaxed on Cascy.
+  Cascy's rest hand now ships (`cascy_fingers_rest.json`, captured from the untouched
+  sample), so on Cascy every `pose_fingers` key is absolute.
+- `use_scene` takes the scene file's full path as well as a tab name. Two open files with
+  one name (two run folders, both `walk_cycle-ai-take.casc`) matched "2 open scenes" by name
+  and none by path; the error now lists their paths and says to pass one.
+- `physics_pass` says when it ran on contacts that are older than the last edit
+  (`contacts_stale`), instead of leaving that for `pass_status` after a wasted pass.
+- `execute_csc_code` says that nothing but `csc` and `scene` is imported for the script.
 - `ik_fk` guide, corrected from a live test: the per-frame `Timeline.Change to FK key`
   changes every layer too, not only the selected controllers; one layer is changed through
   the layer editor (`change_section`), shown in the guide. On keys 2 to 6 frames apart FK

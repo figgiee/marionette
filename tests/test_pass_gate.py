@@ -101,3 +101,46 @@ def test_physics_settings_after_the_pass_require_physics_again_but_keep_contacts
     time.sleep(0.05)
     pass_ledger.mark("b.casc", "audit", {"passed": True})
     assert set(pass_ledger.status("b.casc")["missing"]) == {"physics"}
+
+
+def test_a_physics_pass_on_stale_contacts_says_so():
+    from poppet_mcp import pipeline_tools as pt
+
+    pass_ledger.mark("walk.casc", "contacts", {"points": ["foot_MainPoint_l"]})
+    pass_ledger.mark("walk.casc", "physics", {"complete": True})
+    assert pt.stale_contacts_note("walk.casc") is None
+    time.sleep(0.05)
+    pass_ledger.mark("walk.casc", "edited", "pose_keys_set")
+    pass_ledger.mark("walk.casc", "physics", {"complete": True})
+    note = pt.stale_contacts_note("walk.casc")
+    assert "older than the last edit" in note and "setup_contacts, then physics_pass" in note
+    assert pt.stale_contacts_note(None) is None
+
+
+def test_a_scene_can_be_pinned_by_its_file_path(monkeypatch):
+    # Live: two open files named walk_cycle-ai-take.casc in different folders. The name
+    # matched both and use_scene by path matched none.
+    from poppet_mcp import pipeline_tools as pt
+
+    path = "C:/runs/walk_cycle-0452/walk_cycle-ai-take.casc"
+    seen = []
+
+    def call(command, **params):
+        seen.append((command, params))
+        return {
+            "scene_name": "walk_cycle-ai-take.casc",
+            "current_tab": "walk_cycle-ai-take.casc",
+            "current_tab_path": "C:\\runs\\judge-walk-E11\\walk_cycle-ai-take.casc",
+        }
+
+    monkeypatch.setattr(pt, "_call", call)
+    monkeypatch.setattr(pt, "_target_scene", None)
+    assert pt.use_scene(path)["pinned"] == path
+    pt._scall("keys_report")
+    assert seen[-1] == ("keys_report", {"scene_name": path})  # data tools follow the path
+    # The visible tab has the same name but is the other file: UI tools refuse.
+    with pytest.raises(RuntimeError, match="acts on the visible tab"):
+        pt._scall("call_action", action_id="View.FixCollisions")
+    assert pt.pin_is_visible(
+        {"current_tab_path": "c:\\RUNS\\walk_cycle-0452\\walk_cycle-ai-take.casc"}
+    )

@@ -114,17 +114,36 @@ def _dispatch_legacy(message, scene):
         }
 
 
+def _norm_path(path):
+    return str(path or "").replace("\\", "/").lower()
+
+
 def _view_scene_by_name(name):
-    """View scene of the open tab named ``name`` (exact, else unique prefix); no tab switch."""
+    """View scene of the open tab ``name``: a tab name (exact, else unique prefix) or the
+    scene file's full path. No tab switch.
+
+    Two open files of the same name in different folders can only be told apart by path.
+    """
     import csc
 
     views = list(csc.app.get_application().get_scene_manager().scenes())
     names = [v.name() for v in views]
-    matches = [v for v in views if v.name() == name] or [
-        v for v in views if v.name().startswith(name)
-    ]
-    if len(matches) != 1:
-        raise ValueError(f"scene {name!r} matched {len(matches)} open scenes; open: {names}")
+    matches = []
+    if "/" in name or "\\" in name:
+        matches = [v for v in views if _norm_path(v.get_path_name()) == _norm_path(name)]
+    matches = (
+        matches
+        or [v for v in views if v.name() == name]
+        or [v for v in views if v.name().startswith(name)]
+    )
+    if len(matches) > 1:
+        paths = [v.get_path_name() or v.name() for v in matches]
+        raise ValueError(
+            f"scene {name!r} matched {len(matches)} open scenes. Pass the file's full path to "
+            f"pick one: {paths}"
+        )
+    if not matches:
+        raise ValueError(f"scene {name!r} matched 0 open scenes; open: {names}")
     return matches[0]
 
 
@@ -327,6 +346,7 @@ def _d_scene_info(params, scene):
             else view_scene.name()
         )
         info["current_tab"] = view_scene.name()
+        info["current_tab_path"] = view_scene.get_path_name()
     except Exception as e:
         info["scene_name_error"] = str(e)
 
