@@ -107,6 +107,23 @@ the tutorial has, most visible first:
    the strike itself, toes up.
 4. **Chest up, shoulders twisting against the hips, head steady.**
 
+What the arm and hand need, from four takes that changed only the upper body:
+
+- **The back swing is nearly straight and goes well behind the hip; the bend is in
+  front.** Elbow about 10° bent at the back end, 40 to 45° at the front, upper arm about
+  30° forward to 30 to 35° back. A take that kept the elbow 18° or more bent on the back
+  swing left the hand 13 cm behind the pelvis (34 cm in front): it read as "an arm held out
+  like a tray" and lost two points.
+- Carry the lag in the timing, not in a held bend: upper arm peaks a frame after the
+  opposite foot lands, the elbow closes about 3 frames later, the wrist trails 2 more.
+- **Relax the fingers** (`pose_fingers(side, frames, preset="relaxed")`, a little tighter on
+  the forward swing). The rest pose's splayed fingers read as paddles in every still.
+- Chest yaw against the pelvis has to be 15 to 19° (pelvis 5°) to show at all, and it shows
+  from the front far more than in a three-quarter view.
+- Arm and torso keys shift the centre of mass, and the physics pass then moves the stance
+  feet (3 to 4 cm on one take). Mark the contact and settle frames as priority frames
+  before the pass and check the slip again after it.
+
 Still true from our own takes: the support leg is straight at passing, so the pelvis is at
 rest height there (a bob that only goes down from standing is a permanent crouch); the
 stance foot is on an even glide; and a key two frames after each contact, placed on the

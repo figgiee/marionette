@@ -118,6 +118,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   check: at 400 px a 7.7 cm hip bob is 18 px, and it was read as "flat". The walk task
   pairs on the tutorial's left heel strike, read off its stills
   (`left_heel_strike_frac = 0.209`).
+- `posing` guide: what a walk's arms and hands need, from four takes that changed only the
+  upper body (straight back swing behind the hip, lag in the timing, relaxed fingers, how
+  much chest twist shows, and the physics pass moving the stance feet after arm changes).
 - `posing` guide: the walk advice no longer says a bigger bob and stride make a walk read.
   The tutorial's walk is small (62 cm stride, under 3 cm of hip bob); what it has is a
   back-foot kick after toe-off, arms that never stop, a stance knee that gives, and a chest
