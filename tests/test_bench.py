@@ -553,10 +553,8 @@ def test_the_judge_reads_three_times_and_keeps_the_middle(monkeypatch, tmp_path)
 
 def test_the_walk_task_carries_the_tutorials_own_size():
     task = bench.load_task("walk_cycle")
-    # The heel strike mark read off the old 1.63 s cut (three steps) is gone until it is
-    # read off the one-cycle cut; a wrong mark would pair the pages worse than none.
-    mark = task["reference"].get("left_heel_strike_frac")
-    assert mark is None or 0 <= mark < 1
+    # Read off the one-cycle cut; the earlier 0.209 came from a cut that held three steps.
+    assert task["reference"]["left_heel_strike_frac"] == 0.33
     # The tutorial's own size, measured from its stills: smaller than our first takes.
     assert task["reference"]["gait"] == {"stride_cm": 62, "hip_bob_cm": 2.6}
     rows = bench.gait_against_tutorial(task, {"stride_cm": 62.8, "hip_bob_cm": 2.8})
