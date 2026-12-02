@@ -47,6 +47,13 @@ loop_s = 1.056
 # air at frames 9-10 and flat at 11 (the tutorial lands it nearly flat), so first touch is
 # 10.5 of 31.7 frames; the right foot lands 16 frames later. Good to one still (0.30-0.35).
 # (An earlier value, 0.209, was read off the 1.63 s cut that held three steps.)
+# Re-measured on every 60 fps source frame (2026-12-02; the picture is 30 fps): the left
+# foot first touches at 0.347 of the loop and is flat at 0.363, the same in the next pass.
+# The tutorial's foot does not strike heel first: it comes down toes low and touches with
+# the ball or the whole sole. Its stance is long: each heel stays down until 0.56 of the
+# loop after its own landing (after the other foot has landed) and the toe leaves at 0.72,
+# so both feet are on the floor for about 0.2 of the loop after each landing. Its slowest
+# moments fall in that double support, 4 to 7 frames after each landing.
 left_heel_strike_frac = 0.33
 
 # The size of the tutorial's walk on Cascy, in cm. Measured 2026-12-02 from silhouettes of
