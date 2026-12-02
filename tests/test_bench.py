@@ -652,6 +652,10 @@ def test_the_blind_judge_is_not_told_which_row_is_the_tutorial(monkeypatch, tmp_
     assert data["judge_version"] == f"blind-{bench.BLIND_JUDGE_VERSION}"
     # the gap is taken inside each read: reads differ more than rows do
     assert data["gap_per_read"] == [2, -2, 4, -4] and data["mean_gap"] == 0
+    # ... and that judge only ever followed the top row: all position, no content
+    assert data["content_gap"] == 0 and data["row_position_points"] == -3
+    assert data["verdict"].startswith("level (the row position moves the score more, by 3")
+    assert data["better_was_bottom_row"] == 0
     assert json.loads((run_dir / "judge_blind.json").read_text())["reads"] == 4
     # the named judge's page and verdict are left alone; the pages differ by who is on top
     assert (run_dir / "judge_page-01.png").read_bytes() == b"named judge's page"
@@ -663,6 +667,16 @@ def test_the_blind_judge_is_not_told_which_row_is_the_tutorial(monkeypatch, tmp_
     (run_dir / "scores.json").write_text("{}")
     with pytest.raises(FileNotFoundError, match="run score again"):
         bench.judge_blind({"title": "Walk", "brief": "walk"}, run_dir)
+
+
+def test_the_row_position_is_split_from_the_motion():
+    # E19 live on Opus: the bottom row won every read
+    e19 = bench.split_row_position([-3, 3, -4, 6], ["B", "A", "B", "A"])
+    assert e19["content_gap"] == 0.5 and e19["row_position_points"] == 4
+    assert e19["verdict"].startswith("level (the row position")
+    ahead = bench.split_row_position([5, 6, 4, 7], ["B", "A", "B", "A"])
+    assert ahead["verdict"] == "tutorial ahead" and ahead["content_gap"] == 5.5
+    assert bench.split_row_position([1, 2], ["B", "B"])["verdict"] == "one order only"
 
 
 def test_cli_judges_blind_unless_asked_for_the_named_judge(monkeypatch, tmp_path, capsys):

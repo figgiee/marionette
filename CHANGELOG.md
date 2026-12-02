@@ -8,6 +8,11 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Added
 
+- The blind judge splits its gap into the motion's share (`content_gap`) and what the
+  bottom row gains for being at the bottom (`row_position_points`), with a `verdict` and
+  `better_was_bottom_row`. Live on Opus 5.5, the bottom row won every read of three walks
+  (4 points of position against 0.5 of content on one), so a mean gap alone hid that the
+  judge could not tell the rows apart.
 - `cascadeur-bench judge` is blind by default. The same stills are shown as rows A and B,
   the AI on top in every second read, with nothing that says which row is the tutorial;
   scores are turned back into tutorial and AI afterwards (`judge_blind.json`, with the gap
