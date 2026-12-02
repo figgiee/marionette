@@ -181,6 +181,54 @@ def test_side_by_side_sheet(tmp_path):
     assert img.size[0] == 360 and img.size[1] > 2 * 67
 
 
+def _walker(path, x, size=(640, 360)):
+    """A grey frame with a static floor line and a small figure at ``x``."""
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", size, (90, 90, 90))
+    draw = ImageDraw.Draw(img)
+    draw.line([(0, 300), (size[0], 300)], fill=(140, 140, 140), width=2)
+    draw.rectangle([x, 180, x + 24, 298], fill=(230, 200, 60))
+    img.save(path)
+    return path
+
+
+def test_the_judge_reads_the_figure_at_a_size_it_can_see(tmp_path):
+    from PIL import Image
+
+    # 24 stills, as the walk has. The figure is 118 px tall in a 640x360 frame and sways
+    # 40 px; the floor line never moves.
+    stills = [_walker(tmp_path / f"{i:02d}.png", 300 + (i % 5) * 10) for i in range(24)]
+    box = bench.motion_box(stills)
+    assert box is not None
+    assert 0.35 < box[0] < 0.47 and 0.58 < box[2] < 0.65  # around the figure, not the frame
+    assert box[3] < 0.9  # the static floor does not stretch the box to the frame's foot
+
+    ai = [*stills[:10], None, *stills[11:]]
+    labels = [f"{i / 23:.0%}" for i in range(24)]
+    pages = bench.judge_pages(stills, ai, tmp_path / "run", labels)
+    assert [p.name for p in pages] == [f"judge_page-0{n}.png" for n in (1, 2, 3, 4)]
+    for page in pages:
+        w, h = Image.open(page).size
+        # No side is over what a vision model sees at full size.
+        assert w <= bench.JUDGE_PAGE_PX and h <= 1568
+    # The figure fills its cell: far more than the 30 px it had on the one-strip sheet.
+    w, h = Image.open(pages[0]).size
+    assert (h - 2 * 22) / 2 > 300
+
+    prompt = bench.judge_prompt({"title": "Walk cycle", "brief": "walk"}, pages)
+    assert "these 4 images" in prompt and "judge_page-04.png" in prompt
+    assert "carries on in the next image" in prompt
+
+
+def test_stills_that_do_not_move_are_not_cropped(tmp_path):
+    stills = [_walker(tmp_path / f"{i}.png", 300) for i in range(3)]
+    assert bench.motion_box(stills) is None
+    assert bench.motion_box(stills[:1]) is None
+    pages = bench.judge_pages(stills, stills, tmp_path / "run", ["0%", "50%", "100%"])
+    assert len(pages) == 1
+
+
 def test_judge_parsing():
     text = (
         'Here: {"scores": {"arcs": {"tutorial": 5, "ai": 3}, "weight": {"tutorial": 4,'
