@@ -124,18 +124,94 @@ for _i, _s in enumerate(_sm.scenes()):
 result = _saved
 """
 
-_CLOSE_TABS_CODE = """
+_TABS_CODE = """
+import csc, json
+_app = csc.app.get_application()
+_cur = _app.current_scene()
+print(json.dumps({
+    'visible': _cur.name() if _cur is not None else None,
+    'tabs': [[_s.name(), _s.get_path_name() or ''] for _s in _app.get_scene_manager().scenes()],
+}))
+"""
+
+_SHOW_TAB_CODE = """
 import csc
 _sm = csc.app.get_application().get_scene_manager()
-_cur = csc.app.get_application().current_scene()
-_keep = _cur.name() if _cur is not None else None
-_closed = []
-for _s in list(_sm.scenes()):
-    if _s.name() != _keep:
-        _closed.append(_s.name())
-        _sm.remove_application_scene(_s)
-result = (_closed, _keep)
+for _s in _sm.scenes():
+    if _s.name() == {name!r}:
+        _sm.set_current_scene(_s)
+        break
 """
+
+# One tab per call, and never the visible one: removing the tab that is on screen from a
+# script crashed Cascadeur 2026.2.3 twice (access violation in Qt6Core.dll).
+_CLOSE_ONE_TAB_CODE = """
+import csc, json
+_app = csc.app.get_application()
+_sm = _app.get_scene_manager()
+_cur = _app.current_scene()
+_visible = _cur.name() if _cur is not None else None
+_done = False
+if _visible != {name!r}:
+    for _s in list(_sm.scenes()):
+        if _s.name() == {name!r}:
+            _sm.remove_application_scene(_s)
+            _done = True
+            break
+print(json.dumps({{'closed': _done, 'visible': _visible}}))
+"""
+
+ONLY_TAB = (
+    "it is the only tab, and closing the tab that is on screen from a script crashes Cascadeur"
+)
+
+
+def _exec_json(code: str) -> dict:
+    """Run ``code`` in Cascadeur and read the one JSON line it prints."""
+    import json
+
+    out = _connection().request("exec_csc", {"code": code})
+    text = (out.get("stdout") or "").strip() if isinstance(out, dict) else ""
+    try:
+        return json.loads(text.splitlines()[-1]) if text else {}
+    except ValueError:
+        return {}
+
+
+def open_tabs() -> dict:
+    """``{"visible": name, "tabs": [[name, path], ...]}`` for the open scenes."""
+    got = _exec_json(_TABS_CODE)
+    return {"visible": got.get("visible"), "tabs": [list(t) for t in got.get("tabs") or []]}
+
+
+def close_tab(name: str | None = None, path: str | None = None, show: str | None = None) -> dict:
+    """Close one tab, found by name or by file, without ever removing the visible tab.
+
+    When the tab is the one on screen, another tab is shown first (``show`` when it is open,
+    else the first other tab) and the removal runs as a separate call. The only open tab
+    is left alone.
+    """
+    state = open_tabs()
+    want = os.path.normcase(os.path.abspath(path)) if path else None
+    target = None
+    for tab, tab_path in state["tabs"]:
+        same_file = bool(want and tab_path) and os.path.normcase(os.path.abspath(tab_path)) == want
+        if tab == name or same_file:
+            target = tab
+            break
+    if target is None:
+        return {"closed": False, "why": "no such tab is open"}
+    if state["visible"] == target:
+        others = [tab for tab, _ in state["tabs"] if tab != target]
+        if not others:
+            return {"closed": False, "tab": target, "why": ONLY_TAB}
+        shown = show if show in others else others[0]
+        _connection().request("exec_csc", {"code": _SHOW_TAB_CODE.format(name=shown)})
+    done = _exec_json(_CLOSE_ONE_TAB_CODE.format(name=target))
+    result = {"closed": bool(done.get("closed")), "tab": target, "visible": done.get("visible")}
+    if not result["closed"]:
+        result["why"] = "it is still the visible tab, so it was left open"
+    return result
 
 
 def _autosave_folder() -> str:
@@ -730,11 +806,16 @@ def close_spare_tabs() -> dict:
 
     Run it at the end of a step. Each ``load_scene`` opens a new tab and every tab
     holds memory; nine forgotten tabs held about 14 GB. Nothing is lost: all scenes
-    are saved to their own files first.
+    are saved to their own files first. The visible tab is never closed (closing it
+    from a script crashes Cascadeur), so switch to the scene you want to keep first.
     """
     saved = _autosave()
-    out = _connection().request("exec_csc", {"code": _CLOSE_TABS_CODE})
-    return {"saved": saved, "closed_and_kept": out.get("repr") if isinstance(out, dict) else out}
+    state = open_tabs()
+    closed = []
+    for tab, _path in state["tabs"]:
+        if tab != state["visible"] and close_tab(name=tab).get("closed"):
+            closed.append(tab)
+    return {"saved": saved, "closed": closed, "kept": state["visible"]}
 
 
 @mcp.tool()
