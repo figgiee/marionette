@@ -84,6 +84,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   ball, mid-clip, stayed within 0.45 cm. A cubic spline through the keys with zero speed
   at both ends reproduces that take to 0.1 cm and is now a test: it predicts under 0.7 cm
   with the new keys at 24 to 64 frames. The posing guide says the same for any loop.
+- Benchmark: `reference_match_video` sets the take's render beside the tutorial's video
+  as two videos (motion in the picture against motion in the picture), lined up the same
+  way. The match reads the take's body speed against the tutorial's picture motion; the
+  two are kept side by side until live takes show which follows the tutorial.
 - Benchmark: a walk's timing is judged against its stride. When the task marks the
   tutorial's left heel strike, the match lines the take's left heel strike up on it, as
   the stills already are, instead of searching for the shift that fits the motion curves

@@ -918,6 +918,32 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
             encode_mp4=True,
             fps=int(fps),
         )
+        video = render_dir / "take.mp4"
+        if video.is_file() and step == 1:
+            # Like for like: the tutorial is a video, so its curve is motion in the picture,
+            # while the match above reads the take's body speed. A walk's swinging foot is
+            # fastest mid-swing in 3D but need not change the picture most there. Kept beside
+            # the match until live takes show which of the two follows the tutorial.
+            try:
+                seen = dg.digest_video(
+                    str(video),
+                    start_s=0.0,
+                    end_s=(b - a) / fps,
+                    out_dir=str(run_dir / "render_digest"),
+                )
+                as_seen = json.loads(Path(seen["digest_json"]).read_text(encoding="utf-8"))
+                pairing = result.get("pairing") or {}
+                result["reference_match_video"] = against_the_yardstick(
+                    dg.compare(
+                        ref,
+                        as_seen,
+                        cyclic=is_loop(task),
+                        shift_frac=pairing.get("shift") if pairing.get("aligned") else None,
+                    ),
+                    yardstick(task, human),
+                )
+            except Exception as exc:  # the score stands without it
+                result["reference_match_video"] = {"error": str(exc)}
         rendered = sorted(render_dir.glob("[0-9][0-9][0-9][0-9].png"))
         by_frame = {int(p.stem): p for p in rendered}
         ai = [by_frame[min(by_frame, key=lambda f: abs(f - w))] if by_frame else None for w in want]
