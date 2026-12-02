@@ -676,3 +676,22 @@ def test_cascys_rest_pose_ships():
     assert round(rig.ankle_height, 2) == 11.72 and round(rig.hip_height, 2) == 95.63
     pose = rig.solve(rig.rest_pose())
     assert pose["foot_MainPoint_l"] == [19.607, 11.72, -7.912]
+
+
+def test_lint_reads_a_walk_in_place_against_its_glide():
+    # Live: a sealed agent blocked a walk on the spot, lint_take said its planted feet slide
+    # 42 cm (the treadmill glide itself), and it had to work out that the check was wrong.
+    from poppet_mcp.motion_checks import lint_tracks
+
+    frames = list(range(19))
+    glide = [[13.0, 11.7 + (2.8 if f in (0, 18) else 0.0), 28.0 - 42.0 * f / 18] for f in frames]
+    tracks = {"pelvis_MainPoint": [[0.0, 94.0, 0.0]] * 19, "foot_MainPoint_l": glide}
+    args = (frames, {"foot_MainPoint_l": [[0, 18]]}, "pelvis_MainPoint", 1.0889)
+    standing = [p for p in lint_tracks(tracks, *args) if "why" in p]
+    assert standing[0]["drift_cm"] == 42.0 and "in_place=True" in standing[0]["why"]
+    assert not [p for p in lint_tracks(tracks, *args, in_place=True) if "why" in p]
+    # a foot that is held and then snapped back does stray from the glide
+    held = [[13.0, 11.7, 28.0 if f < 12 else 28.0 - 42.0 * (f - 11) / 7] for f in frames]
+    tracks["foot_MainPoint_l"] = held
+    slips = [p for p in lint_tracks(tracks, *args, in_place=True) if "why" in p]
+    assert slips and slips[0]["drift_cm"] > 20 and "steady glide" in slips[0]["why"]

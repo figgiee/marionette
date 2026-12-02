@@ -59,6 +59,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Fixed
 
+- `lint_take(in_place=True)` checks a walk or run on the spot against the planted foot's
+  steady glide. Without it the glide itself was reported as a 42 cm slide; the plain
+  message now points to the flag.
 - `get_scene_info` describes the pinned scene when one is pinned (it described the tab on
   screen while the data tools worked on the pinned one). The `autophysics` guide says what
   Secondary motion does not do: on densely keyed arms it changed nothing measurable.
