@@ -91,6 +91,24 @@ def test_pose_fingers_finds_cascys_finger_names(monkeypatch):
     # Unreal's rest pose does not fit another rig: the angles go on top of the base frame.
     assert "base_quaternions" not in params
     assert out["measured_from"] == "the hand at frame 0"
+    # Live: a second call after frame 0 was keyed stacked the curl. The reply says so.
+    assert "the curl stacks" in out["note"] and "capture_finger_rest" in out["note"]
+
+
+def test_pose_fingers_takes_a_captured_rest_on_any_naming(monkeypatch, tmp_path):
+    rest = tmp_path / "cascy_fingers_rest.json"
+    canonical = [n for n in UNREAL_HAND]
+    rest.write_text(json.dumps({"quaternions": {n: [0, 0, 0, 1] for n in canonical}}))
+    rec = Recorder(
+        {"objects_list": _rig(CASCY_HAND), "local_rotation_keys_set": {"frames": 1, "values": 15}}
+    )
+    monkeypatch.setattr(pt, "_call", rec)
+    out = rt.pose_fingers("r", [4], curl=[20, 25, 15], rest_file=str(rest))
+    _, params = rec.calls[-1]
+    # The file is in this module's names; the keys go to the rig's own controllers.
+    assert set(params["base_quaternions"]) == set(params["keys"]["4"])
+    assert "f_pinky3_Box_r" in params["base_quaternions"]
+    assert out["measured_from"] == str(rest) and "note" not in out
 
 
 def test_pose_fingers_says_what_the_rig_calls_its_fingers(monkeypatch):
