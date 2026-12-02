@@ -15,8 +15,9 @@ T3 grounded physics: planted feet as fulcrums, AutoPhysics snapped.
    Full physics pass recorded, planted feet move under 0.5 cm, CoM over the feet.
 T4 jump arc: the airborne centre of mass follows a parabola.
    CoM over the airborne frames within 2 cm of a fitted parabola.
-T5 two-pose in-between: two key poses become a natural transition.
-   Keys unchanged within 0.5 cm, in-betweens 2+ cm off linear and changed by the tool.
+T5 two-pose in-between: standing, and the same pose 40 cm ahead, become a step.
+   Keys unchanged within 1 cm, a foot lifts 3+ cm (no slide), one foot always within 3 cm
+   of the floor (no jump), pelvis within 15 cm below and 8 cm above standing height.
 T6 penetration cleaning: limbs pushed out of the floor.
    No hand, foot, head or pelvis point below the floor afterwards.
 T7 unbaking: a baked clip becomes keys. Needs a Cascadeur sign-in; skipped signed out.
@@ -27,8 +28,9 @@ Signing in to Cascadeur is optional and this setup runs signed out, so T7 and T8
 skipped, not failed: they are outside what the MCP is asked to do.
 
 Status on Cascadeur 2026.2.3 (2026-12-02): T1 and T2 fail because AutoPosing can't be
-driven from a script; T3 passes once AutoPhysics is switched on; T4, T5 and T6 run but had
-not been measured; T7 and T8 are skipped (signed out).
+driven from a script; T3 and T6 pass; T4 fails (8.2 cm off a parabola); T5 failed in its
+first form, whose end key was a broken pose that the in-betweening answered with a jump, and
+was rewritten around a sound end pose; T7 and T8 are skipped (signed out).
 """
 
 from __future__ import annotations
@@ -261,43 +263,70 @@ def check_jump_arc(scene: Scene) -> dict[str, Any]:
     return {"passed": err <= 2.0, "measured": {"parabola_error_cm": err, "airborne": [23, 37]}}
 
 
+STEP_CM = 40.0
+
+
+def inbetween_verdict(
+    track: dict[str, list], before: dict[str, list], ends: dict[str, tuple], names: dict[str, str]
+) -> dict[str, Any]:
+    """Score a stand-to-stand move 40 cm forward: the keys hold, and the body steps there.
+
+    A person gets from one standing pose to the same pose 40 cm ahead by stepping. Plain
+    interpolation slides both feet along the floor; the first version of this check keyed a
+    broken end pose (four points moved, the rest left behind) and Cascadeur's in-betweening
+    answered with a jump. So: the keys must hold, a foot must lift, one foot must stay near
+    the floor on every frame, and the pelvis must stay near standing height.
+    """
+    key_drift = max(
+        max(math.dist(track[k][0], ends[k][0]), math.dist(track[k][-1], ends[k][1])) for k in ends
+    )
+    changed = max(math.dist(track[k][i], before[k][i]) for k in track for i in range(len(track[k])))
+    feet = [names["foot_l"], names["foot_r"]]
+    floor = min(ends[f][0][1] for f in feet)
+    lift = max(q[1] for f in feet for q in track[f]) - floor
+    frames = range(len(track[feet[0]]))
+    highest_low_foot = max(min(track[f][i][1] for f in feet) for i in frames) - floor
+    pelvis0 = ends[names["pelvis"]][0][1]
+    pelvis = [q[1] for q in track[names["pelvis"]]]
+    measured = {
+        "key_drift_cm": round(key_drift, 2),
+        "changed_by_inbetweening_cm": round(changed, 2),
+        "foot_lift_cm": round(lift, 2),
+        "both_feet_off_floor_cm": round(highest_low_foot, 2),
+        "pelvis_drop_cm": round(pelvis0 - min(pelvis), 2),
+        "pelvis_rise_cm": round(max(pelvis) - pelvis0, 2),
+    }
+    passed = (
+        key_drift <= 1.0
+        and changed >= 0.5
+        and lift >= 3.0  # it steps instead of sliding
+        and highest_low_foot <= 3.0  # and it does not jump
+        and measured["pelvis_drop_cm"] <= 15.0
+        and measured["pelvis_rise_cm"] <= 8.0
+    )
+    return {"passed": passed, "measured": measured}
+
+
 def check_inbetween(scene: Scene) -> dict[str, Any]:
     from poppet_mcp import rig_tools
 
-    p = _need(scene, {"hand": ("hand", "_r"), "foot_l": ("foot", "_l"), "foot_r": ("foot", "_r")})
-    names = [scene.pelvis, p["hand"], p["foot_l"], p["foot_r"]]
-    start = scene.pos(names, 0)
-    end = {k: [v[0], v[1], v[2] + 40.0] for k, v in start.items()}
-    end[p["hand"]][1] += 40.0
-    for k, v in end.items():
-        _srv().set_controller_position(k, FRAMES - 1, *v)
-    _srv().set_controller_position(p["hand"], 0, *start[p["hand"]])
-    before = scene.track(names)
-    _pt().select_interval(0, FRAMES - 1)
+    p = _need(scene, {"foot_l": ("foot", "_l"), "foot_r": ("foot", "_r")})
+    names = {"pelvis": scene.pelvis, **p}
+    # The end key is the whole start pose moved forward: every controller point, so the
+    # pose itself stays a sound standing pose.
+    rest = _pt().get_rig_rest(frame=0)["points"]
+    last = FRAMES - 1
+    start_all = {name: list(v[1:4]) for name, v in rest.items() if v[0] != "Joint"}
+    end_all = {name: [q[0], q[1], q[2] + STEP_CM] for name, q in start_all.items()}
+    _pt().set_pose_keys({"0": start_all, str(last): end_all}, interpolation="LINEAR")
+    watched = list(names.values())
+    ends = {k: (start_all[k], end_all[k]) for k in watched}
+    before = scene.track(watched)
+    _pt().select_interval(0, last)
     run = rig_tools.run_action("View.Inbetweening_Run", wait_sec=5.0)
-    track = scene.track(names)
-    key_drift = max(
-        max(math.dist(track[k][0], start[k]), math.dist(track[k][-1], end[k])) for k in names
-    )
-    off_linear = changed = 0.0
-    for k in names:
-        for i in range(1, FRAMES - 1):
-            f = i / (FRAMES - 1)
-            lin = [a + (b - a) * f for a, b in zip(start[k], end[k])]
-            off_linear = max(off_linear, math.dist(track[k][i], lin))
-            changed = max(changed, math.dist(track[k][i], before[k][i]))
-    # Cascadeur's own interpolation already curves, so the tool must also have changed
-    # something: otherwise the "natural transition" is just the default curve.
-    passed = key_drift <= 0.5 and off_linear >= 2.0 and changed >= 0.5
-    return {
-        "passed": passed,
-        "measured": {
-            "key_drift_cm": round(key_drift, 2),
-            "max_off_linear_cm": round(off_linear, 2),
-            "changed_by_inbetweening_cm": round(changed, 2),
-            "log": [line for line in run.get("log", []) if "nbetween" in line][-3:],
-        },
-    }
+    out = inbetween_verdict(scene.track(watched), before, ends, names)
+    out["measured"]["log"] = [line for line in run.get("log", []) if "nbetween" in line][-3:]
+    return out
 
 
 def check_penetration(scene: Scene) -> dict[str, Any]:
@@ -324,7 +353,7 @@ CHECKS: dict[str, tuple[str, Callable[[Scene], dict[str, Any]] | None]] = {
     "T2": ("crouch: drag the pelvis down 25 cm, hips hinge", check_crouch),
     "T3": ("grounded physics: fulcrum feet, AutoPhysics snapped", check_grounded_physics),
     "T4": ("jump arc: airborne CoM follows a parabola", check_jump_arc),
-    "T5": ("two-pose in-between: a natural transition", check_inbetween),
+    "T5": ("two-pose in-between: a step forward, not a slide or a jump", check_inbetween),
     "T6": ("penetration cleaning: limbs out of the floor", check_penetration),
     "T7": ("unbaking: a baked clip becomes keys", None),
     "T8": ("video mocap: a video becomes an animation", None),

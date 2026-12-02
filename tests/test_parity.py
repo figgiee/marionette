@@ -81,6 +81,39 @@ def test_reach_passes_when_the_body_follows(monkeypatch):
     assert parity.check_reach(scene)["passed"] is True
 
 
+def _stand_to_stand(foot_lift=0.0, hop=0.0, drift=0.0):
+    """Pelvis and feet tracks for a 5-frame move 40 cm forward."""
+    names = {
+        "pelvis": "pelvis_MainPoint",
+        "foot_l": "foot_MainPoint_l",
+        "foot_r": "foot_MainPoint_r",
+    }
+    start = {
+        "pelvis_MainPoint": [0, 95, 0],
+        "foot_MainPoint_l": [10, 8, 0],
+        "foot_MainPoint_r": [-10, 8, 0],
+    }
+    ends = {k: (v, [v[0], v[1], v[2] + 40.0]) for k, v in start.items()}
+    before = {k: [[a + (b - a) * i / 4 for a, b in zip(*ends[k])] for i in range(5)] for k in ends}
+    track = {k: [list(q) for q in v] for k, v in before.items()}
+    track["foot_MainPoint_l"][2][1] += foot_lift + hop
+    track["foot_MainPoint_r"][2][1] += hop
+    track["pelvis_MainPoint"][2][1] += hop
+    track["pelvis_MainPoint"][4][2] += drift
+    return track, before, ends, names
+
+
+def test_inbetween_wants_a_step_not_a_slide_or_a_jump():
+    slide = parity.inbetween_verdict(*_stand_to_stand())
+    assert slide["passed"] is False and slide["measured"]["foot_lift_cm"] == 0.0
+    step = parity.inbetween_verdict(*_stand_to_stand(foot_lift=9.0))
+    assert step["passed"] is True
+    jump = parity.inbetween_verdict(*_stand_to_stand(foot_lift=5.0, hop=25.0))
+    assert jump["passed"] is False and jump["measured"]["both_feet_off_floor_cm"] == 25.0
+    moved_key = parity.inbetween_verdict(*_stand_to_stand(foot_lift=9.0, drift=3.0))
+    assert moved_key["passed"] is False and moved_key["measured"]["key_drift_cm"] == 3.0
+
+
 def test_run_parity_reports_every_status(monkeypatch, tmp_path):
     sample = tmp_path / "Cascy.casc"
     sample.write_text("scene", encoding="utf-8")

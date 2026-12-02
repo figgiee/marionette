@@ -37,6 +37,11 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 - `cascadeur-bench` prints its report on a Windows cp1252 console (the sparkline characters
   crashed the first full run after scoring, which skipped the judge), and the walk task's
   reference cut starts at 942.0 s, past the fade from the editor.
+- Parity T5 (two-pose in-between) keys a sound end pose, the whole start pose moved 40 cm
+  forward, and asks for a step: a foot lifts, one foot stays near the floor, the pelvis stays
+  near standing height. Its first form moved four points, left the rest of the body behind,
+  and the in-betweening answered that broken pose with a jump.
+- The benchmark prompt tells the agent to save its scene in place.
 - Benchmark files are named for what they are: runs go to `runs/<date>/<task>-<time>/`,
   the agent's scene is `<task>-ai-take.casc`, and parity scenes are `parity-T1-reach.casc`.
 - `cascadeur_guide("posing")`: the `block_poses` pose spec (it was only written down in

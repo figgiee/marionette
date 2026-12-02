@@ -242,7 +242,9 @@ def agent_prompt(task: dict[str, Any], scene: Path, source: dict[str, Any] | Non
         task["brief"].strip(),
         "",
         f"Work only in this scene: {scene}. Load it with load_scene, pin it with use_scene, "
-        f"and animate frames {a}-{b}. Save it with save_scene when you finish.",
+        f"and animate frames {a}-{b}. Save with save_scene() and no arguments, so this file "
+        "keeps its name: the run is scored from this file, and a save under another name "
+        "leaves it behind.",
         "Read the server instructions and the cascadeur_guide topics you need before acting.",
     ]
     if source:
