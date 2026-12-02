@@ -29,14 +29,35 @@ drag_controller("pelvis_MainPoint", to=[0, 70, 0], frame=12)
 - One point per call. Build a pose from 2 to 4 drags (pelvis first, then hands or feet),
   then look at it with `review_sheet`.
 - The camera is chosen so no other controller sits under the click (from the front the
-  pelvis is covered by its direction controller). The first drag of a point clicks it
-  from two views to learn which controller is its own; later a click that lands on a
-  neighbour is caught before anything moves and tried again from another view. `nearest_controller` and `clearance_px`
+  pelvis is covered by its direction controller). Nothing is dragged unless the
+  click selected exactly one controller, the point's own (its id is read from the saved
+  scene file); a click on a neighbour is tried again from another view. `nearest_controller` and `clearance_px`
   in each entry of `drags` say what was closest on screen.
 - A big drag lands within about 2 cm; the tool drags again to close the gap (`passes`).
 - AutoPosing has limits: with both feet planted the pelvis only goes so low and the chest
   only so far. `reached: false` with a point that stopped short is that limit, not a
   fault. Move the pelvis first, then the chest, head and hands.
+
+### Locks decide what stays put (measured live)
+
+A locked AutoPosing point stays where it is; every unlocked point is re-posed by the net
+whenever a controller is dragged or a lock changes.
+
+- Out of the box only the two ankles are locked, on every frame. That is why feet stay
+  planted, and why dragging one hand up also raises the other.
+- A drag locks the point it dragged, on that frame. So a pose builds up drag by drag:
+  what you have placed stays.
+- `drag_controller(..., hold=["hand_MainPoint_l"])` locks those points first: the right
+  hand goes up and the left stays on the hip (0.00 cm), a one-arm reach.
+- `lock_controllers(points, frame, locked=True|False)` and `autoposing_locks(frame)`
+  (toolset `blocking`) set and read locks. Each lock change re-predicts the unlocked
+  points, so lock everything you want kept before judging the pose.
+- **A frame that already holds a pose** (keys from `block_poses`, mocap): the first drag
+  makes Cascadeur ask "Adjust AutoPosing lock state to preserve current pose?".
+  `keep_pose=True` (the default) answers Yes: 18 points are locked and the pose is kept;
+  a hand drag then moves the hand and forearm only. `keep_pose=False` answers No: the
+  body snaps to the net's own pose (about the rest pose) and the keyed pose is gone.
+- Locks are read from the saved scene file, so these need a saved scene and autosave on.
 
 **Plain API calls do not drive AutoPosing.** Its controllers are tool objects
 (`csc.domain.Tool_object_id`); the Python API can select them but not move them.
@@ -78,6 +99,10 @@ main points (`pelvis`, `chest`, `head`, `hand_r`, `foot_l`, ...), additional poi
 
 - `drag_controller` edits one keyed frame; it does not interpolate between keys.
 - `run_autoposing()` (toolset `raw`) only re-runs the tool's update; it does not re-pose.
-- Lock state cannot be read from Python on 2026.2.3.
+- Lock state cannot be read through Cascadeur's API on 2026.2.3; `autoposing_locks` reads
+  it from the saved file.
+- Two quick clicks on one spot are a double-click, which selects a point's whole chain of
+  children; a drag then moves them as a block. `drag_controller` never presses unless
+  exactly one controller is selected.
 - Commands that add constraints or noise refuse AutoPosing controllers ("Command can't be
   applied to AutoPosing controllers").

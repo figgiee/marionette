@@ -3369,6 +3369,9 @@ _DRAG_CLEAR_PX = 16.0
 # The drag camera's distance, cm. Closer spreads neighbouring controllers apart on screen
 # (about 7 px per cm at 300 in a 1133 px high viewport).
 _DRAG_DISTANCES = (300.0, 200.0)
+# Between two clicks, ms. Two clicks on one spot inside the system's double-click time
+# (500 ms by default, up to 900) select a point's whole chain of children in Cascadeur.
+_DRAG_CLICK_GAP_MS = 1000
 
 
 def _drag_pick_camera(
@@ -3380,7 +3383,6 @@ def _drag_pick_camera(
     distances=_DRAG_DISTANCES,
     fov_deg=_DRAG_FOV_DEG,
     avoid_looks=(),
-    rank="drag",
 ):
     """The camera to drag from: the move in view, and no other controller under the click.
 
@@ -3394,8 +3396,7 @@ def _drag_pick_camera(
     be a few pixels long), so a covered view is scored on both.
 
     ``avoid_looks`` are view directions already tried: views within 40 degrees of one are
-    left out. ``rank="clearance"`` picks the view where the point stands most alone on
-    screen, whatever the move looks like from there (for a click that only identifies).
+    left out.
 
     Returns ``position``, ``target``, ``look``, ``clearance_px`` (distance on screen to the
     nearest other controller), ``nearest`` (its name), ``in_plane`` (1.0 = the move is seen
@@ -3459,9 +3460,7 @@ def _drag_pick_camera(
                 in_plane = float(np.linalg.norm(move - (move @ look) * look)) / length
             clear = clearance >= _DRAG_CLEAR_PX
             side = 0.05 if outward is not None and float(look @ outward) < 0 else 0.0
-            if rank == "clearance":
-                score = min(clearance, 120.0) - 2.0 * abs(float(look[1])) - 0.5 * near
-            elif clear and in_plane >= 0.5:
+            if clear and in_plane >= 0.5:
                 # Flattest view first; a level view and the farther camera win ties.
                 score = 1.0 + in_plane + side - 0.02 * abs(float(look[1])) - 0.001 * near
             else:
@@ -3601,6 +3600,34 @@ def _drag_blocking_dialog(win):
     return out
 
 
+def _drag_answer_dialog(title, button):
+    """Press ``button`` in the open dialog titled ``title``; how many were pressed."""
+    from PySide6.QtCore import QMetaObject
+
+    pressed = 0
+    for _, qw in _quick_windows(title):
+        for b in _quick_buttons(qw.contentItem(), []):
+            if b.property("text") == button:
+                QMetaObject.invokeMethod(b, "clicked")
+                pressed += 1
+                break
+    return pressed
+
+
+def _d_autoposing_select(params, scene):
+    """Select one AutoPosing controller by its id (``tool_id``), as a click on it would."""
+    import csc
+
+    wanted = str(params.get("tool_id"))
+    tid = csc.domain.Tool_object_id(wanted)
+    scene.modify_with_session(
+        "select AutoPosing controller",
+        lambda model, update, sc, session: session.take_selector().select({tid}, tid),
+    )
+    selected = [i for _, i, _ in _drag_selection(scene)]
+    return {"tool_id": wanted, "selected": selected, "ok": selected == [wanted]}
+
+
 def _drag_window_state(win):
     from PySide6.QtGui import QGuiApplication
 
@@ -3639,17 +3666,70 @@ def _drag_known_id(name, object_id):
     return entry["tool"] if entry and entry.get("object") == object_id else None
 
 
-def _drag_agreed_id(seen):
-    """The controller id that two clicks from different views agree on, else ``None``.
+def _drag_answer_dialog(title, button):
+    """Press ``button`` in the open dialog titled ``title``; how many were pressed."""
+    from PySide6.QtCore import QMetaObject
 
-    A click can land on a neighbouring controller, but which neighbour depends on the view,
-    so the same id from two views that are far apart is the point's own.
+    pressed = 0
+    for _, qw in _quick_windows(title):
+        for b in _quick_buttons(qw.contentItem(), []):
+            if b.property("text") == button:
+                QMetaObject.invokeMethod(b, "clicked")
+                pressed += 1
+                break
+    return pressed
+
+
+def _d_autoposing_select(params, scene):
+    """Select one AutoPosing controller by its id (``tool_id``), as a click on it would."""
+    import csc
+
+    wanted = str(params.get("tool_id"))
+    tid = csc.domain.Tool_object_id(wanted)
+    scene.modify_with_session(
+        "select AutoPosing controller",
+        lambda model, update, sc, session: session.take_selector().select({tid}, tid),
+    )
+    selected = [i for _, i, _ in _drag_selection(scene)]
+    return {"tool_id": wanted, "selected": selected, "ok": selected == [wanted]}
+
+
+def _drag_window_state(win):
+    from PySide6.QtGui import QGuiApplication
+
+    visibility = str(win.visibility()).split(".")[-1]
+    return {
+        "dialog": _drag_blocking_dialog(win),
+        "active": bool(win.isActive()),
+        "exposed": bool(win.isExposed()),
+        "minimized": visibility == "Minimized",
+        "visibility": visibility,
+        "application_state": str(QGuiApplication.applicationState()).split(".")[-1],
+    }
+
+
+def _drag_state():
+    import builtins
+
+    return getattr(builtins, "_poppet_drag", None)
+
+
+def _drag_known_ids():
+    """Point name to ``{"tool": controller id, "object": rig object id}``, learned by clicks.
+
+    The rig object id ties an entry to one rig: another character's point of the same name
+    is a different object and is looked up afresh.
     """
-    ids = [i for i in seen if i]
-    for i in ids:
-        if ids.count(i) >= 2:
-            return i
-    return None
+    import builtins
+
+    if not hasattr(builtins, "_poppet_drag_ids"):
+        builtins._poppet_drag_ids = {}
+    return builtins._poppet_drag_ids
+
+
+def _drag_known_id(name, object_id):
+    entry = _drag_known_ids().get(name)
+    return entry["tool"] if entry and entry.get("object") == object_id else None
 
 
 def _d_autoposing_drag_start(params, scene):
@@ -3657,7 +3737,15 @@ def _d_autoposing_drag_start(params, scene):
 
     Params: ``point`` (rig point name), ``target`` (world ``[x, y, z]``), ``steps``,
     ``set_camera`` (default true: pick the view, and put the camera back after),
-    ``require_active`` (default false).
+    ``require_active`` (default false), ``tool_id`` (the point's own controller id when
+    the caller has read it from the scene file), ``on_prompt`` (``"Yes"`` or ``"No"``).
+
+    The first press on a frame whose pose is not what AutoPosing would predict opens
+    Cascadeur's prompt "Adjust AutoPosing lock state to preserve current pose?", and while
+    it is open no mouse event reaches the viewport. ``on_prompt`` is the answer given:
+    ``"Yes"`` locks the posed points on this frame so the pose is kept, ``"No"`` lets the
+    body snap to the prediction. Then the drag starts over. The reply says what was asked
+    and answered (``prompt``).
 
     Cascadeur does not have to be the active window: checked live on 2026.2.3, a drag on a
     keyed frame re-posed the body 4 times out of 4 while another app had the keyboard. The
@@ -3665,12 +3753,15 @@ def _d_autoposing_drag_start(params, scene):
     frame has to be a key: a drag on a frame without a key selects the controller and then
     does nothing.
 
-    The first time a point is dragged, two clicks from the two views where it stands most
-    alone on screen find out which controller is its own (a click only selects; it changes
-    no pose). After that a click that lands on another controller is caught before the
-    drag, and the drag is tried again from another view, up to three views.
+    Before any button goes down, the click must have selected exactly one AutoPosing
+    controller, and the point's own when that is known (``tool_id``, or learned from an
+    earlier drag that moved the point). Otherwise the drag is tried again from another
+    view, up to three views, with a pause between clicks: two quick clicks on one spot are
+    a double-click to Cascadeur, which selects the point's whole chain of children (the
+    whole body for the pelvis), and a drag then carries all of them along as a block.
     """
     import builtins
+    import time
     from collections import deque
 
     import csc
@@ -3691,6 +3782,9 @@ def _d_autoposing_drag_start(params, scene):
     steps = max(4, int(params.get("steps") or 20))
     own_camera = bool(params.get("set_camera", True))
     object_id = _id_str(objs[name])
+    if params.get("tool_id"):
+        _drag_known_ids()[name] = {"tool": str(params["tool_id"]), "object": object_id}
+    on_prompt = params.get("on_prompt") or "Yes"
 
     win = _drag_main_window()
     window = _drag_window_state(win)
@@ -3726,7 +3820,7 @@ def _d_autoposing_drag_start(params, scene):
         "target": target.tolist(),
         "window": window,
         "views_tried": 0,
-        "identified_by": None,
+        "learned": None,
         "log": [],
     }
     builtins._poppet_drag = state
@@ -3756,8 +3850,23 @@ def _d_autoposing_drag_start(params, scene):
 
     def finish(error=None):
         state["error"] = error
+        if button["down"]:  # never leave Cascadeur thinking a button is held
+            try:
+                QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, button["at"])
+            except Exception:
+                pass
+            button["down"] = False
         try:
             state["end"] = _global_position(scene, objs[name], frame)
+            went = float(np.linalg.norm(np.asarray(state["end"]) - start))
+            asked = float(np.linalg.norm(target - start))
+            ids = [i for _, i, tool in state.get("selected") or [] if tool == "AutoPosing"]
+            # One controller was selected and the point went most of the way: it is the
+            # point's own. Remember it, so a later click on a neighbour is caught.
+            if error is None and len(ids) == 1 and went >= max(1.0, 0.5 * asked):
+                if _drag_known_id(name, object_id) is None:
+                    _drag_known_ids()[name] = {"tool": ids[0], "object": object_id}
+                    state["learned"] = ids[0]
         except Exception as exc:
             state["log"].append(f"could not read the point back: {exc}")
         if own_camera:
@@ -3770,7 +3879,40 @@ def _d_autoposing_drag_start(params, scene):
         state["window_after"] = _drag_window_state(win)
         state["done"] = True
 
+    def answer_prompt(dialog):
+        """Answer Cascadeur's lock prompt and start over; ``False`` when it cannot be."""
+        words = " ".join(dialog.get("text") or [])
+        if state.get("prompt") or dialog.get("title") != "AutoPosing":
+            finish(f"a Cascadeur dialog is open: {dialog.get('title')!r} {words}".strip())
+            return False
+        if on_prompt not in (dialog.get("buttons") or []) or not _drag_answer_dialog(
+            dialog["title"], on_prompt
+        ):
+            finish(f"could not answer the AutoPosing prompt with {on_prompt!r}: {words}")
+            return False
+        state["prompt"] = {"text": words, "buttons": dialog.get("buttons"), "answered": on_prompt}
+        queue.clear()
+        drag_looks.clear()
+        queue.append((start_over, _DRAG_CLICK_GAP_MS))
+        return True
+
+    def start_over():
+        if button["down"]:
+            QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, button["at"])
+            button["down"] = False
+        # "No" lets the body snap to the prediction, so the point may have moved.
+        start[:] = np.asarray(_global_position(scene, objs[name], frame), dtype=float)
+        state["start"] = start.tolist()
+        others.clear()
+        others.update(_drag_other_controllers(scene, objs, name, frame))
+        plan()
+
     def run():
+        dialog = _drag_blocking_dialog(win)
+        if dialog is not None:
+            if answer_prompt(dialog):
+                QTimer.singleShot(300, run)
+            return
         if not queue:
             finish()
             return
@@ -3778,47 +3920,9 @@ def _d_autoposing_drag_start(params, scene):
         try:
             step()
         except Exception as exc:
-            if button["down"]:  # let the button go before giving up
-                try:
-                    QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, button["at"])
-                except Exception:
-                    pass
             finish(f"{type(exc).__name__}: {exc}")
             return
         QTimer.singleShot(wait, run)
-
-    # --- which controller is this point's own? -------------------------------------
-    seen, seen_looks = [], []
-
-    def identify_from_next_view():
-        cam = _drag_pick_camera(
-            start, start, others, rect, body, avoid_looks=seen_looks, rank="clearance"
-        )
-        at = pixel(start, cam) if cam else None
-        if at is None:
-            seen.append(None)
-            return
-        seen_looks.append(cam["look"])
-        look_through(cam)
-        queue.appendleft((lambda: seen.append((selected_ids() or [None])[0]), 0))
-        queue.appendleft((lambda: QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, at), 150))
-
-    def settle_identity():
-        own = _drag_agreed_id(seen)
-        if own is None and len(seen) < 3:
-            queue.appendleft((settle_identity, 0))
-            queue.appendleft((identify_from_next_view, 150))
-            return
-        state["identify_clicks"] = [i[:8] if i else None for i in seen]
-        if own is None:
-            if not any(seen):
-                raise RuntimeError("the click did not select an AutoPosing controller")
-            raise RuntimeError(
-                f"could not tell which controller is {name}'s own: clicks from "
-                f"{len(seen)} views selected {state['identify_clicks']}; nothing was dragged"
-            )
-        _drag_known_ids()[name] = {"tool": own, "object": object_id}
-        state["identified_by"] = "two views agreed"
 
     # --- the drag -----------------------------------------------------------------------
     def drag_from_next_view():
@@ -3849,23 +3953,35 @@ def _d_autoposing_drag_start(params, scene):
 
         def check():
             ids = selected_ids()
-            if not ids:
-                raise RuntimeError("the click did not select an AutoPosing controller")
             own = _drag_known_id(name, object_id)
-            if own is None or own in ids:
+            if len(ids) == 1 and own in (None, ids[0]):
                 press_and_drag(pa, pb)
                 return
-            names = {e["tool"]: n for n, e in _drag_known_ids().items()}
-            state["wrong"] = (
-                f"the click landed on another controller ({names.get(ids[0], ids[0][:8])}), "
-                f"not {name}, from {len(drag_looks)} view(s); nothing was dragged"
-            )
+            if not ids:
+                state["wrong"] = "the click did not select an AutoPosing controller"
+            elif len(ids) > 1:
+                state["wrong"] = (
+                    f"the click selected {len(ids)} controllers at once (a chain, as a "
+                    "double-click does); nothing was dragged"
+                )
+            else:
+                names = {e["tool"]: n for n, e in _drag_known_ids().items()}
+                state["wrong"] = (
+                    f"the click landed on another controller ({names.get(ids[0], ids[0][:8])}), "
+                    f"not {name}; nothing was dragged"
+                )
             if not own_camera or len(drag_looks) >= 3:
-                raise RuntimeError(state["wrong"])
+                raise RuntimeError(f"{state['wrong']} (tried {len(drag_looks)} view(s))")
+            # Wait out the double-click time before clicking again.
             queue.appendleft((drag_from_next_view, 150))
+            queue.appendleft((lambda: None, _DRAG_CLICK_GAP_MS))
+
+        def click():
+            QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, pa)
+            builtins._poppet_drag_clicked = time.monotonic()
 
         queue.appendleft((check, 0))
-        queue.appendleft((lambda: QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, pa), 150))
+        queue.appendleft((click, 150))
 
     def press_and_drag(pa, pb):
         def press():
@@ -3884,13 +4000,17 @@ def _d_autoposing_drag_start(params, scene):
         moves.append((release, 300))
         queue.extendleft(reversed(moves))
 
-    if own_camera and _drag_known_id(name, object_id) is None:
-        queue.append((identify_from_next_view, 150))
-        queue.append((identify_from_next_view, 150))
-        queue.append((settle_identity, 0))
-    queue.append((drag_from_next_view, 150))  # 150 ms: let the viewport take the camera
+    def plan():
+        # A click too soon after the last one (an earlier pass of the same move, say) would
+        # be a double-click: wait out the rest of the gap first.
+        since = (time.monotonic() - getattr(builtins, "_poppet_drag_clicked", 0.0)) * 1000.0
+        if since < _DRAG_CLICK_GAP_MS:
+            queue.append((lambda: None, int(_DRAG_CLICK_GAP_MS - since)))
+        queue.append((drag_from_next_view, 150))  # 150 ms: let the viewport take the camera
+
+    plan()
     QTimer.singleShot(0, run)
-    return {"started": True, "identifying": bool(own_camera and len(queue) > 1)}
+    return {"started": True, "known_controller": _drag_known_id(name, object_id)}
 
 
 def _d_autoposing_drag_status(params, scene):
@@ -3909,6 +4029,7 @@ def _d_window_state(params, scene):
 _HANDLERS.update(
     {
         "autoposing_drag_start": _d_autoposing_drag_start,
+        "autoposing_select": _d_autoposing_select,
         "autoposing_drag_status": _d_autoposing_drag_status,
         "window_state": _d_window_state,
     }

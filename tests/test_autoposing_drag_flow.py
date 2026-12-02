@@ -45,14 +45,19 @@ class Viewport:
 class Stage:
     """Cascadeur for one drag: scripted answers to each click, and a point that follows."""
 
-    def __init__(self, monkeypatch, clicks, dialog=None):
+    def __init__(self, monkeypatch, clicks, dialog=None, prompt_on_press=None):
         self.clicks = list(clicks)  # the controller id each successive click selects
+        self.modal = None  # the dialog open right now; it swallows every mouse event
+        self.prompt_on_press = prompt_on_press
+        self.answers: list[tuple[str, str]] = []
         self.events: list[str] = []
         self.selected: list[str] = []
         self.at = list(START)
         self.goal: list[float] | None = None
         self.viewport = Viewport()
         self.timers: list = []
+        self.clock = 0  # ms of event-loop time gone by
+        self.timeline: list[tuple[str, int]] = []
         stage = self
 
         class QPoint:
@@ -68,28 +73,40 @@ class Stage:
         class QTest:
             @staticmethod
             def mouseClick(win, button, mods, p):
+                if stage.modal:
+                    return
                 stage.events.append("click")
+                stage.timeline.append(("click", stage.clock))
                 picked = stage.clicks.pop(0)
-                stage.selected = [picked] if picked else []
+                stage.selected = list(picked) if isinstance(picked, list) else [picked]
+                stage.selected = [i for i in stage.selected if i]
 
             @staticmethod
             def mousePress(win, button, mods, p):
+                if stage.modal:
+                    return
                 stage.events.append("press")
+                if stage.prompt_on_press:  # Cascadeur asks on the first press, once
+                    stage.modal, stage.prompt_on_press = stage.prompt_on_press, None
 
             @staticmethod
             def mouseMove(win, p):
-                stage.events.append("move")
+                if not stage.modal:
+                    stage.events.append("move")
 
             @staticmethod
             def mouseRelease(win, button, mods, p):
+                if stage.modal:
+                    return
                 stage.events.append("release")
-                if stage.selected == [OWN]:
+                dragged = stage.events[-6:-1] == ["press", *["move"] * 4]
+                if stage.selected == [OWN] and dragged:
                     stage.at = list(stage.goal)
 
         class QTimer:
             @staticmethod
             def singleShot(ms, fn):
-                stage.timers.append(fn)
+                stage.timers.append((ms, fn))
 
         qt = types.SimpleNamespace(LeftButton=1, NoModifier=0)
         core = types.ModuleType("PySide6.QtCore")
@@ -120,7 +137,16 @@ class Stage:
             "_drag_selection",
             lambda scene: [("Tool_object_id", i, "AutoPosing") for i in self.selected],
         )
+
+        def answer(title, button):
+            self.answers.append((title, button))
+            self.modal = None
+            return 1
+
+        monkeypatch.setattr(runtime, "_drag_blocking_dialog", lambda win: self.modal)
+        monkeypatch.setattr(runtime, "_drag_answer_dialog", answer)
         monkeypatch.setattr(builtins, "_poppet_drag", None, raising=False)
+        monkeypatch.setattr(builtins, "_poppet_drag_clicked", 0.0, raising=False)
         monkeypatch.setattr(builtins, "_poppet_drag_ids", {}, raising=False)
 
     def drag(self, delta=(0.0, -25.0, 0.0), **params):
@@ -132,8 +158,13 @@ class Stage:
         for _ in range(500):  # each timer is one turn of Cascadeur's event loop
             if not self.timers:
                 break
-            self.timers.pop(0)()
+            self.turn()
         return reply, runtime._d_autoposing_drag_status({}, scene)
+
+    def turn(self):
+        ms, fn = self.timers.pop(0)
+        self.clock += ms
+        fn()
 
     def know(self, tool=OWN):
         runtime._drag_known_ids()["pelvis_MainPoint"] = {"tool": tool, "object": "rig-a/o1"}
@@ -143,32 +174,54 @@ class Stage:
         return np.allclose(cam.position, USER_CAMERA[0]) and np.allclose(cam.target, USER_CAMERA[1])
 
 
-def test_first_drag_identifies_the_controller_from_two_views_then_drags(monkeypatch):
-    stage = Stage(monkeypatch, clicks=[OWN, OWN, OWN])
+def test_first_drag_is_one_click_then_the_drag_and_it_learns_the_controller(monkeypatch):
+    stage = Stage(monkeypatch, clicks=[OWN])
     reply, status = stage.drag()
     assert reply["started"] and status["done"] and status["error"] is None
-    # Two identifying clicks, the click before the drag, then one press, moves, one release.
-    assert stage.events == ["click", "click", "click", "move", "press", *["move"] * 4, "release"]
+    assert stage.events == ["click", "move", "press", *["move"] * 4, "release"]
     assert stage.at == stage.goal and status["end"] == stage.goal
-    assert status["identified_by"] == "two views agreed" and status["views_tried"] == 1
+    assert status["learned"] == OWN and status["views_tried"] == 1
     assert runtime._drag_known_id("pelvis_MainPoint", "rig-a/o1") == OWN
     assert stage.camera_is_back()
 
 
-def test_a_third_view_settles_it_when_the_first_two_clicks_disagree(monkeypatch):
-    stage = Stage(monkeypatch, clicks=[NEIGHBOUR, OWN, OWN, OWN])
+def test_a_drag_that_did_not_move_the_point_teaches_nothing(monkeypatch):
+    # An unknown point whose click took a neighbour: the neighbour is dragged, the point
+    # stays, and that controller must not be remembered as the point's own.
+    stage = Stage(monkeypatch, clicks=[NEIGHBOUR])
     _, status = stage.drag()
-    assert status["error"] is None and stage.at == stage.goal
-    assert status["identify_clicks"] == [NEIGHBOUR[:8], OWN[:8], OWN[:8]]
-    assert runtime._drag_known_id("pelvis_MainPoint", "rig-a/o1") == OWN
+    assert stage.at == START and status["learned"] is None
+    assert runtime._drag_known_id("pelvis_MainPoint", "rig-a/o1") is None
 
 
-def test_nothing_is_dragged_when_no_two_views_agree(monkeypatch):
-    stage = Stage(monkeypatch, clicks=[NEIGHBOUR, OWN, OTHER])
+def test_a_second_pass_waits_before_it_clicks_again(monkeypatch):
+    import time
+
+    stage = Stage(monkeypatch, clicks=[OWN, OWN])
+    stage.drag()
+    builtins._poppet_drag_clicked = time.monotonic()  # the first pass clicked just now
+    stage.at, stage.clock = list(START), 0
+    stage.timeline.clear()
+    stage.drag()
+    assert stage.timeline[0][0] == "click" and stage.timeline[0][1] >= 900
+
+
+def test_a_chain_selected_by_a_double_click_is_never_dragged(monkeypatch):
+    # Live, c3b3ca8: two quick clicks on one spot selected the pelvis and all 35 points
+    # under it, and the drag then carried the whole rig along, feet through the floor.
+    stage = Stage(monkeypatch, clicks=[[OWN, NEIGHBOUR, OTHER]] * 3)
+    stage.know()
     _, status = stage.drag()
-    assert "could not tell which controller is pelvis_MainPoint's own" in status["error"]
+    assert "selected 3 controllers at once" in status["error"]
     assert "press" not in stage.events and stage.at == START
-    assert stage.camera_is_back()
+
+
+def test_clicks_are_spaced_out_so_they_are_not_a_double_click(monkeypatch):
+    stage = Stage(monkeypatch, clicks=[NEIGHBOUR, OWN])
+    stage.know()
+    stage.drag()
+    first, second = (i for i, e in enumerate(stage.timeline) if e[0] == "click")
+    assert stage.timeline[second][1] - stage.timeline[first][1] >= 1000  # ms between clicks
 
 
 def test_a_click_on_a_neighbour_is_tried_again_from_another_view(monkeypatch):
@@ -187,7 +240,7 @@ def test_it_gives_up_after_three_views_without_pressing_a_button(monkeypatch):
     stage.know()
     _, status = stage.drag()
     assert "landed on another controller" in status["error"]
-    assert "from 3 view(s); nothing was dragged" in status["error"]
+    assert "nothing was dragged (tried 3 view(s))" in status["error"]
     assert stage.events == ["click", "click", "click"] and stage.at == START
     assert stage.camera_is_back()
 
@@ -195,8 +248,8 @@ def test_it_gives_up_after_three_views_without_pressing_a_button(monkeypatch):
 def test_a_click_that_selects_nothing_is_reported_as_that(monkeypatch):
     stage = Stage(monkeypatch, clicks=[None, None, None])
     _, status = stage.drag()
-    assert status["error"].endswith("the click did not select an AutoPosing controller")
-    assert "press" not in stage.events
+    assert "the click did not select an AutoPosing controller" in status["error"]
+    assert "press" not in stage.events and stage.events.count("click") == 3
 
 
 def test_an_open_dialog_stops_it_before_any_click_or_camera_move(monkeypatch):
@@ -227,10 +280,64 @@ def test_with_the_users_own_camera_it_neither_identifies_nor_changes_the_view(mo
         scene,
     )
     while stage.timers:
-        stage.timers.pop(0)()
+        stage.turn()
     status = runtime._d_autoposing_drag_status({}, scene)
     assert status["error"] is None and stage.events.count("click") == 1
     assert stage.viewport.set_count == 0 and stage.at == stage.goal
+
+
+LOCK_PROMPT = {
+    "title": "AutoPosing",
+    "text": ["Adjust AutoPosing lock state to preserve current pose?"],
+    "buttons": ["Yes - on all animation", "Yes", "No"],
+}
+
+
+@pytest.mark.parametrize("answer", ["Yes", "No"])
+def test_the_lock_prompt_is_answered_and_the_drag_starts_over(monkeypatch, answer):
+    # Live: on a frame keyed with a pose AutoPosing would not predict, the first press opens
+    # this prompt and no mouse event reaches the viewport until it is answered.
+    stage = Stage(monkeypatch, clicks=[OWN, OWN], prompt_on_press=dict(LOCK_PROMPT))
+    stage.know()
+    _, status = stage.drag(on_prompt=answer)
+    assert stage.answers == [("AutoPosing", answer)]
+    assert status["error"] is None and stage.at == stage.goal
+    assert status["prompt"]["answered"] == answer
+    assert "preserve current pose" in status["prompt"]["text"]
+    # The interrupted press is let go, then: click, press, moves, release.
+    assert stage.events == [
+        "click", "move", "press", "release",
+        "click", "move", "press", *["move"] * 4, "release",
+    ]  # fmt: skip
+
+
+def test_a_dialog_it_does_not_know_stops_the_drag_and_is_named(monkeypatch):
+    other = {"title": "Save changes?", "text": ["Save before closing?"], "buttons": ["Save"]}
+    stage = Stage(monkeypatch, clicks=[OWN], prompt_on_press=other)
+    stage.know()
+    _, status = stage.drag()
+    assert status["error"] == "a Cascadeur dialog is open: 'Save changes?' Save before closing?"
+    assert stage.answers == [] and stage.at == START
+
+
+def test_a_prompt_that_comes_back_is_not_answered_twice(monkeypatch):
+    stage = Stage(monkeypatch, clicks=[OWN, OWN], prompt_on_press=dict(LOCK_PROMPT))
+    stage.know()
+
+    def stubborn(title, button):
+        stage.answers.append((title, button))  # pressed, but the dialog stays open
+        return 1
+
+    monkeypatch.setattr(runtime, "_drag_answer_dialog", stubborn)
+    _, status = stage.drag()
+    assert len(stage.answers) == 1 and "a Cascadeur dialog is open" in status["error"]
+
+
+def test_a_controller_id_read_from_the_file_skips_the_identifying_clicks(monkeypatch):
+    stage = Stage(monkeypatch, clicks=[OWN])
+    _, status = stage.drag(tool_id=OWN)
+    assert status["error"] is None and stage.events.count("click") == 1
+    assert status["learned"] is None and stage.at == stage.goal
 
 
 @pytest.mark.parametrize("already", [False, True])

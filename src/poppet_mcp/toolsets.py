@@ -74,11 +74,13 @@ TOOLSETS: dict[str, Toolset] = {
         ),
     ),
     "blocking": Toolset(
-        "Exact pose placement and reads: whole-body pose specs, rest poses, rig audit, "
-        "fingers, telemetry and motion sampling.",
+        "Exact pose placement and reads: whole-body pose specs, AutoPosing locks, rest poses, "
+        "rig audit, fingers, telemetry and motion sampling.",
         (
             "block_poses",
             "set_pose_keys",
+            "autoposing_locks",
+            "lock_controllers",
             "get_rig_rest",
             "rig_audit",
             "pose_fingers",

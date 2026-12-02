@@ -85,6 +85,7 @@ READ_ONLY_COMMANDS = frozenset(
         "autoposing_drag_start",
         "autoposing_drag_status",
         "window_state",
+        "autoposing_select",
     }
 )
 
