@@ -76,8 +76,13 @@ def lint_tracks(
     gravity_per_frame: float,
     slide_tolerance_cm: float = 2.0,
     ballistic_tolerance: float = 0.35,
+    in_place: bool = False,
 ) -> list[dict]:
-    """Pure check over sampled tracks; returns a list of problems with reasons."""
+    """Pure check over sampled tracks; returns a list of problems with reasons.
+
+    ``in_place`` is a walk or run on the spot: a planted foot rides the floor backward at
+    one steady speed, so it is checked against that glide, along the floor only.
+    """
     problems: list[dict] = []
     index = {f: i for i, f in enumerate(frames)}
 
@@ -89,7 +94,29 @@ def lint_tracks(
             if len(idx) < 2:
                 continue
             anchor = tracks[name][idx[0]]
-            drift = max(math.dist(anchor, tracks[name][i]) for i in idx)
+            if in_place:
+                # Against a straight glide from the span's first frame to its last.
+                end, n = tracks[name][idx[-1]], idx[-1] - idx[0]
+                drift = max(
+                    math.hypot(
+                        tracks[name][i][0] - (anchor[0] + (end[0] - anchor[0]) * (i - idx[0]) / n),
+                        tracks[name][i][2] - (anchor[2] + (end[2] - anchor[2]) * (i - idx[0]) / n),
+                    )
+                    for i in idx
+                )
+                why = (
+                    f"{name} is a support from {a} to {b} but strays {drift:.1f} cm from a "
+                    "steady glide. On a walk in place the planted foot moves back at one "
+                    "speed: space its keys evenly along the stride."
+                )
+            else:
+                drift = max(math.dist(anchor, tracks[name][i]) for i in idx)
+                why = (
+                    f"{name} is a support from {a} to {b} but moves {drift:.1f} cm. "
+                    "Hold its world position across the span (same position on both keys). "
+                    "For a walk or run on the spot pass in_place=True: the planted foot is "
+                    "then checked against its steady glide."
+                )
             if drift > slide_tolerance_cm:
                 problems.append(
                     {
@@ -97,8 +124,7 @@ def lint_tracks(
                         "point": name,
                         "span": [a, b],
                         "drift_cm": round(drift, 2),
-                        "why": f"{name} is a support from {a} to {b} but moves {drift:.1f} cm. "
-                        "Hold its world position across the span (same position on both keys).",
+                        "why": why,
                     }
                 )
 
@@ -157,8 +183,13 @@ def lint_take(
     com_point: str = "pelvis_MainPoint",
     slide_tolerance_cm: float = 2.0,
     ballistic_tolerance: float = 0.35,
+    in_place: bool = False,
 ) -> dict:
     """Check a blocked take for physically impossible motion before running physics.
+
+    For a walk or run on the spot (a treadmill cycle) pass ``in_place=True``: the planted
+    feet glide backward at one speed there, and are checked against that glide instead of
+    against standing still.
 
     ``contacts`` maps support points to the frame spans they carry weight, the same
     spans you give ``set_fulcrum_spans``. The lint reports:
@@ -178,7 +209,7 @@ def lint_take(
     tracks = _sample(names, frame_start, frame_end, 1)
     frames = list(range(frame_start, frame_end + 1))
     problems = lint_tracks(
-        tracks, frames, contacts, com_point, g, slide_tolerance_cm, ballistic_tolerance
+        tracks, frames, contacts, com_point, g, slide_tolerance_cm, ballistic_tolerance, in_place
     )
     return {
         "gravity_per_frame_cm": g,
