@@ -10,8 +10,9 @@ cascadeur-mcp drives a running Cascadeur (physics-aware 3D character animation) 
 
 Cascadeur does the hard parts with three engines. Direct them; don't replace them:
 - AutoPosing: a neural net builds a natural full-body pose from a few main points when
-  an animator drags them in the viewport. From a script it does not re-pose the body yet
-  (moving a hand only bends the elbow): read cascadeur_guide("autoposing") before posing.
+  an animator drags them in the viewport. drag_controller does that drag for you;
+  set_controller_position does not (it only bends the elbow). Read
+  cascadeur_guide("autoposing") before posing.
 - AutoPhysics: makes motion physically believable (balance, momentum, jump arcs) using
   the contacts you declare. physics_pass runs it, snaps it and cleans collisions.
 - Cleanup: fulcrum motion cleaning (foot sliding) and collision penetration cleaning.

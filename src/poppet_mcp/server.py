@@ -80,6 +80,11 @@ READ_ONLY_COMMANDS = frozenset(
         "frame_set",
         "viewport_set",
         "dialog_answer",
+        # The drag runs on timers after its start command returns: an autosave must not
+        # land in the middle of it. drag_controller saves when the drag is over.
+        "autoposing_drag_start",
+        "autoposing_drag_status",
+        "window_state",
     }
 )
 

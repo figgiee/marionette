@@ -7,6 +7,9 @@ and closes its tab afterwards. ``cascadeur-bench parity`` runs them all.
 
 Each line: what a person gets by hand, then the pass bar.
 
+T1 and T2 pose by `drag_controller` (a synthetic viewport drag, which needs Cascadeur to be
+the active window) and fall back to setting the point directly; `posed_by` says which.
+
 T1 reach: drag the hand up 30 cm; shoulder and chest follow, feet stay.
    Hand within 1 cm of target, clavicle and chest each move 2+ cm, feet under 1 cm.
 T2 crouch: drag the pelvis down 25 cm; hips hinge, knees bend, feet stay.
@@ -135,6 +138,25 @@ def _need(scene: Scene, spec: dict[str, tuple[str, ...]]) -> dict[str, str]:
     return found  # type: ignore[return-value]
 
 
+def _pose_point(name: str, target: list[float]) -> str:
+    """Move ``name`` to ``target`` on the edit frame the way an animator would: by a drag.
+
+    The drag needs Cascadeur to be the active window. When it cannot run, the point is
+    set directly, which is the route that leaves the body behind, and the reply says why.
+    """
+    _srv().set_current_frame(EDIT)
+    why = "drag_controller is not available"
+    drag = getattr(_pt(), "drag_controller", None)
+    if drag is not None:
+        out = drag(name, to=list(target), frame=EDIT, tolerance_cm=1.0)
+        if out.get("dragged"):
+            return "drag_controller"
+        why = str(out.get("why"))
+    _srv().set_controller_position(name, EDIT, *target)
+    _srv().run_autoposing()
+    return f"set_controller_position ({why})"
+
+
 def check_reach(scene: Scene) -> dict[str, Any]:
     p = _need(
         scene,
@@ -149,9 +171,7 @@ def check_reach(scene: Scene) -> dict[str, Any]:
     pts = list(p.values())
     before = scene.pos(pts, EDIT)
     target = [before[p["hand"]][0], before[p["hand"]][1] + 30.0, before[p["hand"]][2]]
-    _srv().set_current_frame(EDIT)
-    _srv().set_controller_position(p["hand"], EDIT, *target)
-    _srv().run_autoposing()
+    how = _pose_point(p["hand"], target)
     after = scene.pos(pts, EDIT)
     moved = _moved(before, after)
     hand_err = round(math.dist(after[p["hand"]], target), 2)
@@ -161,7 +181,8 @@ def check_reach(scene: Scene) -> dict[str, Any]:
         and moved[p["chest"]] >= 2.0
         and max(moved[p["foot_l"]], moved[p["foot_r"]]) < 1.0
     )
-    return {"passed": passed, "measured": {"hand_error_cm": hand_err, "moved_cm": moved}}
+    measured = {"hand_error_cm": hand_err, "moved_cm": moved, "posed_by": how}
+    return {"passed": passed, "measured": measured}
 
 
 def check_crouch(scene: Scene) -> dict[str, Any]:
@@ -178,9 +199,7 @@ def check_crouch(scene: Scene) -> dict[str, Any]:
     pts = [scene.pelvis, *p.values()]
     before = scene.pos(pts, EDIT)
     pel = before[scene.pelvis]
-    _srv().set_current_frame(EDIT)
-    _srv().set_controller_position(scene.pelvis, EDIT, pel[0], pel[1] - 25.0, pel[2])
-    _srv().run_autoposing()
+    how = _pose_point(scene.pelvis, [pel[0], pel[1] - 25.0, pel[2]])
     after = scene.pos(pts, EDIT)
     moved = _moved(before, after)
     lean_before = before[p["chest"]][2] - before[scene.pelvis][2]
@@ -195,6 +214,7 @@ def check_crouch(scene: Scene) -> dict[str, Any]:
             "chest_lean_gain_cm": round(lean_after - lean_before, 2),
             "knee_past_toe_cm": round(knee_past_toe, 2),
             "moved_cm": moved,
+            "posed_by": how,
         },
     }
 

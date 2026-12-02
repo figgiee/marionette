@@ -7,37 +7,50 @@ reason hand-made Cascadeur poses look human instead of robotic.
 
 ## What works from a script (checked live on 2026.2.3, 2026-12-02)
 
-**AutoPosing does not re-pose the body from a script yet.** Its controllers are tool
-objects (`csc.domain.Tool_object_id`) that the Python API cannot list or move.
-`set_controller_position` moves a rig point, not an AutoPosing controller, so:
+**`drag_controller` is the way to pose with AutoPosing.** It does what an animator does:
+picks the AutoPosing controller of one point and drags it in the viewport, with events made
+inside Cascadeur (the user's real mouse and keyboard are not touched). The neural net then
+re-poses the whole body. Checked live: dragging the right hand up 20 cm also moved the
+chest, the forearm, the other arm and the head, and left the feet planted.
+
+```
+drag_controller("hand_MainPoint_r", delta=[0, 25, 10], frame=0)
+drag_controller("pelvis_MainPoint", to=[0, 70, 0], frame=12)
+```
+
+- It keys the frame first: a drag only edits a keyed frame.
+- It turns the camera side-on to the move for the drag, then puts the camera back.
+- Read the reply. `reached` and `error_cm` say how close the point landed, `body_followed`
+  lists the other points that moved. `dragged: false` comes with a `why`.
+- One point per call. Build a pose from 2 to 4 drags (pelvis first, then hands or feet),
+  then look at it with `review_sheet`.
+
+**Plain API calls do not drive AutoPosing.** Its controllers are tool objects
+(`csc.domain.Tool_object_id`); the Python API can select them but not move them.
+`set_controller_position` moves a rig point, not an AutoPosing controller:
 
 - Moving `hand_MainPoint_r` up 30 cm bent the elbow; the chest, pelvis, head and clavicles
   moved 0 cm. `run_autoposing()` changed nothing, and `AutoPosingTool.Update` put the hand
   back where it was.
 - Moving the pelvis down 25 cm dragged the torso down upright (no hip hinge), pushed the
   knees past the toes and slid the feet.
-- Locks (`AutoPosingTool.SwitchLock`) act on a selected AutoPosing controller, so from a
-  script they change nothing.
 
-So don't pose by moving one main point and calling `run_autoposing()`: you get an arm
+So don't pose by moving one main point with `set_controller_position`: you get an arm
 moving on a statue.
 
-## How to get whole-body poses instead
+## Whole-body poses, in order of preference
 
 1. **Start from real motion** (mocap, a library clip, an imported take) and edit it. See
    `cascadeur_guide("reference")`.
-2. **Key a few whole-body poses, then let Cascadeur's AI fill between them.** Select the
-   interval with at least 2 key frames (`select_interval`), then
+2. **Pose a few key frames with `drag_controller`, then let Cascadeur's AI fill between
+   them.** Select the interval with at least 2 key frames (`select_interval`), then
    `run_action("View.Inbetweening_RunMotionGeneration")`. It moves the whole body (about
    15 s for 60 frames) and logs "Root motion: done". `View.Inbetweening_Run` is the plain
    AI inbetweening between keys. Render and compare with the keys you set.
 3. **Exact whole-body placement:** `block_poses` (toolset `blocking`) solves every point
-   from geometry. It is precise but reads stiff; keep keys few, use FK on swinging limbs
-   and finish with a physics pass.
+   from geometry. It is precise but reads stiff; see `cascadeur_guide("posing")`.
 4. **Move body parts together.** If you move the pelvis, move the chest and head with it,
    and put planted feet back where they were. Then check with a render.
-5. If the user is at the PC, the best poses still come from dragging AutoPosing
-   controllers in the viewport by hand.
 
 ## The points
 
@@ -48,7 +61,8 @@ main points (`pelvis`, `chest`, `head`, `hand_r`, `foot_l`, ...), additional poi
 
 ## Gotchas
 
-- `run_autoposing()` acts on the current frame and does not interpolate between keys.
+- `drag_controller` edits one keyed frame; it does not interpolate between keys.
+- `run_autoposing()` (toolset `raw`) only re-runs the tool's update; it does not re-pose.
 - Lock state cannot be read from Python on 2026.2.3.
 - Commands that add constraints or noise refuse AutoPosing controllers ("Command can't be
   applied to AutoPosing controllers").

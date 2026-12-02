@@ -60,7 +60,13 @@ _rig_cache: dict[str, Rig] = {}
 # to it without switching tabs, and commands that act on the visible tab (native
 # actions, selection, viewport, renders) refuse to run when another tab is open.
 _target_scene: str | None = None
-UI_BOUND = {"call_action", "viewport_set", "viewport_screenshot", "selection_set"}
+UI_BOUND = {
+    "call_action",
+    "viewport_set",
+    "viewport_screenshot",
+    "selection_set",
+    "autoposing_drag_start",
+}
 
 
 def _scall(command: str, **params: Any) -> Any:
@@ -315,6 +321,137 @@ def set_interpolation(frames: list[int], interpolation: str = "BEZIER") -> dict:
     before the physics pass so AutoPhysics works on smooth motion.
     """
     return _scall("interpolation_set", frames=frames, interpolation=interpolation)
+
+
+NOT_ACTIVE = (
+    "Cascadeur is not the active window, and it ignores viewport drags (and stalls renders) "
+    "while another window is in front. Nothing was changed. Ask the user to click on "
+    "Cascadeur, or pose this frame with block_poses instead"
+)
+
+
+def window_state() -> dict:
+    """Whether Cascadeur is the active window (``active``, ``exposed``, ``application_state``)."""
+    return _call("window_state")
+
+
+@mcp.tool()
+def drag_controller(
+    point: str,
+    to: list[float] | None = None,
+    delta: list[float] | None = None,
+    frame: int | None = None,
+    tolerance_cm: float = 1.5,
+    passes: int = 3,
+) -> dict:
+    """Drag one AutoPosing controller the way an animator does, so the whole body follows.
+
+    This is how to pose with AutoPosing from here: name a main point (``hand_MainPoint_r``,
+    ``pelvis_MainPoint``, ``foot_MainPoint_l``, ``head_MainPoint``...) and where it should
+    go, either ``to`` (world ``[x, y, z]`` in cm) or ``delta`` (an offset from where it is).
+    Cascadeur's neural net then re-poses the rest of the body: reach up and the shoulder,
+    chest and spine go with the hand while the feet stay planted. That is what
+    ``set_controller_position`` cannot do (it moves the one point and bends one joint).
+
+    The drag is made of mouse events sent to Cascadeur's own window from inside
+    Cascadeur. The real cursor and keyboard are not used.
+
+    - It works on the visible tab, on ``frame`` (default: the current frame). The frame gets
+      a key first, because a drag only edits a keyed frame.
+    - The camera turns to see the move flat on and is put back afterwards.
+    - The reply says how far each main point moved (``moved_cm``), whether the body
+      followed (``body_followed``) and how far the point ended from the goal (``error_cm``).
+      A long move is made in up to ``passes`` drags.
+    - Cascadeur must be the active window. If it is not, nothing is changed and the reply
+      says so (``dragged: false``).
+
+    Pose a body with a few drags, biggest first: pelvis, then feet and hands, then the head.
+    Look at a render after, and ``undo`` a drag that went wrong.
+    """
+    from poppet_mcp import server
+    from poppet_mcp.digest import is_main_point
+
+    if (to is None) == (delta is None):
+        raise ValueError("give exactly one of to=[x, y, z] or delta=[dx, dy, dz]")
+    if frame is not None:
+        _scall("frame_set", frame=int(frame))
+    frame = int(_scall("scene_info").get("current_frame", frame or 0))
+    state = window_state()
+    if not state.get("active"):
+        return {"dragged": False, "why": NOT_ACTIVE, "window": state}
+
+    names = [o["name"] for o in _scall("objects_list")["objects"] if o.get("name")]
+    if point not in names:
+        raise ValueError(
+            f"unknown point {point!r}; main points: {[n for n in names if is_main_point(n)]}"
+        )
+    watch = [n for n in names if is_main_point(n)] or [point]
+    if point not in watch:
+        watch.append(point)
+    _scall("keys_add", frames=[frame], _ledger_edit=False)
+    before = {n: v[0] for n, v in _sample(watch, frame, frame, 1).items()}
+    goal = list(to) if to is not None else [a + b for a, b in zip(before[point], delta)]
+
+    drags: list[dict[str, Any]] = []
+    error = math.dist(before[point], goal)
+    for _ in range(max(1, int(passes))):
+        if error <= tolerance_cm:
+            break
+        started = _scall("autoposing_drag_start", point=point, target=goal)
+        if not started.get("started"):
+            why = NOT_ACTIVE if started.get("why") == "inactive" else started.get("why")
+            drags.append({"started": False, "why": why})
+            break
+        deadline = time.monotonic() + 15.0
+        status: dict[str, Any] = {}
+        while time.monotonic() < deadline:
+            time.sleep(0.15)
+            status = _call("autoposing_drag_status")
+            if status.get("done"):
+                break
+        now = _sample([point], frame, frame, 1)[point][0]
+        moved = math.dist(now, before[point]) if not drags else math.dist(now, drags[-1]["at"])
+        error = math.dist(now, goal)
+        drags.append(
+            {
+                "started": True,
+                "at": now,
+                "moved_cm": round(moved, 2),
+                "error_cm": round(error, 2),
+                "selected": status.get("selected"),
+                "problem": status.get("error") or (None if status.get("done") else "timed out"),
+            }
+        )
+        if status.get("error") or not status.get("done") or moved < 0.2:
+            break  # a drag that did nothing will not do better the second time
+
+    after = {n: v[0] for n, v in _sample(watch, frame, frame, 1).items()}
+    moved_cm = {n: round(math.dist(after[n], before[n]), 2) for n in watch}
+    others = {n: d for n, d in moved_cm.items() if n != point}
+    dragged = moved_cm[point] >= 0.2
+    result: dict[str, Any] = {
+        "dragged": dragged,
+        "point": point,
+        "frame": frame,
+        "goal": [round(x, 2) for x in goal],
+        "at": [round(x, 2) for x in after[point]],
+        "error_cm": round(math.dist(after[point], goal), 2),
+        "reached": math.dist(after[point], goal) <= tolerance_cm,
+        "moved_cm": dict(sorted(moved_cm.items(), key=lambda kv: -kv[1])),
+        "body_followed": sum(1 for d in others.values() if d >= 0.5) >= 2,
+        "drags": drags,
+    }
+    if not dragged:
+        problems = [
+            d.get("problem") or d.get("why") for d in drags if d.get("problem") or d.get("why")
+        ]
+        result["why"] = problems[-1] if problems else "the controller did not move"
+    else:
+        if pass_ledger.enabled():
+            pass_ledger.mark(scene_key(), "edited", "drag_controller")
+        if server.autosave_enabled():
+            server._autosave()
+    return result
 
 
 @mcp.tool()

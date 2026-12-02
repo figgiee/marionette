@@ -3272,3 +3272,314 @@ def _d_local_rotations_get(params, scene):
 
 
 _HANDLERS["local_rotations_get"] = _d_local_rotations_get
+
+
+# ============================================================================
+# AutoPosing drag: synthetic mouse events inside Cascadeur's own window
+# ============================================================================
+#
+# AutoPosing's controllers cannot be moved through the Python API (checked live on
+# 2026.2.3: they can be found and selected, nothing moves them). What does work is what a
+# person does: press on the controller in the viewport and drag. These handlers build that
+# drag from Qt mouse events delivered to Cascadeur's own main window, from inside the
+# process. The operating system's cursor and keyboard are never touched.
+#
+# Found live 2026-12-02:
+# - The controller must be selected first (a click), then dragged in a later event turn.
+#   A press-and-drag in one go selects it and moves nothing.
+# - A drag edits the key on the current frame. On a frame without a key it does nothing,
+#   and it never creates a key.
+# - The viewport's perspective camera has a 30 degree vertical field of view.
+# - Each step needs its own turn of the event loop, so the drag is a chain of timers and
+#   the caller polls for the result.
+
+_DRAG_FOV_DEG = 30.0
+
+
+def _drag_project(world, cam_pos, cam_target, rect, fov_deg=_DRAG_FOV_DEG):
+    """World point (cm) to window pixels for a camera at ``cam_pos`` looking at ``cam_target``.
+
+    ``rect`` is the viewport's ``(x, y, width, height)`` in window pixels. Returns ``None``
+    for a point behind the camera.
+    """
+    import math
+
+    import numpy as np
+
+    pos = np.asarray(cam_pos, dtype=float).reshape(3)
+    fwd = np.asarray(cam_target, dtype=float).reshape(3) - pos
+    fwd = fwd / np.linalg.norm(fwd)
+    right = np.cross(fwd, np.array([0.0, 1.0, 0.0]))
+    right = right / np.linalg.norm(right)
+    up = np.cross(right, fwd)
+    d = np.asarray(world, dtype=float).reshape(3) - pos
+    cx, cy, cz = float(d @ right), float(d @ up), float(d @ fwd)
+    if cz <= 1e-6:
+        return None
+    x0, y0, w, h = rect
+    t = math.tan(math.radians(fov_deg) / 2)
+    nx, ny = cx / (cz * t * (w / h)), cy / (cz * t)
+    return (x0 + (nx + 1) / 2 * w, y0 + (1 - ny) / 2 * h)
+
+
+def _drag_camera_for(start, target, body=None, distance=380.0, fov_deg=_DRAG_FOV_DEG):
+    """A camera that sees the move from ``start`` to ``target`` flat on, as ``(position, target)``.
+
+    A viewport drag moves a controller in the camera's own plane, so the camera looks
+    across the move: level, at right angles to it, from the side of the body the point is
+    on (``body`` is the pelvis) so the body does not sit between camera and controller.
+    """
+    import math
+
+    import numpy as np
+
+    start = np.asarray(start, dtype=float).reshape(3)
+    target = np.asarray(target, dtype=float).reshape(3)
+    move = target - start
+    up = np.array([0.0, 1.0, 0.0])
+    look = np.cross(move, up)  # level, and at right angles to the move
+    outward = None
+    if body is not None:
+        outward = start - np.asarray(body, dtype=float).reshape(3)
+        outward[1] = 0.0
+        if np.linalg.norm(outward) < 1.0:
+            outward = None
+    if np.linalg.norm(look) < 1e-6:
+        # Straight up or down: any level view works. Look in from the point's own side,
+        # or from the front (the character faces +Z).
+        look = -outward if outward is not None else np.array([0.0, 0.0, -1.0])
+    look = look / np.linalg.norm(look)
+    if outward is not None and float(look @ outward) > 0:
+        look = -look  # put the camera on the point's side of the body
+    mid = (start + target) / 2
+    # Far enough that the whole move sits in the middle 60% of the view's height.
+    half = float(np.linalg.norm(move)) / 2 + 15.0
+    need = half / (0.6 * math.tan(math.radians(fov_deg) / 2))
+    dist = max(float(distance), need)
+    return (mid - look * dist).tolist(), mid.tolist()
+
+
+def _drag_main_window():
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtQuick import QQuickWindow
+
+    for w in QGuiApplication.instance().topLevelWindows():
+        if isinstance(w, QQuickWindow) and w.isVisible() and w.objectName() == "MainWindow":
+            return w
+    raise RuntimeError("Cascadeur's main window was not found")
+
+
+def _drag_viewport_rect(win):
+    """Window rect ``(x, y, w, h)`` of the visible 3D viewport."""
+    from PySide6 import QtCore
+
+    best = []
+
+    def walk(item):
+        if item.metaObject().className() == "view::ViewportItem" and item.isVisible():
+            r = item.mapRectToScene(QtCore.QRectF(0, 0, item.width(), item.height()))
+            best.append((r.x(), r.y(), r.width(), r.height()))
+        for child in item.childItems():
+            walk(child)
+
+    walk(win.contentItem())
+    if not best:
+        raise RuntimeError("the 3D viewport was not found in Cascadeur's window")
+    return best[-1]
+
+
+def _drag_selection(scene):
+    """The selection as ``[(kind, id, tool name)]``; AutoPosing controllers are tool objects."""
+    import csc
+
+    out = []
+    for i in scene.selector().selected().ids:
+        kind = type(i).__name__
+        try:
+            tool = csc.domain.get_tool_name(scene, i) if kind == "Tool_object_id" else None
+        except Exception:
+            tool = None
+        out.append((kind, str(i), tool))
+    return out
+
+
+def _drag_window_state(win):
+    from PySide6.QtGui import QGuiApplication
+
+    return {
+        "active": bool(win.isActive()),
+        "exposed": bool(win.isExposed()),
+        "application_state": str(QGuiApplication.applicationState()).split(".")[-1],
+    }
+
+
+def _drag_state():
+    import builtins
+
+    return getattr(builtins, "_poppet_drag", None)
+
+
+def _d_autoposing_drag_start(params, scene):
+    """Start a drag of one AutoPosing controller on the visible tab; poll the status after.
+
+    Params: ``point`` (rig point name), ``target`` (world ``[x, y, z]``), ``steps``,
+    ``set_camera`` (default true: view the move flat on, and put the camera back after),
+    ``require_active`` (default true: refuse while Cascadeur is not the active window,
+    because it ignores the drag then).
+    """
+    import builtins
+
+    import csc
+    import numpy as np
+    from PySide6.QtCore import QPoint, Qt, QTimer
+    from PySide6.QtTest import QTest
+
+    running = _drag_state()
+    if running and not running.get("done"):
+        raise RuntimeError("a drag is already running; poll autoposing_drag_status first")
+    name = params.get("point")
+    objs = _objects_by_name(scene)
+    if name not in objs:
+        raise ValueError(f"unknown point {name!r}")
+    frame = int(scene.get_current_frame())
+    start = np.asarray(_global_position(scene, objs[name], frame), dtype=float)
+    target = np.asarray(params.get("target"), dtype=float).reshape(3)
+    steps = max(4, int(params.get("steps") or 20))
+
+    win = _drag_main_window()
+    window = _drag_window_state(win)
+    if params.get("require_active", True) and not window["active"]:
+        return {"started": False, "why": "inactive", "window": window}
+
+    view = csc.app.get_application().current_scene()
+    dvp = view.active_viewport().domain_viewport()
+    dvp.set_mode_visualizers(csc.view.ViewportMode.AutoPosing)
+    cs = dvp.camera_struct()
+    old_cam = (
+        np.asarray(cs.position, dtype=float).copy(),
+        np.asarray(cs.target, dtype=float).copy(),
+    )
+    if params.get("set_camera", True):
+        body = None
+        for pelvis in ("pelvis_MainPoint", "pelvis"):
+            if pelvis in objs:
+                body = _global_position(scene, objs[pelvis], frame)
+                break
+        dist = float(np.linalg.norm(old_cam[1] - old_cam[0]))
+        cam_pos, cam_target = _drag_camera_for(start, target, body, distance=max(dist, 250.0))
+        cs.position = np.asarray(cam_pos, dtype=float)
+        cs.target = np.asarray(cam_target, dtype=float)
+        dvp.set_camera_struct(cs)
+    else:
+        cam_pos, cam_target = old_cam[0].tolist(), old_cam[1].tolist()
+
+    rect = _drag_viewport_rect(win)
+    a = _drag_project(start, cam_pos, cam_target, rect)
+    b = _drag_project(target, cam_pos, cam_target, rect)
+
+    def inside(p):
+        return (
+            p is not None
+            and rect[0] + 8 <= p[0] <= rect[0] + rect[2] - 8
+            and (rect[1] + 8 <= p[1] <= rect[1] + rect[3] - 8)
+        )
+
+    state = {
+        "done": False,
+        "error": None,
+        "point": name,
+        "frame": frame,
+        "start": start.tolist(),
+        "target": target.tolist(),
+        "camera": {"position": list(cam_pos), "target": list(cam_target)},
+        "window": window,
+        "log": [],
+    }
+    builtins._poppet_drag = state
+
+    def restore_camera():
+        try:
+            back = dvp.camera_struct()
+            back.position, back.target = old_cam
+            dvp.set_camera_struct(back)
+        except Exception as exc:  # the result matters more than the camera
+            state["log"].append(f"camera not restored: {exc}")
+
+    def finish(error=None):
+        state["error"] = error
+        try:
+            state["end"] = _global_position(scene, objs[name], frame)
+        except Exception as exc:
+            state["log"].append(f"could not read the point back: {exc}")
+        if params.get("set_camera", True):
+            restore_camera()
+        state["window_after"] = _drag_window_state(win)
+        state["done"] = True
+
+    if not (inside(a) and inside(b)):
+        finish("the move does not fit in the viewport from this camera")
+        return {"started": False, "why": "out of view", "start_px": a, "end_px": b, "rect": rect}
+
+    pa, pb = QPoint(round(a[0]), round(a[1])), QPoint(round(b[0]), round(b[1]))
+    state["start_px"], state["end_px"] = [pa.x(), pa.y()], [pb.x(), pb.y()]
+
+    def check_selection():
+        sel = _drag_selection(scene)
+        state["selected"] = sel
+        if not any(kind == "Tool_object_id" and tool == "AutoPosing" for kind, _, tool in sel):
+            raise RuntimeError("the click did not select an AutoPosing controller")
+
+    chain = [
+        (lambda: None, 150),  # let the viewport take the new camera
+        (lambda: QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, pa), 150),
+        (check_selection, 0),
+        (lambda: QTest.mouseMove(win, pa), 30),
+        (lambda: QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, pa), 80),
+    ]
+    for i in range(1, steps + 1):
+        t = i / steps
+        p = QPoint(round(pa.x() + (pb.x() - pa.x()) * t), round(pa.y() + (pb.y() - pa.y()) * t))
+        chain.append((lambda p=p: QTest.mouseMove(win, p), 25))
+    chain.append((lambda: QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, pb), 300))
+
+    def go(i=0):
+        if i >= len(chain):
+            finish()
+            return
+        step, wait = chain[i]
+        try:
+            step()
+        except Exception as exc:
+            if i > 4:  # the button is down: let it go before giving up
+                try:
+                    QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, pb)
+                except Exception:
+                    pass
+            finish(f"{type(exc).__name__}: {exc}")
+            return
+        QTimer.singleShot(wait, lambda: go(i + 1))
+
+    QTimer.singleShot(0, go)
+    return {"started": True, "start_px": state["start_px"], "end_px": state["end_px"]}
+
+
+def _d_autoposing_drag_status(params, scene):
+    """The running or last drag: ``done``, ``error``, where the point started and ended."""
+    state = _drag_state()
+    if state is None:
+        return {"done": True, "error": "no drag has been started"}
+    return {k: v for k, v in state.items()}
+
+
+def _d_window_state(params, scene):
+    """Whether Cascadeur is the active window. Drags and renders stall while it is not."""
+    return _drag_window_state(_drag_main_window())
+
+
+_HANDLERS.update(
+    {
+        "autoposing_drag_start": _d_autoposing_drag_start,
+        "autoposing_drag_status": _d_autoposing_drag_status,
+        "window_state": _d_window_state,
+    }
+)

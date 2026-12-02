@@ -22,8 +22,9 @@ ballistic flight) and the **cleanup tools** (foot sliding, collisions). Your job
    `digest_take`) and write the plan for every key pose and contact. See
    `cascadeur_guide("reference")`.
 3. **Block key poses, sparsely.** Key only the storytelling poses (contact, down, passing,
-   up, anticipation, apex, landing), as whole-body poses. AutoPosing does not re-pose the
-   body from a script, so read `cascadeur_guide("autoposing")` first. Then let Cascadeur's
+   up, anticipation, apex, landing), as whole-body poses. Pose them with
+   `drag_controller` (it drags AutoPosing controllers, so the whole body follows); read
+   `cascadeur_guide("autoposing")` first. Then let Cascadeur's
    AI fill between the keys (`View.Inbetweening_RunMotionGeneration` on an interval with 2+
    keys). Review blocking with STEP interpolation, then switch to BEZIER. With
    `block_poses`, read `cascadeur_guide("posing")` first: the spine twist, the lean and the

@@ -1,0 +1,144 @@
+"""The AutoPosing drag: where the mouse goes, which camera sees the move, and the tool's report."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from poppet_mcp import pipeline_tools as pt
+from tests.runtime_loader import runtime
+
+# Measured live on Cascadeur 2026.2.3 (2026-12-02): the viewport's window rect, and the
+# pixel where a synthetic click selected the right hand's AutoPosing controller.
+RECT = (0, 95, 1856, 1133)
+FRONT = ([0, 110, 380], [0, 110, 0])
+HAND = [-25.2, 96.6, -0.3]
+
+
+def test_projection_matches_the_pixel_that_selected_the_hand_live():
+    x, y = runtime._drag_project(HAND, *FRONT, RECT)
+    assert (round(x), round(y)) == (788, 736)
+    assert runtime._drag_project([0, 110, 500], *FRONT, RECT) is None  # behind the camera
+
+
+@pytest.mark.parametrize(
+    "target",
+    [[-25.2, 126.6, -0.3], [-25.2, 96.6, 39.7], [-55.2, 110.0, 20.0]],
+    ids=["up", "forward", "out and up"],
+)
+def test_camera_sees_the_move_flat_on_from_the_points_own_side(target):
+    pelvis = [0.0, 95.0, 0.0]
+    cam, look_at = runtime._drag_camera_for(HAND, target, pelvis)
+    cam, look_at = np.array(cam), np.array(look_at)
+    look = (look_at - cam) / np.linalg.norm(look_at - cam)
+    move = np.array(target) - np.array(HAND)
+    assert abs(look[1]) < 1e-9  # level
+    assert abs(look @ move) < 1e-6  # the move lies in the view plane
+    # The camera sits on the hand's side of the body (the right hand is at -X).
+    outward = np.array(HAND) - np.array(pelvis)
+    outward[1] = 0
+    assert (cam - np.array(HAND)) @ outward > 0
+    # Both ends are on screen, well inside the viewport.
+    for p in (HAND, target):
+        x, y = runtime._drag_project(p, cam, look_at, RECT)
+        assert RECT[0] + 100 < x < RECT[0] + RECT[2] - 100
+        assert RECT[1] + 100 < y < RECT[1] + RECT[3] - 100
+
+
+class FakeCascadeur:
+    """A rig whose chest follows the hand by a tenth when a drag runs, as AutoPosing does."""
+
+    def __init__(self, active=True, follows=True, selects=True):
+        self.active, self.follows, self.selects = active, follows, selects
+        self.at = {
+            "hand_MainPoint_r": [-25.2, 96.6, -0.3],
+            "chest_MainPoint": [0.0, 130.0, 0.0],
+            "clavicle_MainPoint_r": [-8.0, 145.0, 0.0],
+            "foot_MainPoint_l": [10.0, 8.0, 0.0],
+        }
+        self.calls: list[tuple[str, dict]] = []
+        self.status: dict = {"done": True}
+
+    def __call__(self, command, **params):
+        params.pop("_ledger_edit", None)
+        self.calls.append((command, params))
+        if command == "window_state":
+            state = "ApplicationActive" if self.active else "ApplicationInactive"
+            return {"active": self.active, "exposed": True, "application_state": state}
+        if command == "scene_info":
+            return {"current_frame": 12}
+        if command == "objects_list":
+            return {"objects": [{"name": n} for n in self.at] + [{"name": "hand_r"}]}
+        if command == "motion_sample":
+            objs = {n: {"position": list(self.at[n])} for n in params["object_names"]}
+            return {"frames": [{"frame": params["frame_start"], "objects": objs}]}
+        if command == "autoposing_drag_start":
+            if not self.active:
+                return {"started": False, "why": "inactive"}
+            if not self.selects:
+                self.status = {"done": True, "error": "RuntimeError: the click did not select"}
+                return {"started": True}
+            goal, hand = params["target"], self.at["hand_MainPoint_r"]
+            step = [g - h for g, h in zip(goal, hand)]
+            self.at["hand_MainPoint_r"] = list(goal)
+            if self.follows:
+                for n in ("chest_MainPoint", "clavicle_MainPoint_r"):
+                    self.at[n] = [a + 0.1 * d for a, d in zip(self.at[n], step)]
+            self.status = {
+                "done": True,
+                "error": None,
+                "selected": [["Tool_object_id", "5cc", "AutoPosing"]],
+            }
+            return {"started": True}
+        if command == "autoposing_drag_status":
+            return self.status
+        return {}
+
+
+@pytest.fixture
+def cascadeur(monkeypatch):
+    def make(**kw):
+        fake = FakeCascadeur(**kw)
+        monkeypatch.setattr(pt, "_call", fake)
+        monkeypatch.setattr(pt.time, "sleep", lambda s: None)
+        return fake
+
+    return make
+
+
+def test_drag_reports_that_the_body_followed(cascadeur):
+    fake = cascadeur()
+    out = pt.drag_controller("hand_MainPoint_r", delta=[0, 30, 0])
+    assert out["dragged"] and out["reached"] and out["body_followed"]
+    assert out["goal"] == [-25.2, 126.6, -0.3] and out["frame"] == 12
+    assert out["moved_cm"]["hand_MainPoint_r"] == 30.0
+    assert out["moved_cm"]["chest_MainPoint"] == 3.0 and out["moved_cm"]["foot_MainPoint_l"] == 0.0
+    commands = [c for c, _ in fake.calls]
+    # The frame is keyed before the drag: a drag only edits a keyed frame.
+    assert commands.index("keys_add") < commands.index("autoposing_drag_start")
+    assert commands.count("autoposing_drag_start") == 1
+
+
+def test_drag_refuses_while_cascadeur_is_not_the_active_window(cascadeur):
+    fake = cascadeur(active=False)
+    out = pt.drag_controller("hand_MainPoint_r", delta=[0, 30, 0])
+    assert out["dragged"] is False and "not the active window" in out["why"]
+    assert [c for c, _ in fake.calls] == ["scene_info", "window_state"]  # nothing was changed
+
+
+def test_drag_says_when_only_the_point_moved_or_nothing_did(cascadeur):
+    cascadeur(follows=False)
+    alone = pt.drag_controller("hand_MainPoint_r", to=[-25.2, 126.6, -0.3])
+    assert alone["dragged"] and alone["body_followed"] is False
+    cascadeur(selects=False)
+    missed = pt.drag_controller("hand_MainPoint_r", delta=[0, 30, 0])
+    assert missed["dragged"] is False and "did not select" in missed["why"]
+    assert len(missed["drags"]) == 1  # no second try at a drag that did nothing
+
+
+def test_drag_wants_one_goal_and_a_real_point(cascadeur):
+    cascadeur()
+    with pytest.raises(ValueError, match="exactly one"):
+        pt.drag_controller("hand_MainPoint_r")
+    with pytest.raises(ValueError, match="unknown point"):
+        pt.drag_controller("elbow", delta=[0, 1, 0])

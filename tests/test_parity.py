@@ -63,6 +63,10 @@ def _fake_server(scene, monkeypatch, follow=None):
         run_autoposing=lambda: {},
     )
     monkeypatch.setattr(parity, "_srv", lambda: srv)
+    no_drag = {"dragged": False, "why": "Cascadeur is not the active window"}
+    monkeypatch.setattr(
+        parity, "_pt", lambda: SimpleNamespace(drag_controller=lambda *a, **k: no_drag)
+    )
 
 
 def test_reach_fails_when_only_the_hand_moves(monkeypatch):
@@ -72,6 +76,7 @@ def test_reach_fails_when_only_the_hand_moves(monkeypatch):
     assert out["passed"] is False
     assert out["measured"]["hand_error_cm"] == 0.0
     assert out["measured"]["moved_cm"]["chest_MainPoint"] == 0.0
+    assert out["measured"]["posed_by"].startswith("set_controller_position (Cascadeur is not")
 
 
 def test_reach_passes_when_the_body_follows(monkeypatch):
@@ -79,6 +84,21 @@ def test_reach_passes_when_the_body_follows(monkeypatch):
     follow = {"clavicle_MainPoint_r": 4.0, "chest_MainPoint": 2.5}
     _fake_server(scene, monkeypatch, follow=follow)
     assert parity.check_reach(scene)["passed"] is True
+
+
+def test_reach_uses_the_drag_when_cascadeur_can_take_it(monkeypatch):
+    scene = FakeScene()
+    _fake_server(scene, monkeypatch)
+
+    def drag(name, to, frame, tolerance_cm):
+        scene.at[name] = list(to)
+        scene.at["clavicle_MainPoint_r"][1] += 4.0
+        scene.at["chest_MainPoint"][1] += 2.5
+        return {"dragged": True}
+
+    monkeypatch.setattr(parity, "_pt", lambda: SimpleNamespace(drag_controller=drag))
+    out = parity.check_reach(scene)
+    assert out["passed"] is True and out["measured"]["posed_by"] == "drag_controller"
 
 
 def _stand_to_stand(foot_lift=0.0, hop=0.0, drift=0.0):
