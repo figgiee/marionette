@@ -29,6 +29,14 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   file as it is, so a drag works with autosave off; an unsaved scene is refused instead of
   dragged blind. A point that stops short lists the locked points holding it back, and the
   tool saves once per drag instead of after every step.
+- `cascadeur-bench judge --blind`: a control for the judge. The same stills are shown as
+  rows A and B, the AI on top in every second read, with nothing that says which row is the
+  tutorial; scores are turned back into tutorial and AI afterwards (`judge_blind.json`). The
+  named judge is told which row a professional made, and eight different walks all scored
+  20 to 21 against the tutorial's 28: this tells a gap in the motion from one in the labels.
+- Cascy's rest pose ships: `block_poses(rest_file="cascy")` poses the Cascy sample from its
+  true rest pose even when frame 0 already has keys. `scene_info` reports `scene_path`, the
+  file the reply is about (the pinned scene, which need not be the tab on screen).
 - Server `instructions`: an onboarding manual sent in the MCP handshake (what AutoPosing,
   AutoPhysics and cleanup do, the order to work in, rules against stiff motion).
 - `cascadeur_guide(topic)` and `cascadeur://guide`, `cascadeur://guide/{topic}` resources:

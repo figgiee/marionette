@@ -797,6 +797,11 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         )
         pages = judge_pages(ref_stills, ai, run_dir, labels, ai_labels=ai_labels)
         result["judge_pages"] = [str(p) for p in pages]
+        # Kept so the blind judge can lay the same stills out without their names.
+        result["judge_inputs"] = {
+            "ref_stills": [str(p) for p in ref_stills],
+            "ai_stills": [str(p) if p else None for p in ai],
+        }
     else:
         result["reference_match"] = None
         result["note"] = "No prepared tutorial result: run `cascadeur-bench prepare` first."
@@ -942,8 +947,14 @@ def judge_pages(
     per_page: int = JUDGE_PER_PAGE,
     page_width: int = JUDGE_PAGE_PX,
     ai_labels: list[str] | None = None,
+    names: tuple[str, str] = ("Tutorial", "AI"),
+    prefix: str = "judge_page",
+    ai_on_top: bool = False,
 ) -> list[Path]:
     """The side-by-side comparison as pages a vision model can read at full size.
+
+    ``names`` label the top and the bottom row; ``ai_on_top`` puts the AI's stills in the
+    top row (the blind judge reads both orders under the names A and B).
 
     Each page holds ``per_page`` matching moments, tutorial on top and AI below, and is at
     most ``page_width`` px wide. Each row is cropped to where its figure moves
@@ -956,10 +967,10 @@ def judge_pages(
     max_h = int(cell_w * 2.4)
     gutter = 22
     rows = []
-    for name, stills, row_labels in (
-        ("Tutorial", list(ref_stills), labels),
-        ("AI", list(ai_stills), ai_labels or labels),
-    ):
+    order = [(list(ref_stills), labels), (list(ai_stills), ai_labels or labels)]
+    if ai_on_top:
+        order.reverse()
+    for name, (stills, row_labels) in zip(names, order):
         first = next((p for p in stills if p and Path(p).exists()), None)
         if first is None:
             rows.append((name, stills, None, cell_w * 9 // 16, row_labels))
@@ -987,7 +998,7 @@ def judge_pages(
 
     cols = max(len(ref_stills), len(ai_stills))
     out_dir.mkdir(parents=True, exist_ok=True)
-    for old in out_dir.glob("judge_page-*.png"):
+    for old in out_dir.glob(f"{prefix}-[0-9][0-9].png"):
         old.unlink()
     pages = []
     for start in range(0, cols, per_page):
@@ -1010,7 +1021,7 @@ def judge_pages(
             for line_y in lines_at:
                 draw.line([(0, line_y), (sheet.width, line_y)], fill=(70, 110, 150), width=1)
             y += h + gutter
-        path = out_dir / f"judge_page-{len(pages) + 1:02d}.png"
+        path = out_dir / f"{prefix}-{len(pages) + 1:02d}.png"
         sheet.save(path)
         pages.append(path)
     return pages
@@ -1182,6 +1193,16 @@ def combine_reads(reads: list[dict[str, Any]]) -> dict[str, Any]:
     return data
 
 
+def _ask_judge(prompt: str, model: str | None) -> str:
+    claude = shutil.which("claude")
+    if not claude:
+        raise RuntimeError("the claude CLI is not on PATH")
+    cmd = [claude, "-p", prompt, "--allowedTools", "Read"]
+    if model:
+        cmd += ["--model", model]
+    return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+
+
 def judge(
     task: dict[str, Any], run_dir: Path, model: str | None = None, repeats: int = 3
 ) -> dict[str, Any]:
@@ -1190,26 +1211,168 @@ def judge(
     pages = sorted(run_dir.glob("judge_page-*.png"))
     if not pages and not sheet.exists():
         raise FileNotFoundError(f"{sheet} not found: run score first")
-    claude = shutil.which("claude")
-    if not claude:
-        raise RuntimeError("the claude CLI is not on PATH")
     pairing, facts = None, None
     scores = run_dir / "scores.json"
     if scores.exists():
         scored = json.loads(scores.read_text(encoding="utf-8"))
         pairing, facts = scored.get("pairing"), judge_facts(scored)
     prompt = judge_prompt(task, pages or sheet, pairing, facts)
-    cmd = [claude, "-p", prompt, "--allowedTools", "Read"]
-    if model:
-        cmd += ["--model", model]
-    reads = []
-    for _ in range(max(1, repeats)):
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
-        reads.append(parse_judge(proc.stdout))
+    reads = [parse_judge(_ask_judge(prompt, model)) for _ in range(max(1, repeats))]
     data = combine_reads(reads)
     data["judge_version"] = JUDGE_VERSION
     data["every_read"] = reads
     data["facts_given"] = facts or []
     data["read"] = [p.name for p in (pages or [sheet])]
     (run_dir / "judge.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+    return data
+
+
+# ----------------------------------------------------------------------------
+# Blind judge: the same stills, without saying which row is the tutorial
+# ----------------------------------------------------------------------------
+
+RUBRIC_BLIND = Path(__file__).with_name("rubric_blind.md")
+
+
+def blind_facts(scores: dict[str, Any]) -> dict[str, list[str]]:
+    """Measured sizes for both rows, worded the same way, where the task has the tutorial's.
+
+    Only what is known for both: a number given for one row alone would say which row was
+    measured inside Cascadeur.
+    """
+    names = {
+        "stride_cm": "the ankles are at most {:g} cm apart along the floor",
+        "hip_bob_cm": "the hips rise and fall {:g} cm",
+    }
+    out: dict[str, list[str]] = {"tutorial": [], "ai": []}
+    for key, text in names.items():
+        row = (scores.get("gait") or {}).get(key) or {}
+        if "tutorial" in row and "ai" in row:
+            out["tutorial"].append(text.format(round(row["tutorial"], 1)))
+            out["ai"].append(text.format(round(row["ai"], 1)))
+    return out
+
+
+def blind_prompt(
+    task: dict[str, Any],
+    sheets: list[Path],
+    ai_on_top: bool,
+    pairing: dict[str, Any] | None = None,
+    facts: dict[str, list[str]] | None = None,
+) -> str:
+    """The judge's prompt with the rows called A and B and nothing that says which is whose."""
+    lines = [
+        RUBRIC_BLIND.read_text(encoding="utf-8"),
+        "",
+        # The title only: the brief names the tutorial and the sample character.
+        f"The shot: {task['title']}.",
+        f"Read these {len(sheets)} image(s), in this order: "
+        + ", ".join(str(p) for p in sheets)
+        + ". Together they are one shot: time runs left to right and carries on in the next "
+        "image. In every image the top row is A and the bottom row is B, at matching "
+        "moments, and the columns are numbered. Each row is cropped to its own figure, so "
+        "the rows may be framed differently. Three thin blue lines cross each row at fixed "
+        "heights: use them to see how much the head and hips rise and fall from one still "
+        "to the next. Read every image before you score.",
+    ]
+    if pairing:
+        lined_up = (
+            "The rows are lined up on the left heel strike, so a column shows about the same "
+            "point of the stride in both."
+            if pairing.get("aligned")
+            else "The rows are lined up only roughly, so judge each row as a whole cycle."
+        )
+        lines.append(f"This is a loop: each row wraps around to its first pose. {lined_up}")
+    top, bottom = ("ai", "tutorial") if ai_on_top else ("tutorial", "ai")
+    for row, side in (("A", top), ("B", bottom)):
+        if facts and facts.get(side):
+            lines.append(
+                f"Measured on row {row} (the stills are too small to show it): "
+                + "; ".join(facts[side])
+                + "."
+            )
+    lines.append("Answer with only the JSON object described above.")
+    return "\n".join(lines)
+
+
+def parse_blind(text: str, ai_on_top: bool) -> dict[str, Any]:
+    """One blind read, with A and B turned back into ``tutorial`` and ``ai``."""
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        raise ValueError("the judge did not return JSON")
+    raw = json.loads(m.group(0))
+    ai_row, ref_row = ("a", "b") if ai_on_top else ("b", "a")
+    scores = {}
+    for line, v in (raw.get("scores") or {}).items():
+        row = {"tutorial": v.get(ref_row), "ai": v.get(ai_row)}
+        scores[line] = {k: x for k, x in row.items() if x is not None}
+        if v.get("why"):
+            scores[line]["why"] = f"(A = {'AI' if ai_on_top else 'tutorial'}) {v['why']}"
+
+    def whose(answer: Any) -> str:
+        first = str(answer or "").strip().lower()
+        for word, row in (("both", "both"), ("neither", "neither"), ("equal", "equal")):
+            if first.startswith(word):
+                return row
+        if first[:1] in ("a", "b") and not first[1:2].isalpha():
+            return "ai" if first[:1] == ai_row else "tutorial"
+        return "can't tell"
+
+    return {
+        "scores": scores,
+        "ai_row": ai_row.upper(),
+        "better": whose(raw.get("better_row")),
+        "called_hand_made": whose(raw.get("hand_made")),
+        "hand_made_why": raw.get("hand_made"),
+        "biggest_gap": raw.get("biggest_gap"),
+    }
+
+
+def judge_blind(
+    task: dict[str, Any], run_dir: Path, model: str | None = None, repeats: int = 4
+) -> dict[str, Any]:
+    """Judge the take against the tutorial without telling the judge which row is which.
+
+    The named judge is told the top row is a professional's and the bottom an AI's, and its
+    rubric's example scores the tutorial higher. This control lays the same stills out as
+    rows A and B, with the AI on top in every second read, and asks for a score for each.
+    A gap that is still there blind is in the motion; a gap that closes was in the labels.
+    The figures still differ (the tutorial's stills are video frames of its own character),
+    so the judge may recognise the rows: ``called_hand_made`` says how often it picked
+    which. Writes ``judge_blind.json``; ``judge.json`` is left alone.
+    """
+    scores_file = run_dir / "scores.json"
+    scored = json.loads(scores_file.read_text(encoding="utf-8")) if scores_file.exists() else {}
+    inputs = scored.get("judge_inputs")
+    if not inputs:
+        raise FileNotFoundError(
+            "this run has no judge_inputs in scores.json: run score again, then judge --blind"
+        )
+    ref = [Path(p) for p in inputs["ref_stills"]]
+    ai = [Path(p) if p else None for p in inputs["ai_stills"]]
+    columns = [str(i + 1) for i in range(max(len(ref), len(ai)))]
+    facts = blind_facts(scored)
+    reads = []
+    for i in range(max(1, repeats)):
+        ai_on_top = i % 2 == 1
+        pages = judge_pages(
+            ref,
+            ai,
+            run_dir,
+            columns,
+            names=("A", "B"),
+            # the file name is in the prompt: it must not say who is on top
+            prefix="judge_blind-order2" if ai_on_top else "judge_blind-order1",
+            ai_on_top=ai_on_top,
+        )
+        prompt = blind_prompt(task, pages, ai_on_top, scored.get("pairing"), facts)
+        reads.append(parse_blind(_ask_judge(prompt, model), ai_on_top))
+    data = combine_reads(reads)
+    data["judge_version"] = f"{JUDGE_VERSION}-blind"
+    data["better"] = [r["better"] for r in reads]
+    data["called_hand_made"] = [r["called_hand_made"] for r in reads]
+    data["every_read"] = reads
+    data["facts_given"] = facts
+    data.pop("could_you_tell", None)
+    (run_dir / "judge_blind.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
     return data

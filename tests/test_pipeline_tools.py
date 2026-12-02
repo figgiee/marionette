@@ -666,3 +666,13 @@ def test_version_tuple_reads_cascadeurs_forms():
     assert pt.version_tuple("2026.2.3.0.16863") == (2026, 2, 3, 0, 16863)
     assert pt.version_tuple("v2026.3") == (2026, 3)
     assert pt.version_tuple("dev") is None and pt.version_tuple(None) is None
+
+
+def test_cascys_rest_pose_ships():
+    # Captured live from the untouched Cascy sample, so a scene that already has keys on
+    # frame 0 can still be posed: block_poses(rest_file="cascy").
+    rig, source = pt._rig(rest_file="cascy")
+    assert source == "file:cascy" and rig.naming == "cascadeur"
+    assert round(rig.ankle_height, 2) == 11.72 and round(rig.hip_height, 2) == 95.63
+    pose = rig.solve(rig.rest_pose())
+    assert pose["foot_MainPoint_l"] == [19.607, 11.72, -7.912]

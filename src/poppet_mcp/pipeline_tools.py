@@ -719,8 +719,8 @@ def block_poses(
     per key moment (contact, down, passing, up, plant, takeoff, apex, landing).
 
     ``rest_file`` is a rest pose saved with ``get_rig_rest(save_to=...)``, or
-    ``"ue5_quinn"`` for the shipped UE5 Quinn rest pose (Quinn, Manny-proportioned
-    rigs need their own capture). Without
+    ``"ue5_quinn"`` or ``"cascy"`` for the shipped rest poses of the UE5 Quinn and
+    Cascy samples (Manny-proportioned and other rigs need their own capture). Without
     it the solver reads frame 0 of the open scene, which is only correct while the
     rig is unanimated; the reply's ``rest_source`` says which was used.
     """

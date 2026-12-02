@@ -340,11 +340,13 @@ def _d_scene_info(params, scene):
     try:
         view_scene = csc.app.get_application().current_scene()
         # the resolved full tab name, so a pin by prefix is stored unambiguously
-        info["scene_name"] = (
-            _view_scene_by_name(params["scene_name"]).name()
-            if params.get("scene_name")
-            else view_scene.name()
+        target = (
+            _view_scene_by_name(params["scene_name"]) if params.get("scene_name") else view_scene
         )
+        info["scene_name"] = target.name()
+        # The file this reply is about. With a scene pinned it is the pinned one, which is
+        # not always the tab on screen: ``current_tab`` and ``current_tab_path`` are that.
+        info["scene_path"] = target.get_path_name()
         info["current_tab"] = view_scene.name()
         info["current_tab_path"] = view_scene.get_path_name()
     except Exception as e:
