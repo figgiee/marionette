@@ -68,23 +68,13 @@ def find_point(names: list[str], *parts: str) -> str | None:
     return None
 
 
-_CLOSE_CODE = """
-import csc, os
-_sm = csc.app.get_application().get_scene_manager()
-_want = os.path.normcase(os.path.abspath({path!r}))
-_closed = []
-for _s in list(_sm.scenes()):
-    _p = _s.get_path_name() or ''
-    if _s.name() == {name!r} or (_p and os.path.normcase(os.path.abspath(_p)) == _want):
-        _closed.append(_s.name())
-        _sm.remove_application_scene(_s)
-result = _closed
-"""
+def _close_tab(name: str, path: Path, show: str | None = None) -> dict:
+    """Close the check's own tab (matched by name or file), never any other.
 
-
-def _close_tab(name: str, path: Path) -> None:
-    """Close the check's own tab (matched by name or file), never any other."""
-    _srv()._call("exec_csc", code=_CLOSE_CODE.format(name=name, path=str(path)), _ledger_edit=False)
+    The check's tab is the visible one, and removing the visible tab from a script crashes
+    Cascadeur, so ``server.close_tab`` shows ``show`` (the tab that was up before) first.
+    """
+    return _srv().close_tab(name=name, path=str(path), show=show)
 
 
 class Scene:
@@ -96,9 +86,11 @@ class Scene:
         self.path = run_dir / f"parity-{check_id}{'-' + word if word else ''}.casc"
         shutil.copy2(sample, self.path)
         self.tab: str | None = None
+        self.was_visible: str | None = None
 
     def __enter__(self) -> Scene:
         srv, pt = _srv(), _pt()
+        self.was_visible = srv.open_tabs().get("visible")
         srv.load_scene(str(self.path))
         self.tab = srv.get_scene_info().get("scene_name") or self.path.name
         pt.use_scene(self.tab)
@@ -114,7 +106,7 @@ class Scene:
             _srv().save_scene(str(self.path))
             _pt().use_scene(None)
             if self.tab:
-                _close_tab(self.tab, self.path)
+                _close_tab(self.tab, self.path, show=self.was_visible)
         except Exception:  # pragma: no cover - cleanup must not hide the check's result
             pass
 
