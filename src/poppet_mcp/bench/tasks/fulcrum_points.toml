@@ -20,6 +20,10 @@ fulcrum points, so AutoPhysics must keep them pinned while it moves the centre o
 result_range_s = [168.2, 190.5]  # the weight-shift example playing back beside its AutoPhysics ghost
 source_range_s = ""
 loops = true  # the example plays on repeat; prepare cuts one pass of 0-30
+# The tutorial shows this example inside Cascadeur's window: panels, timeline, the rig's
+# controllers, a green AutoPhysics ghost beside the figure and the mouse cursor. A first
+# blind judge run cropped to the moving cursor and scored the tutorial 1 on every line.
+not_judged = "its tutorial shows the result only as a screen capture of Cascadeur's window (controllers, a ghost figure, the cursor), which cannot be laid beside a clean render."
 
 [checks]
 planted_slide_cm = 0.5

@@ -45,6 +45,9 @@ def _utf8_console() -> None:
 
 def _judge(args, task, run_dir):
     """The blind judge unless ``--named``: rows A and B, the AI on top in every second read."""
+    reason = (task.get("reference") or {}).get("not_judged")
+    if reason:  # a run of this task ends with its hard checks, not with a traceback
+        return {"not_judged": reason}
     if args.named:
         return bench.judge(task, run_dir, args.model, args.judge_reads)
     # An even number of reads, so each row is on top as often as the other.
