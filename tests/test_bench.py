@@ -424,3 +424,90 @@ def test_cli_prints_a_report_on_a_cp1252_console(monkeypatch):
     print("Motion  ▁▂▃▅▇", file=console)
     console.flush()
     assert "▁▂▃▅▇" in raw.getvalue().decode("utf-8")
+
+
+def test_the_size_of_a_walk_is_measured_not_guessed_from_stills():
+    # Live: a judge reading 400 px figures called a 7.7 cm hip bob "flat". The numbers a
+    # still can't show are measured, and set beside the tutorial's where the task has them.
+    from tests.test_digest import _live_walks
+
+    walk = dict(_live_walks()["bezier_11keys"])
+    walk["pelvis_MainPoint"] = [[0.0, 89.0 + 7.7 * (f % 24 == 12), 0.0] for f in range(49)]
+    got = bench.gait_measures(walk, "pelvis_MainPoint")
+    assert got == {"stride_cm": 67.5, "swing_lift_cm": 10.6, "hip_bob_cm": 7.7}
+    assert bench.gait_measures({}, None) == {}
+
+    task = {"reference": {"gait": {"stride_cm": 90.0}}}
+    rows = bench.gait_against_tutorial(task, got)
+    assert rows["stride_cm"] == {"ai": 67.5, "tutorial": 90.0, "share": 0.75}
+    assert rows["hip_bob_cm"] == {"ai": 7.7}
+
+    scores = {
+        "gait": rows,
+        "foot_slides": {"foot_MainPoint_l": [{"span": [1, 18], "slide_cm": 1.94}]},
+        "in_place_glide_cm_per_frame": [0.0, -2.87],
+        "hard_checks": {"loop_closes": True},
+    }
+    facts = bench.judge_facts(scores)
+    assert facts[0] == (
+        "the ankles are at most 67.5 cm apart along the floor "
+        "(the tutorial, read off its stills: about 90 cm)"
+    )
+    assert "the hips rise and fall 7.7 cm" in facts
+    assert "a planted foot slips at most 1.94 cm against the steady glide" in facts
+    assert facts[-1] == "the last frame matches the first"
+    prompt = bench.judge_prompt({"title": "Walk", "brief": "walk"}, Path("a.png"), None, facts)
+    assert "Measured on the AI take" in prompt and "rise and fall 7.7 cm" in prompt
+    assert "Measured on the AI take" not in bench.judge_prompt(
+        {"title": "Walk", "brief": "walk"}, Path("a.png")
+    )
+    report = bench.report_md({"title": "Walk", "tutorial": "x"}, {"hard_checks": {}, "gait": rows})
+    assert "- stride: 67.5 cm (tutorial about 90, so 75% of it)" in report
+    assert "- hip bob: 7.7 cm" in report
+
+
+def _read(arcs, weight, gap):
+    return json.dumps(
+        {
+            "scores": {
+                "arcs": {"tutorial": 5, "ai": arcs, "why": f"arcs {arcs}"},
+                "weight": {"tutorial": 4, "ai": weight, "why": f"weight {weight}"},
+            },
+            "biggest_gap": gap,
+        }
+    )
+
+
+def test_the_judge_reads_three_times_and_keeps_the_middle(monkeypatch, tmp_path):
+    # Live: one take scored 14 and 18 on two reads. One read is not a measurement.
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "judge_page-01.png").write_bytes(b"png")
+    (run_dir / "scores.json").write_text(
+        json.dumps({"pairing": {"aligned": True}, "gait": {"hip_bob_cm": {"ai": 7.7}}})
+    )
+    answers = iter([_read(2, 2, "low"), _read(4, 3, "high"), _read(3, 3, "middle")])
+    prompts = []
+
+    def run(cmd, **kwargs):
+        prompts.append(cmd[2])
+        return type("Proc", (), {"stdout": next(answers)})()
+
+    monkeypatch.setattr(bench.shutil, "which", lambda name: "claude")
+    monkeypatch.setattr(bench.subprocess, "run", run)
+    data = bench.judge({"title": "Walk", "brief": "walk"}, run_dir)
+    assert len(prompts) == 3 and "rise and fall 7.7 cm" in prompts[0]
+    assert data["scores"]["arcs"] == {"tutorial": 5, "ai": 3, "why": "arcs 3"}
+    assert data["scores"]["weight"]["ai"] == 3
+    assert data["ai_total"] == 6 and data["tutorial_total"] == 9
+    assert data["totals"]["ai"] == [4, 7, 6] and data["ai_spread"] == 3
+    assert data["biggest_gap"] == "middle"
+    assert data["lines_more_than_1_below_tutorial"] == ["arcs"]
+    assert data["facts_given"] == ["the hips rise and fall 7.7 cm"]
+    saved = json.loads((run_dir / "judge.json").read_text())
+    assert len(saved["every_read"]) == 3 and saved["reads"] == 3
+
+
+def test_the_walk_task_pairs_on_the_tutorials_left_heel_strike():
+    task = bench.load_task("walk_cycle")
+    assert task["reference"]["left_heel_strike_frac"] == 0.209

@@ -60,6 +60,12 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--run-dir")
         if name in ("run", "judge"):
             p.add_argument("--model")
+            p.add_argument(
+                "--judge-reads",
+                type=int,
+                default=3,
+                help="how many times the judge reads the pages; the middle score is kept",
+            )
         if name == "run":
             p.add_argument("--max-turns", type=int, default=200)
             p.add_argument("--no-score", action="store_true")
@@ -89,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
             bench.score(task, run_dir)
             print((run_dir / "report.md").read_text(encoding="utf-8"))
         if args.judge:
-            print(json.dumps(bench.judge(task, run_dir, args.model), indent=1))
+            print(json.dumps(bench.judge(task, run_dir, args.model, args.judge_reads), indent=1))
         print(f"Run folder: {run_dir}")
         return 0
     if args.cmd == "score":
@@ -97,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         print((run_dir / "report.md").read_text(encoding="utf-8"))
         return 0
     if args.cmd == "judge":
-        print(json.dumps(bench.judge(task, run_dir, args.model), indent=1))
+        print(json.dumps(bench.judge(task, run_dir, args.model, args.judge_reads), indent=1))
         return 0
     return 1
 
