@@ -85,8 +85,28 @@ def test_set_point_physics_keys_run_edges(monkeypatch):
         1.0,
         frames=[3, 4, 5, 9, 10],
     )
-    assert rec.calls[0] == ("keys_add", {"frames": [3, 6, 9, 11]})
-    assert rec.calls[1][1]["frames"] == [3, 4, 5, 9, 10]
+    keys = [p for c, p in rec.calls if c == "keys_add"]
+    # The boundary keys hold the pose already there, so they do not count as an edit.
+    assert keys == [{"frames": [3, 6, 9, 11], "_ledger_edit": False}]
+    sets = [p for c, p in rec.calls if c == "behaviour_set"]
+    assert sets[0]["frames"] == [3, 4, 5, 9, 10]
+
+
+def test_set_point_physics_adds_no_key_past_the_clip_end(monkeypatch):
+    rec = Recorder(
+        {"behaviour_set": {"written": {}, "readback": {}}, "scene_timing": {"frames": 49}}
+    )
+    monkeypatch.setattr(pt, "_call", rec)
+    rt.set_point_physics(
+        ["hand_MainPoint_l"],
+        "AutoPhysicsApply",
+        "keep_global_translation",
+        1.0,
+        frames=[0, 48],
+    )
+    keys = [p for c, p in rec.calls if c == "keys_add"]
+    # Frame 49 does not exist in a 49-frame clip (0..48): no key there.
+    assert keys == [{"frames": [0, 1, 48], "_ledger_edit": False}]
 
 
 def test_setup_contacts_sets_keep_weights_on_and_off(monkeypatch):
