@@ -96,6 +96,12 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   always ends on a keyed frame. `reset_frames=48` with a key on frame 48 used to fail
   ("flat_map::at key not found"), and `reset_frames=49` left a 50-frame clip with a spare
   unkeyed frame.
+- Saving a scene under a new name (`save_scene(project=..., take=...)` or a new `path`)
+  moves the `use_scene` pin and the scene's pass record to the renamed tab. Before, the pin
+  matched no open scene and the physics pass was recorded under the new file while the
+  contacts stayed under the old one.
+- `setup_contacts` accepts Cascadeur's and Unreal's point names (`toe_` / `ball_`,
+  `forearm_` / `lowerarm_`) and maps them to the open rig.
 - A failed `set_pose_keys` names the step that failed (keying a point, keying the layers,
   updating the rig, interpolation), not just the last point it touched.
 - `set_pose_keys` and `block_poses` grow the clip before keying a frame past its end. On a

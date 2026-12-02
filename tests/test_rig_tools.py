@@ -113,6 +113,23 @@ def test_setup_contacts_sets_keep_weights_on_and_off(monkeypatch):
     )
 
 
+def test_setup_contacts_maps_unreal_names_onto_a_cascadeur_rig(monkeypatch):
+    """A model asked for ball_MainPoint_l on Cascy, whose toe point is toe_MainPoint_l."""
+    replies = {
+        "objects_list": {"objects": [{"name": "foot_MainPoint_l"}, {"name": "toe_MainPoint_l"}]},
+        "fulcrum_spans_set": {"frames": 10, "readback": {}, "no_fulcrum_behaviour": []},
+        "scene_timing": {"frames": 10},
+        "behaviours_get": lambda p: {"objects": {p["object_names"][0]: {}}},
+        "behaviour_set": {"written": {}, "readback": {}},
+    }
+    rec = Recorder(replies)
+    monkeypatch.setattr(pt, "_call", rec)
+    out = rt.setup_contacts({"foot_MainPoint_l": [[2, 4]], "ball_MainPoint_l": [[2, 4]]})
+    assert out["renamed"] == {"ball_MainPoint_l": "toe_MainPoint_l"}
+    named = {p["object_names"][0] for c, p in rec.calls if c == "behaviour_set"}
+    assert named == {"foot_MainPoint_l", "toe_MainPoint_l"}
+
+
 def test_inapp_new_handlers_registered():
     from tests.runtime_loader import runtime
 

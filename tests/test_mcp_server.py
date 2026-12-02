@@ -134,7 +134,7 @@ def test_import_fbx_passes_target_animation(stub_conn):
 def test_save_scene_forwards(stub_conn):
     stub, srv = stub_conn
     srv.save_scene(path="C:/tmp/s.casc")
-    stub.request.assert_called_once_with("save_scene", {"path": "C:/tmp/s.casc"})
+    stub.request.assert_any_call("save_scene", {"path": "C:/tmp/s.casc"})
 
 
 def test_get_object_transform_defaults(stub_conn):

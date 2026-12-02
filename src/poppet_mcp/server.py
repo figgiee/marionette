@@ -710,6 +710,41 @@ def pass_status() -> dict:
 # ----------------------------------------------------------------------------
 
 
+def _scene_identity() -> tuple[str | None, str | None]:
+    """The visible scene's ledger key and tab name. Never raises: a save must not fail on it."""
+    try:
+        info = _connection().request("scene_info", {})
+        tab = info.get("scene_name") if isinstance(info, dict) else None
+        return current_scene_name(), tab
+    except Exception:  # pragma: no cover - needs a live Cascadeur
+        return None, None
+
+
+def _follow_save_as(before_key: str | None, before_tab: str | None, path: str) -> dict | None:
+    """After a save under a new name, move the pin and the pass record to the new tab.
+
+    Found live 2026-12-02: a model saved its working scene as ``blocking-v01.casc`` halfway
+    through. The pin still named the old tab ("matched 0 open scenes") and the physics
+    pass was recorded under the new file while the contacts sat under the old one, so the
+    take read as never having had a full pass.
+    """
+    from pathlib import Path
+
+    new_key = str(path).replace("\\", "/")
+    new_tab = Path(path).name
+    if not before_key or before_key == new_key:
+        return None
+    moved: dict[str, Any] = {"from": before_tab or before_key, "to": new_tab}
+    try:
+        moved["pass_record_moved"] = pass_ledger.rename(before_key, new_key)
+        if before_tab and pipeline_tools._target_scene == before_tab:
+            pipeline_tools._target_scene = new_tab
+            moved["pin_moved"] = True
+    except Exception as exc:  # pragma: no cover - bookkeeping must never fail a save
+        print(f"poppet save-as bookkeeping failed: {exc}", file=sys.stderr)
+    return moved
+
+
 @mcp.tool()
 def save_scene(
     path: str | None = None,
@@ -731,6 +766,11 @@ def save_scene(
     ``path`` saves to an exact file instead (for a location the user named). With nothing
     given, a scene that already has a file is saved in place.
 
+    Saving under a new name renames the tab. The ``use_scene`` pin and the scene's pass
+    record (contacts, physics, audit) move to the new name with it; ``renamed_tab`` in the
+    reply says so. When a task tells you to work in one given file, call ``save_scene()``
+    with no arguments so that file keeps its name.
+
     Cascadeur writes large scenes asynchronously, so this tool waits briefly for
     the file to hit disk before returning ``exists``/``size_bytes``.
     """
@@ -740,6 +780,7 @@ def save_scene(
     from poppet_mcp import naming
 
     note = None
+    in_place = not (path or project or take)
     if project or take:
         if path:
             raise ValueError("give either path, or project and take, not both")
@@ -756,7 +797,12 @@ def save_scene(
             )
         path = current
 
+    before_key, before_tab = (None, None) if in_place else _scene_identity()
     result = _call("save_scene", path=path)
+    if isinstance(result, dict) and not in_place:
+        moved = _follow_save_as(before_key, before_tab, path)
+        if moved:
+            result["renamed_tab"] = moved
     if note and isinstance(result, dict):
         result["name_note"] = note
     if project and isinstance(result, dict):
