@@ -1003,6 +1003,12 @@ def judge_pages(
 # ----------------------------------------------------------------------------
 
 
+# Raised whenever what the judge is told changes. Scores made under different versions are
+# not comparable: the same take went from 18 to 21 when the judge was told that its two
+# steps are mirror images.
+JUDGE_VERSION = 3
+
+
 def judge_facts(scores: dict[str, Any]) -> list[str]:
     """What was measured on the take, in words, for the judge.
 
@@ -1180,6 +1186,7 @@ def judge(
         proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
         reads.append(parse_judge(proc.stdout))
     data = combine_reads(reads)
+    data["judge_version"] = JUDGE_VERSION
     data["every_read"] = reads
     data["facts_given"] = facts or []
     data["read"] = [p.name for p in (pages or [sheet])]

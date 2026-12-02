@@ -519,6 +519,8 @@ def test_the_judge_reads_three_times_and_keeps_the_middle(monkeypatch, tmp_path)
     assert data["facts_given"] == ["the hips rise and fall 7.7 cm"]
     saved = json.loads((run_dir / "judge.json").read_text())
     assert len(saved["every_read"]) == 3 and saved["reads"] == 3
+    # Scores are only comparable under the same prompt: the version travels with them.
+    assert saved["judge_version"] == bench.JUDGE_VERSION
 
 
 def test_the_walk_task_pairs_on_the_tutorials_left_heel_strike():
