@@ -69,11 +69,25 @@ UI_BOUND = {
 }
 
 
+def is_path(name: str | None) -> bool:
+    """A scene named by its file path (``use_scene`` takes a tab name or a path)."""
+    return bool(name) and ("/" in name or "\\" in name)
+
+
+def pin_is_visible(info: dict) -> bool:
+    """Whether the visible tab (from ``scene_info``) is the pinned scene."""
+    if is_path(_target_scene):
+        shown = str(info.get("current_tab_path") or "").replace("\\", "/").lower()
+        return shown == _target_scene.replace("\\", "/").lower()
+    return (info.get("current_tab") or "").startswith(_target_scene or "")
+
+
 def _scall(command: str, **params: Any) -> Any:
     if _target_scene:
         if command in UI_BOUND:
-            tab = _call("scene_info").get("current_tab") or ""
-            if not tab.startswith(_target_scene):
+            info = _call("scene_info")
+            tab = info.get("current_tab") or ""
+            if not pin_is_visible(info):
                 raise RuntimeError(
                     f"{command} acts on the visible tab, which is {tab!r}, not the pinned scene "
                     f"{_target_scene!r}. Ask the user to switch tabs, or call use_scene(None)."
@@ -87,6 +101,10 @@ def _scall(command: str, **params: Any) -> Any:
 def use_scene(scene_name: str | None) -> dict:
     """Pin every pipeline tool to the open scene (tab) named ``scene_name``.
 
+    ``scene_name`` is the tab's name (exact, or a prefix only one tab has) or the scene
+    file's full path. Use the path when two open files share a name: a name then matches
+    both and is refused.
+
     Data tools (keys, fulcrums, rig reads, sampling) then work on that scene even
     when another tab is visible. Tools that drive the visible tab (physics actions,
     obstacles, viewport, renders) refuse to run while a different tab is showing,
@@ -98,8 +116,9 @@ def use_scene(scene_name: str | None) -> dict:
         return {"pinned": None}
     info = _call("scene_info", scene_name=scene_name)
     # Pin the resolved full tab name: a prefix would also match other tabs that
-    # share it, and the visible-tab check below would let them through.
-    _target_scene = info.get("scene_name") or scene_name
+    # share it, and the visible-tab check below would let them through. A path stays a
+    # path: it is the only thing that tells two tabs of one name apart.
+    _target_scene = scene_name if is_path(scene_name) else info.get("scene_name") or scene_name
     return {
         "pinned": _target_scene,
         "current_tab": info.get("current_tab"),
@@ -1198,7 +1217,27 @@ def physics_pass(
             "frames": [frame_start, frame_end],
         },
     )
+    stale = stale_contacts_note(scene_key())
+    if stale:
+        report["contacts_stale"] = stale
     return report
+
+
+def stale_contacts_note(key: str | None) -> str | None:
+    """What a physics pass says when the contacts it ran on are not current.
+
+    Live: an agent ran the pass on contacts that were older than its last pose edit, then
+    had to set the contacts up again and run the whole pass a second time.
+    """
+    if not key or not pass_ledger.enabled():
+        return None
+    why = pass_ledger.status(key).get("missing", {}).get("contacts")
+    if not why:
+        return None
+    return (
+        f"The contacts are {why}. This pass ran on them as they were, and it will be out of "
+        "date as soon as they are set up again: run setup_contacts, then physics_pass once more."
+    )
 
 
 def scene_key() -> str | None:

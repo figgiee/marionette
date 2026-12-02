@@ -141,8 +141,9 @@ def _visible_tab_only(tool: str) -> None:
     """These tools run in-app code on the visible tab; refuse when another scene is pinned."""
     pinned = pt._target_scene
     if pinned:
-        tab = _call("scene_info").get("current_tab") or ""
-        if not tab.startswith(pinned):
+        info = _call("scene_info")
+        tab = info.get("current_tab") or ""
+        if not pt.pin_is_visible(info):
             raise RuntimeError(
                 f"{tool} acts on the visible tab {tab!r}, but {pinned!r} is pinned with use_scene. "
                 "Switch to that tab or call use_scene(None)."
