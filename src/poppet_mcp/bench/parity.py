@@ -83,9 +83,12 @@ class Scene:
     """A fresh 61-frame copy of the sample, pinned, closed again on exit."""
 
     def __init__(self, sample: Path, run_dir: Path, check_id: str):
-        # "T1" plus the check's own word: parity-T1-reach.casc
+        # "T1", the check's own word and the time: parity-T1-reach-004112.casc. The time
+        # keeps two runs apart: tabs are found by name, and a tab left open by an earlier
+        # run with the same name made use_scene match two scenes.
         word = CHECKS[check_id][0].split(":")[0].replace(" ", "-") if check_id in CHECKS else ""
-        self.path = run_dir / f"parity-{check_id}{'-' + word if word else ''}.casc"
+        stamp = time.strftime("%H%M%S")
+        self.path = run_dir / f"parity-{check_id}{'-' + word if word else ''}-{stamp}.casc"
         shutil.copy2(sample, self.path)
         self.tab: str | None = None
         self.was_visible: str | None = None
@@ -373,6 +376,9 @@ def run_parity(run_dir: Path, only: list[str] | None = None) -> list[dict[str, A
     # The checks' own ledger, and no autosave: each Scene saves its copy on exit.
     os.environ.setdefault("POPPET_LEDGER", str(run_dir / "pass-ledger.json"))
     os.environ.setdefault("POPPET_AUTOSAVE", "0")
+    # Each check opens its own copy (about 0.6 GB a tab). The careful close (one hidden tab
+    # per call) held 12 of 12 times live, so parity closes its own tabs unless told not to.
+    os.environ.setdefault("POPPET_CLOSE_TABS", "1")
     results = []
     for cid, (name, fn) in CHECKS.items():
         if only and cid not in only:

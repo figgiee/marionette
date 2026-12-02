@@ -121,6 +121,7 @@ def test_run_parity_reports_every_status(monkeypatch, tmp_path):
 
     monkeypatch.setattr(bench, "find_scene", lambda spec: sample)
     monkeypatch.setenv("POPPET_LEDGER", str(tmp_path / "ledger.json"))
+    monkeypatch.setenv("POPPET_CLOSE_TABS", "0")  # run_parity sets a default; keep it local
 
     class Opened:
         def __init__(self, sample, run_dir, check_id):

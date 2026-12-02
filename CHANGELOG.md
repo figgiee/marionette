@@ -43,7 +43,8 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   and the in-betweening answered that broken pose with a jump.
 - The benchmark prompt tells the agent to save its scene in place.
 - Benchmark files are named for what they are: runs go to `runs/<date>/<task>-<time>/`,
-  the agent's scene is `<task>-ai-take.casc`, and parity scenes are `parity-T1-reach.casc`.
+  the agent's scene is `<task>-ai-take.casc`, and parity scenes are `parity-T1-reach-<time>.casc`
+  (the time keeps tabs from two runs apart). Parity closes its own tabs when a check ends.
 - `cascadeur_guide("posing")`: the `block_poses` pose spec (it was only written down in
   `posing.py`, which a model working through the server cannot read), what makes a pose read
   as alive, a walk cycle in numbers, and how to close a loop before the last physics pass.
