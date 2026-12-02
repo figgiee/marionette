@@ -69,9 +69,8 @@ range is the size of the official tutorial's walk.
   (`pelvis_rot` yaw about -5) and the right shoulder leads, because the right arm is the one
   in front (`stomach_rot` + `chest_rot` yaw about +15 to +19 against the pelvis). Seven
   hand-run takes had both signs the other way round, so each shoulder went back as its arm
-  came forward. Numbers alone did not show it; every one was reviewed as "rigid upper body,
-  hands hovering beside the hips". Check it in a top or front render: the forward hand's
-  shoulder must be the forward shoulder.
+  came forward, and no check or review caught it. Check it in a top or front render: the
+  forward hand's shoulder must be the forward shoulder.
 - **Walking in place** (a treadmill walk): the pelvis stays over one spot and each planted
   foot slides straight back at one steady speed from contact to push-off. Give the planted
   foot evenly spaced positions along Z on its keys.
@@ -128,7 +127,7 @@ What the arm and hand need, from four takes that changed only the upper body:
   front.** Elbow about 10° bent at the back end, 40 to 45° at the front, upper arm about
   30° forward to 30 to 35° back. A take that kept the elbow 18° or more bent on the back
   swing left the hand 13 cm behind the pelvis (34 cm in front): it read as "an arm held out
-  like a tray" and lost two points.
+  like a tray".
 - Carry the lag in the timing, not in a held bend: upper arm peaks a frame after the
   opposite foot lands, the elbow closes about 3 frames later, the wrist trails 2 more.
 - **Relax the fingers** with `pose_fingers`, a little tighter on the forward swing. The
