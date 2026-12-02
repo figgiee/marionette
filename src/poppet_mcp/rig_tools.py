@@ -20,6 +20,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from poppet_mcp import pass_ledger
 from poppet_mcp import pipeline_tools as pt
 from poppet_mcp.server import mcp
@@ -553,9 +555,11 @@ def block_walk_cycle(
 
     ``stride`` scales the step and ``arm_swing`` the arm's angle (1.0 is the tutorial's).
     With ``contacts`` it also sets the foot and toe contacts and the AutoPhysics priority
-    frames that hold the planted feet. ``rest_file`` as in ``block_poses``: without it the
-    rest pose is read from frame 0, which is only right on a rig that is not animated yet
-    (``"ue5_quinn"`` ships). The rig must face +Z in its rest pose.
+    frames that hold the planted feet. ``rest_file`` as in ``block_poses``. Without it the
+    rig is measured at frame 0 and, when its bone lengths match a shipped rest (``"cascy"``,
+    ``"ue5_quinn"``), that rest is used, so a second run on an animated scene is sized the
+    same as the first. A rig that matches none must stand at frame 0, or the call refuses
+    and asks for a ``rest_file``. The rig must face +Z in its rest pose.
 
     Afterwards run the physics pass the reply spells out in ``next_call`` and then
     ``take_audit``. Treat the result as a base: change the
@@ -564,7 +568,7 @@ def block_walk_cycle(
     """
     from poppet_mcp import walk
 
-    rig, rest_source = pt._rig(rest_file=rest_file)
+    rig, rest_source = _walk_rest(rest_file)
 
     def solve(pose: dict) -> dict:
         return {rig.from_rig(name): xyz for name, xyz in rig.solve(pose).items()}
@@ -586,9 +590,18 @@ def block_walk_cycle(
         except ValueError as exc:
             report["fingers"] = {"skipped": str(exc)}
     if contacts:
-        setup_contacts(plan["contacts"])
+        done = setup_contacts(plan["contacts"])
         set_autophysics_frames(plan["priority_frames"], priority_frame=True)
         report["contacts"] = plan["contacts"]
+        missing = (done.get("fulcrums") or {}).get("no_fulcrum_behaviour") or []
+        if done.get("renamed"):
+            report["contacts_renamed"] = done["renamed"]
+        if missing:
+            report["warnings"] = [
+                f"{', '.join(missing)} has no FulcrumPoint behaviour, so AutoPhysics cannot "
+                "hold it on the floor: add one in Cascadeur or expect the physics pass to "
+                "move that foot"
+            ]
         report["priority_frames"] = plan["priority_frames"]
     # The pass as a call that runs as written (objects and the range are required).
     report["next_call"] = {
@@ -615,6 +628,56 @@ def block_walk_cycle(
         else "setup_contacts first, then next_call, take_audit, render and look."
     )
     return report
+
+
+_WALK_BONES = tuple(
+    (a + side, b + side)
+    for side in ("_l", "_r")
+    for a, b in (
+        ("thigh_MainPoint", "calf_MainPoint"),
+        ("calf_MainPoint", "foot_MainPoint"),
+        ("arm_MainPoint", "forearm_MainPoint"),
+        ("forearm_MainPoint", "hand_MainPoint"),
+    )
+)
+
+
+def _bone_lengths(r0: dict) -> list[float] | None:
+    try:
+        return [float(np.linalg.norm(np.subtract(r0[a], r0[b]))) for a, b in _WALK_BONES]
+    except KeyError:
+        return None
+
+
+def _walk_rest(rest_file: str | None) -> tuple[Any, str]:
+    """The rest pose the walk is sized from.
+
+    Frame 0 of a scene that already has a walk is that walk's contact pose: sizing a second
+    walk from it would measure the ankle height off a foot on its heel and the leg off a
+    bent knee. Bone lengths do not change with the pose, so a rig whose bones match a
+    shipped rest (within 0.5 cm) is sized from that rest whatever frame 0 shows.
+    """
+    if rest_file:
+        return pt._rig(rest_file=rest_file)
+    rig, source = pt._rig()
+    mine = _bone_lengths(rig.r0)
+    if mine:
+        for name in ("cascy", "ue5_quinn"):
+            shipped, _ = pt._rig(rest_file=name)
+            theirs = _bone_lengths(shipped.r0)
+            if theirs and max(abs(x - y) for x, y in zip(mine, theirs)) <= 0.5:
+                return shipped, f"file:{name} (the open rig's bones match it)"
+    left, right = rig.r0.get("foot_MainPoint_l"), rig.r0.get("foot_MainPoint_r")
+    if left is not None and right is not None:
+        high, along = abs(left[1] - right[1]), abs(left[2] - right[2])
+        if high > 1.0 or along > 5.0:
+            raise ValueError(
+                f"Frame 0 of this scene is not a rest pose (the ankles are {along:.1f} cm "
+                f"apart along the floor and {high:.1f} cm apart in height), so the walk "
+                "can't be sized from it. Pass rest_file: a rest saved with "
+                "get_rig_rest(save_to=...) from a freshly loaded copy of this character."
+            )
+    return rig, source
 
 
 def _walk_fingers(per_key: list[dict]) -> dict:

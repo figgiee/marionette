@@ -402,3 +402,54 @@ def test_block_walk_cycle_defaults_to_the_tutorials_pace(monkeypatch):
     fast = walk.walk_cycle(walk.CASCY, frames=32)["size"]
     assert fast.pop("floor_cm_per_frame") == 4.3 and slow.pop("floor_cm_per_frame") == 2.87
     assert fast == slow
+
+
+def _scene_at_frame_0(points: dict, monkeypatch) -> dict:
+    """Replies for a scene whose frame 0 shows ``points`` (rig_rest_dump's format)."""
+    monkeypatch.setattr(pt, "_rig_cache", {})
+    monkeypatch.setattr(pt, "_target_scene", None, raising=False)
+    replies = _tool_replies(CASCY_HAND)
+    replies["scene_info"] = {"scene_name": "walk-test"}
+    replies["rig_rest_dump"] = {"points": points}
+    return replies
+
+
+def test_a_second_walk_on_an_animated_cascy_is_sized_from_cascys_rest(monkeypatch):
+    # Frame 0 of a scene that already has the walk is its contact pose: the ankles 56 cm
+    # apart along the floor. Bone lengths don't change with the pose, so the rig is known.
+    shipped = json.loads((pt.DATA_DIR / "cascy_rest.json").read_text(encoding="utf-8"))
+    shipped = shipped.get("points", shipped)
+    rig, solve = _cascy()
+    walked = solve(_keys(walk.walk_cycle(rig.r0, frames=32, solve=solve))[0])
+    points = {
+        name: [kind, *walked.get(rig.from_rig(name), xyz)] for name, (kind, *xyz) in shipped.items()
+    }
+    rec = Recorder(_scene_at_frame_0(points, monkeypatch))
+    monkeypatch.setattr(pt, "_call", rec)
+    out = rt.block_walk_cycle(contacts=False, fingers=False)
+    assert out["rest_source"] == "file:cascy (the open rig's bones match it)"
+    assert out["size"]["ankles_apart_cm"] == 61.7
+
+
+def test_a_walk_is_not_sized_from_a_rig_that_is_not_standing(monkeypatch):
+    shipped = json.loads((pt.DATA_DIR / "ue5_quinn_rest.json").read_text(encoding="utf-8"))
+    shipped = shipped.get("points", shipped)
+    # Another character (every length 10 % longer), its right foot 20 cm ahead at frame 0.
+    points = {name: [kind, *(1.1 * v for v in xyz)] for name, (kind, *xyz) in shipped.items()}
+    standing = Recorder(_scene_at_frame_0(points, monkeypatch))
+    monkeypatch.setattr(pt, "_call", standing)
+    assert rt.block_walk_cycle(contacts=False, fingers=False)["rest_source"].startswith("frame 0")
+    foot = next(n for n in points if n.startswith("foot_MainPoint_r"))
+    points[foot] = [points[foot][0], points[foot][1], points[foot][2], points[foot][3] + 20.0]
+    stepping = Recorder(_scene_at_frame_0(points, monkeypatch))
+    monkeypatch.setattr(pt, "_call", stepping)
+    with pytest.raises(ValueError, match="not a rest pose.*rest_file"):
+        rt.block_walk_cycle(contacts=False, fingers=False)
+
+
+def test_block_walk_cycle_says_when_a_contact_has_no_fulcrum(monkeypatch):
+    replies = _tool_replies(UNREAL_HAND)
+    replies["fulcrum_spans_set"] = {"frames": 33, "no_fulcrum_behaviour": ["ball_MainPoint_r"]}
+    monkeypatch.setattr(pt, "_call", Recorder(replies))
+    out = rt.block_walk_cycle(rest_file="ue5_quinn", fingers=False)
+    assert "ball_MainPoint_r has no FulcrumPoint behaviour" in out["warnings"][0]

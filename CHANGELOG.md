@@ -59,6 +59,11 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   belt's line scored 1.97 cm or 0.68 cm depending on a 0.02 cm difference at a height
   threshold, while the ball of the foot skated about 7 cm under them unmeasured. The
   recorded Bezier take that read 3 cm at the ankle reads 5.7 cm at the ball.
+- `block_walk_cycle` without `rest_file` sizes the walk from a shipped rest when the open
+  rig's bone lengths match it (Cascy, UE5 Quinn), and refuses a rig that is not standing at
+  frame 0. Frame 0 of a scene that already has the walk is its contact pose; a second run
+  measured the ankle height off a foot on its heel. Its reply now warns when a contact
+  point has no FulcrumPoint behaviour, and lists contact names it mapped to the rig's.
 - `block_walk_cycle` keys the two frames before each contact (17 keys at 32 frames, was
   13), and the frame after it on walks slow enough to have one before the settle key.
   Cascadeur's Bezier in-betweens ease everything to a stop at the clip's first and last
