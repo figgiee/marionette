@@ -38,6 +38,18 @@ loops = true  # prepare cuts one cycle from the start; the comparison lines up t
 # near leg plants half a cycle later, on stills 17-18. Good to one still (0.04).
 left_heel_strike_frac = 0.209
 
+# The size of the tutorial's walk on Cascy, in cm. Measured 2026-12-02 from silhouettes of
+# the 24 reference stills against renders of our own takes in the task camera, as ratios of
+# figure height, calibrated on one take and checked on three others of known size: stride
+# and hip bob came out within 3% and 14%. Stride is good to about 10%, hip bob to about
+# 0.6 cm (it is the head top's travel). Swing lift is left out: the same method was 73-105%
+# off on the check takes, because the glide moves the feet in depth.
+# The tutorial's walk is small: our first takes had a longer stride (73 cm) and three times
+# the bob (7.7 cm), and still read as stiffer. Size is not what makes it read.
+[reference.gait]
+stride_cm = 62
+hip_bob_cm = 2.6
+
 [checks]
 in_place = true  # planted feet glide back steadily; only slipping against that glide counts
 planted_slide_cm = 1.0

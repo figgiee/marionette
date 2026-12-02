@@ -561,7 +561,7 @@ def foot_slides(
     return out, [round(v, 2) for v in belt]
 
 
-GAIT_MEASURES = ("stride_cm", "hip_bob_cm", "swing_lift_cm")
+GAIT_MEASURES = ("stride_cm", "hip_bob_cm", "swing_lift_cm", "step_mismatch_cm")
 
 
 def gait_measures(tracks: dict[str, list[list[float]]], root: str | None) -> dict[str, float]:
@@ -569,8 +569,9 @@ def gait_measures(tracks: dict[str, list[list[float]]], root: str | None) -> dic
 
     ``stride_cm`` is the widest the two ankles get apart along the floor, ``hip_bob_cm`` how
     far the pelvis rises and falls, ``swing_lift_cm`` how far the weaker foot's ankle lifts
-    off its lowest height. A walk that keys every pose right can still read as a shuffle
-    when these are small, and at 400 px a figure's 8 cm bob is under 20 px.
+    off its lowest height. At 400 px a figure's 8 cm bob is under 20 px. ``step_mismatch_cm``
+    is the most one foot's path differs from the other's half a cycle later, mirrored: in a
+    three-quarter view the near and far step look different even when it is 0.
     """
     ankles = sorted(n for n in tracks if "foot" in n.lower())
     out: dict[str, float] = {}
@@ -581,6 +582,17 @@ def gait_measures(tracks: dict[str, list[list[float]]], root: str | None) -> dic
         )
         lifts = [max(p[1] for p in t) - min(p[1] for p in t) for t in (left, right)]
         out["swing_lift_cm"] = round(min(lifts), 1)
+        n = len(left) - 1  # the last frame of a loop repeats the first
+        if n >= 2 and n % 2 == 0:
+            # One step against the other, half a cycle on and mirrored across the midline.
+            mid = sum(p[0] for t in (left, right) for p in t[:n]) / (2 * n)
+            out["step_mismatch_cm"] = round(
+                max(
+                    ((a[0] + b[0] - 2 * mid) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2) ** 0.5
+                    for a, b in ((left[f], right[(f + n // 2) % n]) for f in range(n))
+                ),
+                1,
+            )
     if root and tracks.get(root):
         heights = [p[1] for p in tracks[root]]
         out["hip_bob_cm"] = round(max(heights) - min(heights), 1)
@@ -1003,8 +1015,17 @@ def judge_facts(scores: dict[str, Any]) -> list[str]:
         "hip_bob_cm": "the hips rise and fall {ai:g} cm",
         "swing_lift_cm": "the swinging foot's ankle lifts {ai:g} cm",
     }
+    mirrored = (
+        "the left and right steps are mirror images of each other to within {ai:g} cm, so a "
+        "difference between the two steps in the stills comes from the camera angle"
+    )
     facts = []
     for key, row in (scores.get("gait") or {}).items():
+        if key == "step_mismatch_cm":
+            same = row["ai"] <= 2.0  # under 5 px on a 400 px figure
+            text = mirrored if same else "the left and right steps differ by up to {ai:g} cm"
+            facts.append(text.format(ai=row["ai"]))
+            continue
         if key not in names:
             continue
         line = names[key].format(ai=row["ai"])

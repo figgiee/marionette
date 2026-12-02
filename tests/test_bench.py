@@ -434,7 +434,15 @@ def test_the_size_of_a_walk_is_measured_not_guessed_from_stills():
     walk = dict(_live_walks()["bezier_11keys"])
     walk["pelvis_MainPoint"] = [[0.0, 89.0 + 7.7 * (f % 24 == 12), 0.0] for f in range(49)]
     got = bench.gait_measures(walk, "pelvis_MainPoint")
-    assert got == {"stride_cm": 67.5, "swing_lift_cm": 10.6, "hip_bob_cm": 7.7}
+    assert got == {
+        "stride_cm": 67.5,
+        "swing_lift_cm": 10.6,
+        "step_mismatch_cm": 1.6,
+        "hip_bob_cm": 7.7,
+    }
+    # The AI in-between's two steps really do differ; mirrored Bezier keys do not.
+    uneven = bench.gait_measures(_live_walks()["ai_inbetween_5keys"], None)
+    assert uneven["step_mismatch_cm"] == 13.7
     assert bench.gait_measures({}, None) == {}
 
     task = {"reference": {"gait": {"stride_cm": 90.0}}}
@@ -456,6 +464,11 @@ def test_the_size_of_a_walk_is_measured_not_guessed_from_stills():
     assert "the hips rise and fall 7.7 cm" in facts
     assert "a planted foot slips at most 1.94 cm against the steady glide" in facts
     assert facts[-1] == "the last frame matches the first"
+    # Live: the judge called exact mirror keys "asymmetric steps" (near leg against far leg
+    # in a three-quarter view).
+    assert any("mirror images of each other to within 1.6 cm" in f for f in facts)
+    told = bench.judge_facts({"gait": bench.gait_against_tutorial({}, uneven)})
+    assert "the left and right steps differ by up to 13.7 cm" in told
     prompt = bench.judge_prompt({"title": "Walk", "brief": "walk"}, Path("a.png"), None, facts)
     assert "Measured on the AI take" in prompt and "rise and fall 7.7 cm" in prompt
     assert "Measured on the AI take" not in bench.judge_prompt(
@@ -511,3 +524,7 @@ def test_the_judge_reads_three_times_and_keeps_the_middle(monkeypatch, tmp_path)
 def test_the_walk_task_pairs_on_the_tutorials_left_heel_strike():
     task = bench.load_task("walk_cycle")
     assert task["reference"]["left_heel_strike_frac"] == 0.209
+    # The tutorial's own size, measured from its stills: smaller than our first takes.
+    assert task["reference"]["gait"] == {"stride_cm": 62, "hip_bob_cm": 2.6}
+    rows = bench.gait_against_tutorial(task, {"stride_cm": 62.8, "hip_bob_cm": 2.8})
+    assert rows["stride_cm"]["share"] == 1.01 and rows["hip_bob_cm"]["share"] == 1.08

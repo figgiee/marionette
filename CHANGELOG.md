@@ -118,6 +118,11 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   check: at 400 px a 7.7 cm hip bob is 18 px, and it was read as "flat". The walk task
   pairs on the tutorial's left heel strike, read off its stills
   (`left_heel_strike_frac = 0.209`).
+- The walk task carries the tutorial's own size, measured from silhouettes of its stills
+  (`[reference.gait]`: stride 62 cm, hip bob 2.6 cm). It is smaller than our takes were
+  (73 cm, 7.7 cm): size is not what the tutorial's walk has over ours. `gait` also has
+  `step_mismatch_cm` (one step against the other, mirrored), and the judge is told when the
+  steps are mirror images: it called exact mirror keys "asymmetric" in a three-quarter view.
 - Benchmark judge pages, second pass (found by checking the judge's remarks against
   measured data: it said "the loop pops" on a loop that closes to 0.00 cm):
   - The AI row is labelled with its own frame numbers. It carried the tutorial's
