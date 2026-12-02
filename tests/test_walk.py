@@ -134,7 +134,7 @@ def _eased_spline(xs, ys):
     return at
 
 
-def _walk_tracks(rest: str, frames: int, eased: bool) -> dict[str, list]:
+def _walk_tracks(rest: str, frames: int, eased: bool, style: str = "heel_strike") -> dict:
     """The walk's keys solved and filled in: straight lines between the keys, or the eased
     spline. Heels, balls and ankles of both feet, frame by frame."""
     points = json.loads((pt.DATA_DIR / f"{rest}_rest.json").read_text(encoding="utf-8"))
@@ -143,7 +143,7 @@ def _walk_tracks(rest: str, frames: int, eased: bool) -> dict[str, list]:
     def solve(pose):
         return {rig.from_rig(k): v for k, v in rig.solve(pose).items()}
 
-    keys = _keys(walk.walk_cycle(rig.r0, frames=frames, solve=solve))
+    keys = _keys(walk.walk_cycle(rig.r0, frames=frames, solve=solve, style=style))
     at = sorted(keys)
     fill = {}
     for field, first in keys[0].items():
@@ -457,3 +457,29 @@ def test_block_walk_cycle_says_when_a_contact_has_no_fulcrum(monkeypatch):
     monkeypatch.setattr(pt, "_call", Recorder(replies))
     out = rt.block_walk_cycle(rest_file="ue5_quinn", fingers=False)
     assert "ball_MainPoint_r has no FulcrumPoint behaviour" in out["warnings"][0]
+
+
+@pytest.mark.parametrize("frames", [32, 48])
+def test_the_tutorials_timing_lands_flat_and_keeps_the_back_foot_down(frames):
+    # Measured on every frame of the tutorial's video: the foot lands toes low and is flat at
+    # once, the back heel stays down until three frames after the other foot lands (of a
+    # 32-frame cycle) and the toe leaves about five frames after that.
+    rig, solve = _cascy()
+    plan = walk.walk_cycle(rig.r0, frames=frames, solve=solve, style="tutorial")
+    keys = _keys(plan)
+    contact = keys[0]
+    assert contact["foot_rot_l"] == [0, 0, 0] and contact["foot_rot_r"] == [0, 0, 0]
+    heel = rig.r0["foot_Self0Point_r"][1]
+    settle = solve(keys[min(f for f in keys if f > 0)])
+    assert settle["foot_Self0Point_r"][1] == pytest.approx(heel, abs=0.05)  # back heel down
+    # the spans run past the loop's end and go on from frame 0
+    half = frames // 2
+    assert plan["contacts"]["foot_MainPoint_l"] == [[0, round(27 * frames / 48)]]
+    assert plan["contacts"]["toe_MainPoint_r"] == [
+        [0, round(34 * frames / 48) - half],
+        [half, frames],
+    ]
+    found = _slip(_walk_tracks("cascy", frames, eased=True, style="tutorial"), frames)
+    assert found["worst_slip"]["cm"] < 0.8
+    with pytest.raises(ValueError, match="style"):
+        walk.walk_cycle(rig.r0, frames=frames, style="moonwalk")

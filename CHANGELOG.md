@@ -59,6 +59,13 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   belt's line scored 1.97 cm or 0.68 cm depending on a 0.02 cm difference at a height
   threshold, while the ball of the foot skated about 7 cm under them unmeasured. The
   recorded Bezier take that read 3 cm at the ankle reads 5.7 cm at the ball.
+- `block_walk_cycle(style="tutorial")`: the official tutorial's foot timing, measured on
+  every frame of its video, instead of the textbook heel strike (still the default). The
+  foot lands flat, the back heel stays down until just after the other foot lands and its
+  toe leaves about a fifth of a cycle later, so the swing is shorter and its passing and
+  reach keys come later. Contact spans that run past the loop's end go on from frame 0.
+  Under the eased in-between model its feet stay within 0.8 cm of the floor's glide at 24
+  to 64 frames.
 - `block_walk_cycle`'s arms drag behind the legs: they reach the end of their swing four
   frames after the heel strike at 32 frames (was on it), after the chest's twist. The forward
   swing is smaller (upper arm 25 degrees forward, 35 back, was 35 both ways) and the elbow

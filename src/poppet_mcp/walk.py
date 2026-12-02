@@ -80,6 +80,26 @@ CONTACT_RISE = 2.78
 # Supports for AutoPhysics, of the stance foot, in recipe frames. The ball's span starts when
 # the foot is flat: before that the ball is still coming down.
 CONTACT_SPANS = {"foot": (0, 18), "toe": (4, 24)}
+# The official tutorial's own timing, measured on every frame of its video (2026-12-02):
+# the foot comes down toes low and is flat at once, the heel stays down until three frames
+# after the other foot lands (u 27) and the toe leaves at u 34.5, so both feet carry the
+# body for about a fifth of the cycle after each landing. The swing is that much shorter,
+# so the passing and reach keys come later than in ``KEYS``. Same columns as ``KEYS``; a
+# swing foot of "flat" is still on the floor, flat.
+TUTORIAL_KEYS = (
+    (0, "contact", 1.5, 0.0, -5, 0, 15, -1.5, (0, 0), ("flat", -1.0, 0, 0)),
+    (2, "settle", 2.0, -0.4, -5, 1, 18, -2.5, (0, 0), ("flat", -1.0, 0, 0)),
+    (4, "down", 2.5, -0.7, -4, 2, 17, -2.0, (0, 0), ("ball", -1.0, 14, 12)),
+    (6, "roll", 2.6, -0.4, -3, 2.5, 13, -1.5, (0, 0), ("ball", -1.0, 28, 25)),
+    (8, "push-off", 2.75, 0.0, -2, 3, 9, -1.0, (0, 0), ("tip", -1.0, 40, 35)),
+    (16, "passing", 3.0, 1.8, 0, 4, 2, 0.0, (0, 0), (10.28, 1 / 28, 20, 0)),
+    (20, "reach", 2.0, 1.6, 3, 2, -10, 1.5, (0, 0), (5.28, 20 / 28, -8, 0)),
+)
+TUTORIAL_SPANS = {"foot": (0, 27), "toe": (0, 34)}
+STYLES = {
+    "heel_strike": (KEYS, CONTACT_SPANS),
+    "tutorial": (TUTORIAL_KEYS, TUTORIAL_SPANS),
+}
 LEAD_IN = (2, 1)
 PRIORITY = (0, 2)  # the contact and its settle key hold the stance feet through AutoPhysics
 
@@ -247,7 +267,7 @@ def ankle_over(d: Dims, part: str | None, pitch: float, toe: float = 0.0) -> tup
     Toes up over the heel carries the ankle back and a little up; heel up over the ball
     carries it forward and up. The toes bend at the ball, so only the tip feels ``toe``.
     """
-    if part is None:
+    if part in (None, "flat"):
         return (0.0, 0.0)
     turn = _rx(pitch)
     if part == "tip":
@@ -259,7 +279,12 @@ def ankle_over(d: Dims, part: str | None, pitch: float, toe: float = 0.0) -> tup
     return (float(flat[1] - turned[1]), float(flat[2] - turned[2]))
 
 
-def floor_step(d: Dims, half: float) -> tuple[float, float]:
+def _on(pitch: float) -> str | None:
+    """The part of a foot on the floor at this pitch: toes up stands on the heel."""
+    return "heel" if pitch < 0 else "ball" if pitch > 0 else None
+
+
+def floor_step(d: Dims, half: float, keys: tuple = KEYS) -> tuple[float, float]:
     """``(start, step)``: where a flat foot's ankle would be on the floor's line at the
     contact, ahead of the pelvis, and how far the floor travels in one step.
 
@@ -268,12 +293,12 @@ def floor_step(d: Dims, half: float) -> tuple[float, float]:
     the floor travels further in a step than the ankles are apart: by the heel's and the
     ball's reach under the pitched foot.
     """
-    front = ankle_over(d, "heel", KEYS[0][8][0])[1]
-    back = ankle_over(d, "ball", KEYS[0][9][2], KEYS[0][9][3])[1]
+    front = ankle_over(d, _on(keys[0][8][0]), keys[0][8][0])[1]
+    back = ankle_over(d, keys[0][9][0], keys[0][9][2], keys[0][9][3])[1]
     return half - front, 2 * half - front + back
 
 
-def lead_in(d: Dims, frames: int, before: int = 1) -> tuple:
+def lead_in(d: Dims, frames: int, before: int = 1, keys: tuple = KEYS) -> tuple:
     """A row for ``KEYS`` one frame before the next contact: the pose on the straight way
     from the last key ("up") to that contact.
 
@@ -288,7 +313,7 @@ def lead_in(d: Dims, frames: int, before: int = 1) -> tuple:
     mirror images.
     """
     u = CYCLE / 2 - before * CYCLE / frames
-    last, contact = KEYS[-1], KEYS[0]
+    last, contact = keys[-1], keys[0]
     k = (u - last[0]) / (CYCLE / 2 - last[0])
 
     def mix(a: float, b: float) -> float:
@@ -297,7 +322,7 @@ def lead_in(d: Dims, frames: int, before: int = 1) -> tuple:
     # The next contact is this step's first key mirrored: sway, yaw, roll and twist change
     # sign, the stance foot becomes that contact's back foot and the swing foot lands.
     back, landing = contact[9], contact[8]
-    lift = ankle_over(d, "heel", landing[0])[0] / (d.leg / CASCY_LEG_CM)
+    lift = ankle_over(d, _on(landing[0]), landing[0])[0] / (d.leg / CASCY_LEG_CM)
     return (
         u,
         "lead-in",
@@ -312,7 +337,7 @@ def lead_in(d: Dims, frames: int, before: int = 1) -> tuple:
     )
 
 
-def lead_out(frames: int) -> tuple | None:
+def lead_out(frames: int, keys: tuple = KEYS) -> tuple | None:
     """A row for ``KEYS`` one frame after the contact, on the way to the "settle" key, or
     None when that key is already there (it is at the tutorial's 32 frames).
 
@@ -320,7 +345,7 @@ def lead_out(frames: int) -> tuple | None:
     smooth curve through the contact key carries the heel about 1 cm forward on the frame
     after it lands. A slower walk has such a frame between the contact and the settle key.
     """
-    contact, settle = KEYS[0], KEYS[1]
+    contact, settle = keys[0], keys[1]
     u = CYCLE / frames
     if round(settle[0] * frames / CYCLE) <= 1:
         return None
@@ -339,32 +364,39 @@ def lead_out(frames: int) -> tuple | None:
     )
 
 
-def around_the_contact(d: Dims, frames: int) -> list[tuple]:
-    """``KEYS`` with the rows that hold the feet on the frames next to each contact."""
-    rows = [*KEYS, *(lead_in(d, frames, n) for n in LEAD_IN)]
-    after = lead_out(frames)
-    return sorted(rows + ([after] if after else []), key=lambda row: row[0])
+def around_the_contact(d: Dims, frames: int, keys: tuple = KEYS) -> list[tuple]:
+    """``keys`` with the rows that hold the feet on the frames next to each contact."""
+    rows = list(keys)
+    taken = {round(row[0] * frames / CYCLE) for row in rows}
+    after = lead_out(frames, keys)
+    # On a short cycle a key of the recipe may already sit on the frame next to the contact.
+    for row in [*(lead_in(d, frames, n, keys) for n in LEAD_IN), *([after] if after else [])]:
+        if round(row[0] * frames / CYCLE) not in taken:
+            rows.append(row)
+            taken.add(round(row[0] * frames / CYCLE))
+    return sorted(rows, key=lambda row: row[0])
 
 
-def _first_step(d: Dims, frames: int, stride: float, arm_swing: float, solve) -> dict[int, dict]:
+def _first_step(
+    d: Dims, frames: int, stride: float, arm_swing: float, solve, keys: tuple = KEYS
+) -> dict[int, dict]:
     s = d.leg / CASCY_LEG_CM
     half = HALF_STRIDE * d.leg * stride
     foot_x = FOOT_X * d.hip[0]
     cx, _, z0 = d.pelvis
     g = d.ankle_y
     contact_y = g + CONTACT_RISE * s + math.sqrt(max(d.leg**2 - half**2, 1.0))
-    start, step = floor_step(d, half)
+    start, step = floor_step(d, half, keys)
     rows = []
     for u0, label, sway, dy, yaw, roll, twist, c_roll, stance, swing in around_the_contact(
-        d, frames
+        d, frames, keys
     ):
         frame = round(u0 * frames / CYCLE)
         u = frame * CYCLE / frames  # the time this key really sits at
         world = yaw + twist
         # The stance foot: its heel on the floor while the toes are up, its ball while the
         # heel is up, the whole sole in between. The floor moves back at one steady speed.
-        part = "heel" if stance[0] < 0 else "ball" if stance[0] > 0 else None
-        up, fwd = ankle_over(d, part, stance[0], stance[1])
+        up, fwd = ankle_over(d, _on(stance[0]), stance[0], stance[1])
         planted = [cx + foot_x, g + up, z0 + start - step * u / 24 + fwd]
         if isinstance(swing[0], str):  # the other foot, still on the floor one step on
             up, fwd = ankle_over(d, swing[0], swing[2], swing[3])
@@ -430,8 +462,14 @@ def walk_cycle(
     stride: float = 1.0,
     arm_swing: float = 1.0,
     solve=None,
+    style: str = "heel_strike",
 ) -> dict[str, Any]:
     """One walk cycle on the spot, looping over frames 0 to ``frames``.
+
+    ``style``: "heel_strike" lands heel first with the toes up and lifts the back foot as
+    the front one lands, the textbook walk. "tutorial" has the official tutorial's timing:
+    the foot lands flat, the back heel stays down until just after the other foot lands
+    and the toe leaves about a fifth of a cycle after it.
 
     ``r0`` is a rest pose (``Rig.r0``) or ``Dims``. ``stride`` and ``arm_swing`` scale the
     step length and the arm's swing angle (1.0 is the tutorial's size). ``solve`` is the
@@ -450,9 +488,12 @@ def walk_cycle(
         )
     if not 0.3 <= stride <= 1.6:
         raise ValueError("stride is a share of the tutorial's step: 0.3 to 1.6")
+    if style not in STYLES:
+        raise ValueError(f"style must be one of {', '.join(STYLES)}")
+    keys, spans = STYLES[style]
     half_frames = frames // 2
-    first = _first_step(d, frames, stride, arm_swing, solve)
-    if len(first) != len(around_the_contact(d, frames)):
+    first = _first_step(d, frames, stride, arm_swing, solve, keys)
+    if len(first) != len(around_the_contact(d, frames, keys)):
         raise ValueError(f"{frames} frames is too short to hold the walk's keys apart")
     cx = d.pelvis[0]
 
@@ -476,10 +517,16 @@ def walk_cycle(
     def at(u: float) -> int:
         return round(u * frames / CYCLE)
 
+    def wrapped(a: int, b: int) -> list[list[int]]:
+        # A span that runs past the loop's end goes on from frame 0.
+        if b <= frames:
+            return [[a, b]]
+        return [[0, b - frames], [a, frames]]
+
     contacts = {}
-    for part, (a, b) in CONTACT_SPANS.items():
-        contacts[f"{part}_MainPoint_l"] = [[at(a), at(b)]]
-        contacts[f"{part}_MainPoint_r"] = [[at(a) + half_frames, at(b) + half_frames]]
+    for part, (a, b) in spans.items():
+        contacts[f"{part}_MainPoint_l"] = wrapped(at(a), at(b))
+        contacts[f"{part}_MainPoint_r"] = wrapped(at(a) + half_frames, at(b) + half_frames)
     priority = sorted({at(u) + off for u in PRIORITY for off in (0, half_frames)} | {frames})
     front, back = first[0]["pose"]["foot_l"], first[0]["pose"]["foot_r"]
     heights = [k["pose"]["pelvis"][1] for k in first.values()]
@@ -494,9 +541,9 @@ def walk_cycle(
             "hip_bob_cm": round(max(heights) - min(heights), 1),
             "pelvis_lowered_cm": round(float(first[0]["lowered"]), 2),
             # How far the floor travels in a step, and per frame: the walk's speed.
-            "floor_step_cm": round(floor_step(d, HALF_STRIDE * d.leg * stride)[1], 1),
+            "floor_step_cm": round(floor_step(d, HALF_STRIDE * d.leg * stride, keys)[1], 1),
             "floor_cm_per_frame": round(
-                floor_step(d, HALF_STRIDE * d.leg * stride)[1] / half_frames, 2
+                floor_step(d, HALF_STRIDE * d.leg * stride, keys)[1] / half_frames, 2
             ),
         },
     }

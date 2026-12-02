@@ -534,6 +534,7 @@ def block_walk_cycle(
     fingers: bool = True,
     contacts: bool = True,
     rest_file: str | None = None,
+    style: str = "heel_strike",
 ) -> dict:
     """Block a whole walk cycle on the spot in one call, sized to the open rig.
 
@@ -552,6 +553,11 @@ def block_walk_cycle(
     in-betweens ease to a stop at the clip's ends and a foot between the last two keys
     falls behind the floor. So there is no slip to clean, and ``fulcrum_motion_cleaning``
     must not be run on it (it stops the gliding feet).
+
+    ``style="tutorial"`` has the official tutorial's foot timing instead of the textbook
+    heel strike: the foot lands flat, the back heel stays down until just after the other
+    foot lands and its toe leaves about a fifth of a cycle later (measured frame by frame
+    on the tutorial's video), so both feet carry the body for a long moment after each step.
 
     ``stride`` scales the step and ``arm_swing`` the arm's angle (1.0 is the tutorial's).
     With ``contacts`` it also sets the foot and toe contacts and the AutoPhysics priority
@@ -573,7 +579,7 @@ def block_walk_cycle(
     def solve(pose: dict) -> dict:
         return {rig.from_rig(name): xyz for name, xyz in rig.solve(pose).items()}
 
-    plan = walk.walk_cycle(rig.r0, frames, stride, arm_swing, solve)
+    plan = walk.walk_cycle(rig.r0, frames, stride, arm_swing, solve, style=style)
     pt.block_poses(
         plan["poses"], reset_frames=int(frames) + 1, rest_file=rest_file, interpolation="BEZIER"
     )
@@ -583,6 +589,7 @@ def block_walk_cycle(
         "size": plan["size"],
         "rest_source": rest_source,
         "interpolation": "BEZIER",
+        "style": style,
     }
     if fingers:
         try:
