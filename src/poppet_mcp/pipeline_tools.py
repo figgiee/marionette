@@ -1072,6 +1072,7 @@ def render_frames(
 
 # Measurement and lint tools build on the helpers above.
 from poppet_mcp import (  # noqa: E402,F401
+    digest,
     motion_checks,
     pass_tools,
     rig_tools,

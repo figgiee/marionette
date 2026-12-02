@@ -1,0 +1,162 @@
+"""Reference and take digests: the whole motion as one chart, and comparing two of them."""
+
+from __future__ import annotations
+
+import json
+import math
+import shutil
+import subprocess
+
+import pytest
+
+from poppet_mcp import digest as dg
+
+FPS = 30.0
+
+
+def _jump(shift: int = 0, frames: int = 31) -> tuple[dict[str, list[list[float]]], list[int]]:
+    """Feet planted 0-10, airborne 11-19, landed 20-30 (shifted by ``shift`` frames)."""
+    tracks: dict[str, list[list[float]]] = {
+        "foot_MainPoint_l": [],
+        "foot_MainPoint_r": [],
+        "Center of Mass": [],
+        "pelvis_MainPoint": [],
+    }
+    for f in range(frames):
+        t = f - shift
+        if 11 <= t <= 19:
+            lift = 40 * math.sin(math.pi * (t - 10) / 10)
+        else:
+            lift = 0.0
+        crouch = -15 * math.exp(-((t - 8) ** 2) / 6) - 12 * math.exp(-((t - 22) ** 2) / 6)
+        z = 2.0 * max(0, t - 10) if t <= 20 else 20.0
+        tracks["foot_MainPoint_l"].append([10.0, 8.0 + lift, z])
+        tracks["foot_MainPoint_r"].append([-10.0, 8.0 + lift, z])
+        tracks["Center of Mass"].append([0.0, 95.0 + crouch + lift, z])
+        tracks["pelvis_MainPoint"].append([0.0, 100.0 + crouch + lift, z])
+    return tracks, list(range(frames))
+
+
+def _digest(shift: int = 0) -> dict:
+    tracks, frames = _jump(shift)
+    return dg.digest_tracks(
+        tracks,
+        frames,
+        FPS,
+        contact_points=["foot_MainPoint_l", "foot_MainPoint_r"],
+        com="Center of Mass",
+        root="pelvis_MainPoint",
+    )
+
+
+def test_sparkline_and_resample():
+    assert dg.sparkline([0, 1, 2, 3, 4, 5, 6, 7]) == "▁▂▃▄▅▆▇█"
+    assert dg.sparkline([3, 3, 3]) == "▁▁▁"
+    assert dg.resample([0.0, 10.0], 5) == [0.0, 2.5, 5.0, 7.5, 10.0]
+
+
+def test_spans_are_inclusive_runs():
+    flags = [True, True, False, True, False, False, True]
+    assert dg.spans(flags, list(range(7))) == [[0, 1], [3, 3], [6, 6]]
+
+
+def test_jump_digest_finds_the_airborne_phase_and_the_apex():
+    d = _digest()
+    assert d["airborne"], d["chart"]
+    first, last = d["airborne"][0]
+    assert 10 <= first <= 12 and 18 <= last <= 20
+    assert d["supports"][0]["support"] == "both feet"
+    h = d["com_height_cm"]
+    assert 14 <= h.index(max(h)) <= 16  # apex mid-flight
+    assert 0 in d["key_pose_candidates"] and 30 in d["key_pose_candidates"]
+    assert d["root_travel_cm"]["z"] == pytest.approx(20.0)
+    assert "airborne" in d["chart"] and "CoM height" in d["chart"]
+
+
+def test_side_and_limb_grouping():
+    labels = dg.support_labels({"foot_l": [True, False, False], "foot_r": [True, True, False]}, 3)
+    assert labels == ["both feet", "R foot", "airborne"]
+    groups = dg._group_by_limb(["foot_MainPoint_l", "toe_MainPoint_l", "hand_MainPoint_r"])
+    assert groups == {
+        "foot_l": ["foot_MainPoint_l", "toe_MainPoint_l"],
+        "hand_r": ["hand_MainPoint_r"],
+    }
+
+
+def test_a_take_matches_itself_and_a_late_take_fails_timing():
+    ref = _digest()
+    same = dg.compare(ref, _digest())
+    assert same["passed"] is True, same
+    late = dg.compare(ref, _digest(shift=4))
+    assert late["checks"]["key_poses_within_2_frames"] is False
+    assert late["support_agreement"] < same["support_agreement"]
+
+
+def test_image_folder_digest(tmp_path):
+    from PIL import Image, ImageDraw
+
+    clip = tmp_path / "clip"
+    clip.mkdir()
+    # A square that holds, moves fast, then holds again.
+    xs = [10] * 8 + [10 + 12 * i for i in range(1, 9)] + [106] * 8
+    for i, x in enumerate(xs):
+        img = Image.new("RGB", (160, 90), (30, 30, 30))
+        ImageDraw.Draw(img).rectangle([x, 30, x + 20, 50], fill=(240, 240, 240))
+        img.save(clip / f"f{i:03d}.png")
+    out = dg.digest_video(str(clip), frames=6, columns=3, out_dir=str(tmp_path / "out"))
+    assert (tmp_path / "out" / "sheet.png").exists()
+    assert len(out["stills"]) == 6
+    peak = out["peak_times_s"]
+    assert peak and all(8 / 24 - 0.1 <= t <= 16 / 24 + 0.1 for t in peak)
+    saved = json.loads((tmp_path / "out" / "digest.json").read_text(encoding="utf-8"))
+    assert saved["kind"] == "video" and saved["motion_energy"]
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+def test_video_digest(tmp_path):
+    video = tmp_path / "ref.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=2:size=320x180:rate=30",
+            "-pix_fmt",
+            "yuv420p",
+            str(video),
+        ],
+        check=True,
+    )
+    out = dg.digest_video(str(video), frames=8, out_dir=str(tmp_path / "out"))
+    assert out["duration_s"] == pytest.approx(2.0, abs=0.1)
+    assert out["source_fps"] == pytest.approx(30.0)
+    assert len(out["stills"]) == 8
+    assert (tmp_path / "out" / "sheet.png").exists()
+    assert "Clip 2" in out["chart"]
+
+
+def test_digest_take_samples_main_points(monkeypatch, tmp_path):
+    tracks, frames = _jump()
+    objects = [{"name": n} for n in tracks] + [{"name": "hand_MainPoint_r"}, {"name": "Box"}]
+    hand = [[30.0, 100.0, 0.0] for _ in frames]
+
+    def scall(command, **params):
+        assert command == "objects_list"
+        return {"objects": objects}
+
+    def sample(points, start, end, step):
+        data = dict(tracks, hand_MainPoint_r=hand)
+        return {p: data[p] for p in points}
+
+    monkeypatch.setattr(dg, "_scall", scall)
+    monkeypatch.setattr(dg, "_sample", sample)
+    out = dg.digest_take(0, 30, out_dir=str(tmp_path))
+    assert out["airborne"]
+    assert out["contacts"]["foot_l"] and out["contacts"]["hand_r"] == []  # the hand stays up
+    saved = json.loads((tmp_path / "digest.json").read_text(encoding="utf-8"))
+    assert len(saved["per_frame_support"]) == 31
+    compared = dg.compare_digests(str(tmp_path / "digest.json"), str(tmp_path / "digest.json"))
+    assert compared["passed"] is True

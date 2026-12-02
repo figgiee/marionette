@@ -33,8 +33,8 @@ class Toolset:
 
 TOOLSETS: dict[str, Toolset] = {
     "core": Toolset(
-        "The animation loop: link check, scene files, AutoPosing, contacts, physics pass, "
-        "lint, render, audit, export, the guide and API search.",
+        "The animation loop: link check, scene files, reference digests, AutoPosing, contacts, "
+        "physics pass, lint, render, audit, export, the guide and API search.",
         (
             "cascadeur_preflight",
             "get_scene_info",
@@ -55,6 +55,9 @@ TOOLSETS: dict[str, Toolset] = {
             "measure_motion",
             "physics_pass",
             "render_frames",
+            "digest_video",
+            "digest_take",
+            "compare_digests",
             "take_audit",
             "pass_status",
             "export_fbx",

@@ -7,7 +7,7 @@
 [![Version 1.1.1](https://img.shields.io/badge/version-1.1.1-green.svg)](CHANGELOG.md)
 
 Model Context Protocol server for [Cascadeur](https://cascadeur.com/) **2026.2.3+**.
-cascadeur-mcp gives Claude (or any MCP client) **91 typed tools**, grouped into toolsets, for character animation —
+cascadeur-mcp gives Claude (or any MCP client) **94 typed tools**, grouped into toolsets, for character animation —
 scene/rig inspection, sparse keyframes, AutoPosing, AutoPhysics, telemetry, layers,
 scene I/O, FBX, viewport capture, escape hatches — and drives Cascadeur through the
 **built-in MCP script server that ships with Cascadeur 2026.2**.
@@ -104,15 +104,20 @@ The tools are the hands; these give the model the knowledge to use them well.
   handshake: what AutoPosing, AutoPhysics and the cleanup tools do, the order to work in,
   and the rules that keep motion from looking stiff.
 - **`cascadeur_guide(topic)`** and the `cascadeur://guide/{topic}` resources: short
-  explainers for `workflow`, `autoposing`, `contacts` (fulcrums), `autophysics`,
+  explainers for `workflow`, `reference`, `autoposing`, `contacts` (fulcrums), `autophysics`,
   `collision`, `ik_fk`, `timing`, `api` and `troubleshooting`, each tied to the tools that
   act on it. Source: [`src/poppet_mcp/knowledge/`](src/poppet_mcp/knowledge/).
 - **`search_cascadeur_api(query)` → `get_cascadeur_api(name)`**: search the `.pyi` stubs
   Cascadeur 2026.2+ ships in `resources/scripts/stubs`, and Nekki's bundled Python for real
   usage, then read exact signatures. Reads the install on this PC, so it always matches
   your Cascadeur version; Cascadeur does not need to be running.
-- **Toolsets.** The model starts with the ~30 `core` tools (the animation loop) instead
-  of all 91. `list_toolsets` shows the rest (`blocking`, `physics`, `takes`, `layers`,
+- **Reference digests.** `digest_video` turns a reference video or image folder into one
+  numbered sheet of the whole clip plus a timing chart (holds, fastest moments);
+  `digest_take` does the same for motion in the scene (supports per frame, airborne spans,
+  key pose candidates, centre of mass curve, root travel); `compare_digests` scores a take
+  against a reference. The model reads the whole move at once and plans it before keying.
+- **Toolsets.** The model starts with the ~35 `core` tools (the animation loop) instead
+  of all 94. `list_toolsets` shows the rest (`blocking`, `physics`, `takes`, `layers`,
   `selection`, `scene`, `review`, `unreal`, `raw`) and `enable_toolset(name)` turns a set
   on mid-session. Set `CASCADEUR_MCP_TOOLSETS=all` to get every tool from the start.
 

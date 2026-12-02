@@ -16,7 +16,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 - `search_cascadeur_api` and `get_cascadeur_api`: search Cascadeur's shipped `.pyi` stubs
   and bundled scripts on this PC, then read exact signatures (`CASCADEUR_DIR` overrides
   the install location).
-- Toolsets: only the `core` set (~30 tools) is on at start; `list_toolsets` and
+- `digest_video`, `digest_take` and `compare_digests`, plus the `reference` guide: read a
+  reference video, image sequence, mocap or take whole (one numbered sheet, one timing
+  chart), plan the move from it, and score a take against it.
+- Toolsets: only the `core` set (~35 tools) is on at start; `list_toolsets` and
   `enable_toolset` turn on the rest and notify the client (`tools.listChanged`).
   `CASCADEUR_MCP_TOOLSETS=all` restores every tool at start.
 

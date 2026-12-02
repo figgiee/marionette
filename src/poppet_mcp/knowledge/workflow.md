@@ -15,6 +15,9 @@ ballistic flight) and the **cleanup tools** (foot sliding, collisions). Your job
    b. Cascadeur's video mocap or AI motion generation (`View.Inbetweening_RunMotionGeneration`);
    c. hand-blocked key poses (below).
    A clip you edit almost always looks better than motion invented from numbers.
+   With a reference (video, images, mocap), digest it whole first (`digest_video`,
+   `digest_take`) and write the plan for every key pose and contact. See
+   `cascadeur_guide("reference")`.
 3. **Block key poses, sparsely.** Key only the storytelling poses (contact, down, passing,
    up, anticipation, apex, landing), as whole-body poses. AutoPosing does not re-pose the
    body from a script, so read `cascadeur_guide("autoposing")` first. Then let Cascadeur's
@@ -31,7 +34,8 @@ ballistic flight) and the **cleanup tools** (foot sliding, collisions). Your job
    "collision_cleaning"])`, then `fulcrum_motion_cleaning` if feet still slide.
    See `cascadeur_guide("autophysics")` and `cascadeur_guide("collision")`.
 8. **Look at it.** `render_frames(... contact_sheet_every=...)` or `review_sheet`, from a side
-   and a three-quarter view. Numbers passing is not the same as motion reading well.
+   and a three-quarter view. Numbers passing is not the same as motion reading well. With a
+   reference, `digest_take` the result and `compare_digests` it against the reference.
 9. **Audit and export.** `take_audit`, `pass_status`, then `export_fbx` / `export_ue_clip`.
    Exports refuse until contacts, physics and an audit ran after the last edit.
 

@@ -18,17 +18,20 @@ Cascadeur does the hard parts with three engines. Direct them; don't replace the
 
 Work in this order:
 1. cascadeur_preflight. Save a copy of the scene before big edits.
-2. Start from real motion when you can (imported clip, mocap, motion generation).
+2. Start from real motion when you can (imported clip, mocap, motion generation). Given a
+   reference video, images or mocap, digest it whole first (digest_video, digest_take)
+   and plan every key pose and contact before touching a key.
 3. Block a few whole-body key poses, then fill between them with Cascadeur's AI
    (View.Inbetweening_RunMotionGeneration on an interval with 2+ keys). Don't key every
    controller on every frame; that is what makes motion stiff.
 4. Timing: BEZIER for motion, STEP only to review poses; FK keys for swinging limbs.
 5. setup_contacts for every hand/foot that carries weight, then lint_take.
-6. physics_pass, then render_frames with a contact sheet and look at it.
+6. physics_pass, then render_frames with a contact sheet and look at it. With a
+   reference, digest_take your result and compare_digests against the reference.
 7. take_audit, then export.
 
 Before using a feature you don't fully understand, read cascadeur_guide(topic):
-workflow, autoposing, contacts, autophysics, collision, ik_fk, timing, api,
+workflow, reference, autoposing, contacts, autophysics, collision, ik_fk, timing, api,
 troubleshooting. Before execute_csc_code, look the API up with search_cascadeur_api and
 get_cascadeur_api; never guess method names.
 
