@@ -1125,7 +1125,8 @@ def physics_pass(
     ``steps`` run in order from: ``autophysics_on`` (toggle AutoPhysics and its
     green preview), ``autophysics_snap`` (write the physics result into the
     animation), ``collision_cleaning``, ``fulcrum_motion_cleaning`` (Cascadeur's
-    FixFoot: removes hand and foot sliding inside fulcrum spans),
+    FixFoot: removes hand and foot sliding inside fulcrum spans by pinning them to the
+    world, so never on a walk in place, whose feet must glide back with the floor),
     ``freeze_physics`` (toggle frozen AutoPhysics) and ``autoposing``. Default:
     ``["autophysics_on", "autophysics_snap", "collision_cleaning"]``, the full pass.
 
