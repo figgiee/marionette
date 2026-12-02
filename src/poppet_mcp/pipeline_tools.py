@@ -291,7 +291,9 @@ def set_pose_keys(
 
     Writes every value inside one undoable scene modification and sets a key on
     every animation layer at each frame. ``reset_frames`` clears all existing keys
-    first and sets the clip length (use it when re-blocking a take from scratch).
+    first and sets the clip length in frames (use it when re-blocking a take from
+    scratch): ``reset_frames=49`` is frames 0-48, and the clip is never made shorter
+    than the last key. The reply's ``last_frame`` and ``clip_frames`` say what you got.
     A key past the end of the clip grows the clip to that frame first.
     ``interpolation`` sets the in-between type after each key: ``BEZIER`` (smooth,
     the default for blocking into motion), ``LINEAR`` or ``STEP`` (holds, for

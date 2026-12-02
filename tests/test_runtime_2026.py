@@ -524,3 +524,53 @@ def test_pose_keys_failure_says_which_point_and_frame():
     text = str(err.value)
     assert "flat_map::at key not found" in text
     assert "'hand_MainPoint' at frame 30" in text and "Nothing was keyed" in text
+
+
+@pytest.mark.parametrize("reset_frames", [48, 49])
+def test_reset_makes_a_clip_that_ends_on_the_last_key(reset_frames):
+    """reset_frames=48 with a key on 48 failed live; 49 left a spare unkeyed frame 49."""
+    scene, layer = _pose_scene(frames=1)
+    main, trimmer = MagicMock(name="main-editor"), MagicMock(name="trim-editor")
+
+    def update(title, callback):
+        model = MagicMock(name="model")
+        model.layers_editor.return_value = main
+        callback(model, MagicMock(), MagicMock())
+        return True
+
+    def with_session(title, callback):
+        model = MagicMock(name="model")
+        model.layers_editor.return_value = trimmer
+        callback(model, MagicMock(), MagicMock(), MagicMock())
+        return True
+
+    scene.modify_update.side_effect = update
+    scene.modify_with_session.side_effect = with_session
+    scene.layers_viewer.return_value.layer.return_value.key_frame_indices.return_value = []
+    keys = {"0": {"hand_MainPoint": [0, 1, 2]}, "48": {"hand_MainPoint": [0, 1, 2]}}
+    params = {"keys": keys, "reset": True, "frames": reset_frames}
+    out = _dispatchers._d_pose_keys_set(params, scene)
+    # One spare frame after the last key while keying, removed again afterwards.
+    assert main.set_section.call_args.args[1:] == (49, layer)
+    trimmer.unset_section.assert_called_once_with(49, layer)
+    trimmer.set_fixed_interpolation_or_key_if_need.assert_not_called()
+    assert out["last_frame"] == 48 and "trim_failed" not in out
+
+
+def test_reset_longer_than_the_last_key_keys_the_last_frame():
+    scene, layer = _pose_scene(frames=1)
+    trimmer = MagicMock(name="trim-editor")
+
+    def with_session(title, callback):
+        model = MagicMock(name="model")
+        model.layers_editor.return_value = trimmer
+        callback(model, MagicMock(), MagicMock(), MagicMock())
+        return True
+
+    scene.modify_with_session.side_effect = with_session
+    scene.layers_viewer.return_value.layer.return_value.key_frame_indices.return_value = []
+    params = {"keys": {"10": {"hand_MainPoint": [0, 1, 2]}}, "reset": True, "frames": 61}
+    out = _dispatchers._d_pose_keys_set(params, scene)
+    trimmer.set_fixed_interpolation_or_key_if_need.assert_called_once_with(layer, 60, True)
+    trimmer.unset_section.assert_called_once_with(61, layer)
+    assert out["last_frame"] == 60

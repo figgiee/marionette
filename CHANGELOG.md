@@ -92,6 +92,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   visible tab and for a hidden one. `close_spare_tabs` now saves every scene and lists the
   spare tabs. `POPPET_CLOSE_TABS=1` turns closing back on: one tab per call, never the
   visible one.
+- `reset_frames` on `set_pose_keys` / `block_poses` is the clip length in frames and the clip
+  always ends on a keyed frame. `reset_frames=48` with a key on frame 48 used to fail
+  ("flat_map::at key not found"), and `reset_frames=49` left a 50-frame clip with a spare
+  unkeyed frame.
 - A failed `set_pose_keys` names the step that failed (keying a point, keying the layers,
   updating the rig, interpolation), not just the last point it touched.
 - `set_pose_keys` and `block_poses` grow the clip before keying a frame past its end. On a
