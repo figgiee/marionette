@@ -1,21 +1,26 @@
 # Creating a Walk Cycle in Cascadeur [UPDATED] (official tutorial, 16:09; Cascadeur 2024.3).
 # Watched 2026-12-02 with digest_video. The tutorial blocks Cascy's steps with AutoPosing
-# controllers on 4-frame keys (24 frames per step), then runs AutoPhysics, and ends with
-# the finished walk looping on a 0-96 timeline (two cycles).
+# controllers on 4-frame keys (16 frames per step), then runs AutoPhysics, and ends with
+# the finished walk looping on a 0-96 timeline (three cycles of 32 frames at 30 fps).
+# The cycle length was first taken as 48 frames. Corrected 2026-12-02 from three readings:
+# the editor at 918 s selects frames 32-64 with the caption "The poses in keys 32 and 64 are
+# identical!", its time readout shows 0:00:02:04 at frame 64 (30 fps), the final playback
+# repeats every 1.056 s over 27 s, and stills at 30 a second show a heel strike every 15 to
+# 16 frames. Every walk made before that correction was 1.5 times slower than the tutorial.
 id = "walk_cycle"
 title = "Walk cycle"
 tutorial = "https://cascadeur.com/learn/tutorials"
 video = "https://www.youtube.com/watch?v=ymiWPjIhaqA"  # confirmed: "Creating a Walk Cycle in Cascadeur [UPDATED]"
 level = 1
 scene = "samples/Cascy.casc"
-frames = [0, 48]  # one cycle: two steps of 24 frames at 30 fps (the tutorial's final timeline 0-96 holds two)
+frames = [0, 32]  # one cycle: two steps of 16 frames at 30 fps (the tutorial's final timeline 0-96 holds three)
 # The final playback is seen from the front three-quarter, walking in place. Read on the
 # judge pages of five takes: "three_quarter" showed the AI row mirrored against the
 # tutorial, so the task uses the view from the other side.
 camera = "three_quarter_right"
 brief = """
 Make Cascy walk in place, as the tutorial does: one full walk cycle, a left step and a right
-step of 24 frames each, that loops cleanly with the last frame matching the first. The body
+step of 16 frames each, that loops cleanly with the last frame matching the first. The body
 stays over the same spot, and each planted foot glides straight back at one steady speed,
 like on a treadmill; a planted foot must not slip against that steady glide. A relaxed,
 natural adult walk: heel strike, weight settling onto the front foot, passing pose with the
@@ -30,13 +35,13 @@ arcs, a little hip and shoulder counter-rotation, the head steady.
 result_range_s = [942.0, 968.9]  # the finished walk looping uninterrupted, grey render, no UI
 source_range_s = ""  # the tutorial animates from poses, not from a reference clip
 loops = true  # prepare cuts one cycle from the start; the comparison lines up the phase
-# Where in that one cycle (0 to 1) the character's own left heel strikes the floor. With it
-# the judge's pages pair the take with the tutorial stride for stride; without it the pairing
-# is a rough guess from the motion curves. Read off the 24 reference stills: the camera
-# sees the character's right-front side, so the near leg is the right one; the far (left)
-# leg has just planted in front on still 6 of 24 (0.34 s into the 1.63 s cycle), and the
-# near leg plants half a cycle later, on stills 17-18. Good to one still (0.04).
-left_heel_strike_frac = 0.209
+# One cycle as the video plays it, measured over the 27 s of playback: 1% faster than the
+# 32 frames at 30 fps (1.067 s) on the tutorial's timeline, because it is a screen recording.
+loop_s = 1.056
+# left_heel_strike_frac (where in that one cycle, 0 to 1, the character's own left heel
+# strikes the floor) pairs the judge's pages stride for stride; without it the pairing is a
+# rough guess from the motion curves. The earlier value, 0.209, was read off a 1.63 s cut
+# that held three steps and is not valid for this cut. To be read off the new stills.
 
 # The size of the tutorial's walk on Cascy, in cm. Measured 2026-12-02 from silhouettes of
 # the 24 reference stills against renders of our own takes in the task camera, as ratios of
