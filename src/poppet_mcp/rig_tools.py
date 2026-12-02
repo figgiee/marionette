@@ -427,6 +427,20 @@ def finger_controllers(names: list[str]) -> dict[str, str]:
     return out
 
 
+def shipped_finger_rest(rig: dict[str, str]) -> str | None:
+    """The shipped rest pose that fits a rig's finger naming, or None.
+
+    Unreal-named rigs get ``ue5_quinn``; Cascadeur's own naming (``f_index1_Box_l``, the
+    Cascy sample) gets ``cascy`` when that file ships.
+    """
+    if all(actual == name for name, actual in rig.items()):
+        return "ue5_quinn"
+    if all(actual.lower().startswith("f_") for actual in rig.values()):
+        if (pt.DATA_DIR / "cascy_fingers_rest.json").exists():
+            return "cascy"
+    return None
+
+
 def _rig_fingers(wanted: list[str]) -> dict[str, str]:
     """``wanted`` (this module's names) mapped to the open rig's controllers, or an error
     that says what the rig calls its fingers."""
@@ -468,20 +482,22 @@ def pose_fingers(
     or Cascadeur's (``f_index1_Box_l``, the Cascy sample). Local Z flexes (positive
     closes), local Y spreads.
 
-    Angles are measured from an open rest hand. ``rest_file="auto"`` uses the shipped
-    ``ue5_quinn`` rest pose on an Unreal-named rig, and on any other rig applies the
-    angles on top of the hand at ``base_frame`` (so ``base_frame`` should hold the
-    untouched rest hand). Name a rest pose captured with ``capture_finger_rest`` to use
-    that, or pass ``None`` to always build on ``base_frame``.
+    Angles are measured from an open rest hand. ``rest_file="auto"`` uses a shipped rest
+    pose when one fits the rig's finger names, and otherwise adds the angles to the hand
+    as it is on ``base_frame``. That frame must hold the untouched rest hand: once it
+    has a ``pose_fingers`` key, later calls stack on top of it. For several keys on such
+    a rig, run ``capture_finger_rest`` on the untouched rig once and pass its file as
+    ``rest_file``; ``measured_from`` in the reply says which was used.
 
     A hand left in the rest pose through a whole shot reads as a stiff paddle: give a
-    walk or run ``relaxed`` at least, a little tighter as the arm swings forward.
+    walk or run a relaxed curl, a little tighter as the arm swings forward. The presets
+    were tuned on an Unreal mannequin; on Cascy ``relaxed`` is still too open, and
+    ``curl=[20, 25, 15], thumb=[12, 8, 5]`` reads as a relaxed hand.
     """
     keys = finger_keys(side, preset, curl, thumb, spread, per_finger)
     rig = _rig_fingers(list(keys))
-    unreal_names = all(rig[n] == n for n in keys)
     if rest_file == "auto":
-        rest_file = "ue5_quinn" if unreal_names else None
+        rest_file = shipped_finger_rest(rig)
     named = {rig[n]: v for n, v in keys.items()}
     params: dict[str, Any] = {
         "keys": {str(int(f)): named for f in frames},
@@ -496,6 +512,12 @@ def pose_fingers(
     result = pt._scall("local_rotation_keys_set", **params)
     result["controllers"] = len(keys)
     result["measured_from"] = rest_file or f"the hand at frame {base_frame}"
+    if not rest_file:
+        result["note"] = (
+            f"The angles were added to the hand as it is on frame {base_frame}. If that frame "
+            "already holds a pose_fingers key, the curl stacks: run capture_finger_rest on the "
+            "untouched rig once and pass its file as rest_file to make every key absolute."
+        )
     return result
 
 
