@@ -45,7 +45,9 @@ def test_the_walk_on_cascy_keeps_the_hand_run_takes_poses():
     # air) and the back ankle 6.8 up over its ball.
     plan = walk.walk_cycle(walk.CASCY)
     keys = _keys(plan)
-    assert sorted(keys) == [0, 2, 4, 8, 12, 18, 24, 26, 28, 32, 36, 42, 48]
+    # ... plus the keys that hold the feet on the frames next to each contact: one after
+    # it (a slower walk has a frame between the contact and the settle key) and two before.
+    assert sorted(keys) == [0, 1, 2, 4, 8, 12, 18, 22, 23, 24, 25, 26, 28, 32, 36, 42, 46, 47, 48]
     z = walk.CASCY.pelvis[2]
     assert keys[0]["pelvis"] == pytest.approx([1.5, 93.27, z], abs=0.02)
     assert keys[0]["foot_l"] == pytest.approx([13.0, 12.03, z + 28], abs=0.02)
@@ -99,7 +101,8 @@ def test_what_is_on_the_floor_rides_it_at_one_speed(frames):
     flat = [f for f in stance if keys[f]["foot_rot_l"][1] == 0]
     on_the_floor("foot_Self0Point_l", [f for f in stance if f <= flat[-1]])
     on_the_floor("toe_MainPoint_l", [f for f in stance if f >= flat[0]])
-    on_the_floor("toe_DirectionPoint_l", [*flat, half, half + stance[1]])
+    settle = next(p["frame"] for p in plan["poses"] if p["label"] == "settle L")
+    on_the_floor("toe_DirectionPoint_l", [*flat, half, half + settle])
     # the ankle itself is not on that line: behind it over the heel, ahead of it over the ball
     ankle = {f: keys[f]["foot_l"][2] + per_frame * f for f in stance}
     assert ankle[flat[0]] - ankle[0] > 4 and ankle[half] - ankle[flat[0]] > 6
@@ -109,13 +112,31 @@ def test_what_is_on_the_floor_rides_it_at_one_speed(frames):
     assert keys[0]["foot_r"][2] == pytest.approx(z - 28, abs=0.1)
 
 
-@pytest.mark.parametrize(("rest", "frames"), [("cascy", 32), ("cascy", 48), ("ue5_quinn", 32)])
-def test_the_walk_passes_the_slip_check_it_will_be_scored_by(rest, frames):
-    # The keys solved, in-betweens taken as straight lines between them, and read by the
-    # digest the benchmark's sliding check uses. (Cascadeur's Bezier in-betweens are not
-    # straight lines; this guards the keys.)
-    from poppet_mcp import digest as dg
+def _eased_spline(xs, ys):
+    """A cubic spline through the keys that starts and ends at rest: what Cascadeur's Bezier
+    in-betweens did to take E17 (it gives that take's measured slip to 0.1 cm)."""
+    xs, ys = np.asarray(xs, float), np.asarray(ys, float)
+    n, h = len(xs), np.diff(xs)
+    a, b = np.zeros((n, n)), np.zeros_like(ys)
+    for i in range(1, n - 1):
+        a[i, i - 1 : i + 2] = h[i - 1], 2 * (h[i - 1] + h[i]), h[i]
+        b[i] = 3 * ((ys[i + 1] - ys[i]) / h[i] - (ys[i] - ys[i - 1]) / h[i - 1])
+    a[0, :2], b[0] = (2 * h[0], h[0]), 3 * (ys[1] - ys[0]) / h[0]
+    a[-1, -2:], b[-1] = (h[-1], 2 * h[-1]), -3 * (ys[-1] - ys[-2]) / h[-1]
+    c = np.linalg.solve(a, b.reshape(n, -1)).reshape(b.shape)
 
+    def at(x):
+        i = min(max(int(np.searchsorted(xs, x, side="right")) - 1, 0), n - 2)
+        t = x - xs[i]
+        slope = (ys[i + 1] - ys[i]) / h[i] - h[i] * (2 * c[i] + c[i + 1]) / 3
+        return ys[i] + slope * t + c[i] * t * t + (c[i + 1] - c[i]) / (3 * h[i]) * t**3
+
+    return at
+
+
+def _walk_tracks(rest: str, frames: int, eased: bool) -> dict[str, list]:
+    """The walk's keys solved and filled in: straight lines between the keys, or the eased
+    spline. Heels, balls and ankles of both feet, frame by frame."""
     points = json.loads((pt.DATA_DIR / f"{rest}_rest.json").read_text(encoding="utf-8"))
     rig = Rig(points.get("points", points))
 
@@ -124,25 +145,68 @@ def test_the_walk_passes_the_slip_check_it_will_be_scored_by(rest, frames):
 
     keys = _keys(walk.walk_cycle(rig.r0, frames=frames, solve=solve))
     at = sorted(keys)
+    fill = {}
+    for field, first in keys[0].items():
+        ys = [np.atleast_1d(np.asarray(keys[k][field], float)) for k in at]
+        if eased:
+            fill[field] = _eased_spline(at, ys)
+        else:
+            fill[field] = lambda f, ys=ys: np.array(
+                [np.interp(f, at, [y[j] for y in ys]) for j in range(len(ys[0]))]
+            )
     names = [f"{part}_{side}" for side in "lr" for part in ("foot_MainPoint", "foot_Self0Point")]
     names += ["toe_MainPoint_l", "toe_MainPoint_r"]
     tracks = {n: [] for n in names}
     for f in range(frames + 1):
-        a, b = max(k for k in at if k <= f), min(k for k in at if k >= f)
-        t = 0 if a == b else (f - a) / (b - a)
         pose = {
-            k: [x + (y - x) * t for x, y in zip(v, keys[b][k])]
-            if isinstance(v, list)
-            else v + (keys[b][k] - v) * t
-            for k, v in keys[a].items()
+            field: [float(v) for v in fill[field](f)]
+            if isinstance(first, list)
+            else float(fill[field](f)[0])
+            for field, first in keys[0].items()
         }
         got = solve(pose)
         for n in names:
             tracks[n].append(got[n])
-    d = dg.digest_tracks(tracks, list(range(frames + 1)), 30.0, contact_points=names, in_place=True)
+    return tracks
+
+
+def _slip(tracks: dict[str, list], frames: int) -> dict:
+    from poppet_mcp import digest as dg
+
+    d = dg.digest_tracks(
+        tracks, list(range(frames + 1)), 30.0, contact_points=list(tracks), in_place=True
+    )
     assert "airborne" not in d["per_frame_support"]
-    assert d["in_place"]["cm_per_frame"][1] == pytest.approx(-2 * d_step(rig, frames), abs=0.02)
-    assert d["in_place"]["worst_slip"]["cm"] < 0.5
+    return d["in_place"]
+
+
+@pytest.mark.parametrize(("rest", "frames"), [("cascy", 32), ("cascy", 48), ("ue5_quinn", 32)])
+def test_the_walk_passes_the_slip_check_it_will_be_scored_by(rest, frames):
+    # The keys solved, in-betweens taken as straight lines between them, and read by the
+    # digest the benchmark's sliding check uses. This guards the keys.
+    points = json.loads((pt.DATA_DIR / f"{rest}_rest.json").read_text(encoding="utf-8"))
+    rig = Rig(points.get("points", points))
+    found = _slip(_walk_tracks(rest, frames, eased=False), frames)
+    assert found["cm_per_frame"][1] == pytest.approx(-2 * d_step(rig, frames), abs=0.02)
+    assert found["worst_slip"]["cm"] < 0.5
+
+
+@pytest.mark.parametrize(
+    ("rest", "frames"), [("cascy", 32), ("cascy", 48), ("cascy", 30), ("ue5_quinn", 32)]
+)
+def test_the_feet_stay_on_the_floor_through_in_betweens_that_ease_at_the_clips_ends(rest, frames):
+    # Cascadeur's Bezier in-betweens bring everything to rest at the clip's first and last
+    # key. The keys next to each contact leave them no frame to do it on.
+    assert _slip(_walk_tracks(rest, frames, eased=True), frames)["worst_slip"]["cm"] < 0.8
+
+
+def test_without_the_keys_before_the_contact_the_last_push_off_slips(monkeypatch):
+    # Take E17, live: last keys at 28 and 32, the right ball 1.5 to 2.7 cm behind the floor
+    # on frames 29 to 31 and 3.68 cm of slip in the digest; the left ball, mid-clip, 0.45.
+    monkeypatch.setattr(walk, "LEAD_IN", ())
+    worst = _slip(_walk_tracks("cascy", 32, eased=True), 32)["worst_slip"]
+    assert worst["point"] == "toe_MainPoint_r" and worst["span"][1] == 31
+    assert worst["cm"] == pytest.approx(3.7, abs=0.3)
 
 
 def d_step(rig, frames):
@@ -223,7 +287,7 @@ def test_a_leg_is_never_asked_to_reach_past_its_length():
 def test_fingers_close_as_the_hand_comes_forward():
     plan = walk.walk_cycle(walk.CASCY)
     at = {(f["frame"], f["side"]): f["per_finger"] for f in plan["fingers"]}
-    assert len(at) == 26
+    assert len(at) == 38
     # frame 0: the right hand is in front, the left behind; half a cycle later they swap
     assert at[(0, "r")]["middle"] == [26.9, 31.9, 20.0]
     assert at[(0, "l")]["middle"] == [13.1, 18.1, 10.0]
@@ -265,7 +329,7 @@ def test_block_walk_cycle_does_the_whole_setup_in_order(monkeypatch):
     assert "upperarm_MainPoint_l" in keyed["keys"]["0"]  # the rig's own (Unreal) names
     # both hands on every key, in one call, measured from the shipped open hand
     fingers = [p for c, p in rec.calls if c == "local_rotation_keys_set"]
-    assert len(fingers) == 1 and len(fingers[0]["keys"]) == 13
+    assert len(fingers) == 1 and len(fingers[0]["keys"]) == 19
     assert len(fingers[0]["keys"]["0"]) == 30 and len(fingers[0]["base_quaternions"]) == 30
     assert out["fingers"]["measured_from"] == "ue5_quinn"
     # contacts under the rig's names, then the priority frames on the centre of mass
@@ -294,7 +358,10 @@ def test_block_walk_cycle_keeps_going_on_a_rig_without_finger_controllers(monkey
     monkeypatch.setattr(pt, "_call", rec)
     out = rt.block_walk_cycle(rest_file="ue5_quinn", frames=24, contacts=False)
     assert "no finger controller" in out["fingers"]["skipped"]
-    assert sorted(out["key_frames"]) == [0, 1, 2, 4, 6, 9, 12, 13, 14, 16, 18, 21, 24]
+    assert sorted(out["key_frames"]) == [
+        *(0, 1, 2, 4, 6, 9, 10, 11),
+        *(12, 13, 14, 16, 18, 21, 22, 23, 24),
+    ]
     assert not [c for c, _ in rec.calls if c in ("fulcrum_spans_set", "behaviour_set")]
     assert (
         out["next"].startswith("setup_contacts")
@@ -318,7 +385,10 @@ def test_block_walk_cycle_defaults_to_the_tutorials_pace(monkeypatch):
     monkeypatch.setattr(pt, "_call", rec)
     out = rt.block_walk_cycle(rest_file="ue5_quinn")
     assert out["frames"] == [0, walk.TUTORIAL_FRAMES] == [0, 32]
-    assert sorted(out["key_frames"]) == [0, 1, 3, 5, 8, 12, 16, 17, 19, 21, 24, 28, 32]
+    assert sorted(out["key_frames"]) == [
+        *(0, 1, 3, 5, 8, 12, 14, 15),
+        *(16, 17, 19, 21, 24, 28, 30, 31, 32),
+    ]
     assert rec.calls[0][1]["frames"] == 33
     spans = next(p for c, p in rec.calls if c == "fulcrum_spans_set")["spans"]
     assert spans["ball_MainPoint_l"] == [[3, 16]] and spans["foot_MainPoint_r"] == [[16, 28]]

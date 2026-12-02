@@ -59,6 +59,14 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   belt's line scored 1.97 cm or 0.68 cm depending on a 0.02 cm difference at a height
   threshold, while the ball of the foot skated about 7 cm under them unmeasured. The
   recorded Bezier take that read 3 cm at the ankle reads 5.7 cm at the ball.
+- `block_walk_cycle` keys the two frames before each contact (17 keys at 32 frames, was
+  13), and the frame after it on walks slow enough to have one before the settle key.
+  Cascadeur's Bezier in-betweens ease everything to a stop at the clip's first and last
+  key: live, with the last keys at 28 and 32, the ball of the pushing-off foot fell 1.5 to
+  2.7 cm behind the floor on frames 29 to 31 (3.68 cm of slip), while the other step's
+  ball, mid-clip, stayed within 0.45 cm. A cubic spline through the keys with zero speed
+  at both ends reproduces that take to 0.1 cm and is now a test: it predicts under 0.7 cm
+  with the new keys at 24 to 64 frames. The posing guide says the same for any loop.
 - Benchmark: the sliding-feet hard check of a walk in place reads the heel and the ball
   as the digest does, with the floor speed measured under a flat foot. It still read the
   ankles with its own estimate: live, on a walk whose heel rode the floor within 0.12 cm

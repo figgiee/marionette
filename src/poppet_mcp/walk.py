@@ -66,6 +66,7 @@ CONTACT_RISE = 2.78
 # Supports for AutoPhysics, of the stance foot, in recipe frames. The ball's span starts when
 # the foot is flat: before that the ball is still coming down.
 CONTACT_SPANS = {"foot": (0, 18), "toe": (4, 24)}
+LEAD_IN = (2, 1)
 PRIORITY = (0, 2)  # the contact and its settle key hold the stance feet through AutoPhysics
 
 
@@ -253,6 +254,79 @@ def floor_step(d: Dims, half: float) -> tuple[float, float]:
     return half - front, 2 * half - front + back
 
 
+def lead_in(d: Dims, frames: int, before: int = 1) -> tuple:
+    """A row for ``KEYS`` one frame before the next contact: the pose on the straight way
+    from the last key ("up") to that contact.
+
+    Cascadeur's Bezier in-betweens run through the keys as one smooth curve that starts and
+    ends at rest: at the clip's first and last key everything eases to a stop. Measured
+    live (take E17, 32 frames) with the last keys at 28 and 32, the ball of the pushing-off
+    foot fell 1.5 to 2.7 cm behind the floor on frames 29 to 31 while the same frames of
+    the other step, mid-clip, stayed within 0.45 cm. A cubic spline through the keys with
+    zero speed at both ends reproduces those numbers to 0.1 cm. With a key on the frame
+    before the loop's last one there is no in-between left to ease, as there is none after
+    frame 0 (the "settle" key follows it closely). Both steps get the key, so they stay
+    mirror images.
+    """
+    u = CYCLE / 2 - before * CYCLE / frames
+    last, contact = KEYS[-1], KEYS[0]
+    k = (u - last[0]) / (CYCLE / 2 - last[0])
+
+    def mix(a: float, b: float) -> float:
+        return a + (b - a) * k
+
+    # The next contact is this step's first key mirrored: sway, yaw, roll and twist change
+    # sign, the stance foot becomes that contact's back foot and the swing foot lands.
+    back, landing = contact[9], contact[8]
+    lift = ankle_over(d, "heel", landing[0])[0] / (d.leg / CASCY_LEG_CM)
+    return (
+        u,
+        "lead-in",
+        mix(last[2], -contact[2]),
+        mix(last[3], contact[3]),
+        mix(last[4], -contact[4]),
+        mix(last[5], -contact[5]),
+        mix(last[6], -contact[6]),
+        mix(last[7], -contact[7]),
+        (mix(last[8][0], back[2]), mix(last[8][1], back[3])),
+        (mix(last[9][0], lift), mix(last[9][1], 1.0), mix(last[9][2], landing[0]), 0),
+    )
+
+
+def lead_out(frames: int) -> tuple | None:
+    """A row for ``KEYS`` one frame after the contact, on the way to the "settle" key, or
+    None when that key is already there (it is at the tutorial's 32 frames).
+
+    The swing foot comes forward fast and the planted foot goes back with the floor, so a
+    smooth curve through the contact key carries the heel about 1 cm forward on the frame
+    after it lands. A slower walk has such a frame between the contact and the settle key.
+    """
+    contact, settle = KEYS[0], KEYS[1]
+    u = CYCLE / frames
+    if round(settle[0] * frames / CYCLE) <= 1:
+        return None
+    k = u / settle[0]
+
+    def mix(a: float, b: float) -> float:
+        return a + (b - a) * k
+
+    back = contact[9] if k <= 0.5 else settle[9]
+    return (
+        u,
+        "lead-out",
+        *(mix(contact[i], settle[i]) for i in range(2, 8)),
+        (mix(contact[8][0], settle[8][0]), mix(contact[8][1], settle[8][1])),
+        (back[0], back[1], mix(contact[9][2], settle[9][2]), mix(contact[9][3], settle[9][3])),
+    )
+
+
+def around_the_contact(d: Dims, frames: int) -> list[tuple]:
+    """``KEYS`` with the rows that hold the feet on the frames next to each contact."""
+    rows = [*KEYS, *(lead_in(d, frames, n) for n in LEAD_IN)]
+    after = lead_out(frames)
+    return sorted(rows + ([after] if after else []), key=lambda row: row[0])
+
+
 def _first_step(d: Dims, frames: int, stride: float, arm_swing: float, solve) -> dict[int, dict]:
     s = d.leg / CASCY_LEG_CM
     half = HALF_STRIDE * d.leg * stride
@@ -262,7 +336,9 @@ def _first_step(d: Dims, frames: int, stride: float, arm_swing: float, solve) ->
     contact_y = g + CONTACT_RISE * s + math.sqrt(max(d.leg**2 - half**2, 1.0))
     start, step = floor_step(d, half)
     rows = []
-    for u0, label, sway, dy, yaw, roll, twist, c_roll, stance, swing in KEYS:
+    for u0, label, sway, dy, yaw, roll, twist, c_roll, stance, swing in around_the_contact(
+        d, frames
+    ):
         frame = round(u0 * frames / CYCLE)
         u = frame * CYCLE / frames  # the time this key really sits at
         world = yaw + twist
@@ -357,7 +433,7 @@ def walk_cycle(
         raise ValueError("stride is a share of the tutorial's step: 0.3 to 1.6")
     half_frames = frames // 2
     first = _first_step(d, frames, stride, arm_swing, solve)
-    if len(first) != len(KEYS):
+    if len(first) != len(around_the_contact(d, frames)):
         raise ValueError(f"{frames} frames is too short to hold the walk's keys apart")
     cx = d.pelvis[0]
 

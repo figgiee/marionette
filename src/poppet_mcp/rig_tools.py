@@ -545,8 +545,11 @@ def block_walk_cycle(
     relaxed fingers that close as the hand comes forward. In-betweens are Bezier. The
     floor moves back under the walk at one steady speed (``size.floor_cm_per_frame``) and
     each foot is placed by the part that touches it: the heel from the strike until the foot
-    is flat, then the ball while the heel lifts, then the toe tip. So there is no slip to
-    clean, and ``fulcrum_motion_cleaning`` must not be run on it (it stops the gliding feet).
+    is flat, then the ball while the heel lifts, then the toe tip. The two frames before
+    each contact are keyed too (and the one after it on a slower walk), because Bezier
+    in-betweens ease to a stop at the clip's ends and a foot between the last two keys
+    falls behind the floor. So there is no slip to clean, and ``fulcrum_motion_cleaning``
+    must not be run on it (it stops the gliding feet).
 
     ``stride`` scales the step and ``arm_swing`` the arm's angle (1.0 is the tutorial's).
     With ``contacts`` it also sets the foot and toe contacts and the AutoPhysics priority

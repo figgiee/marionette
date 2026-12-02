@@ -98,6 +98,17 @@ range is the size of the official tutorial's walk.
 4. If the pass opened the loop, fix the keys and run the pass again. Do not re-key the last
    frame after the final pass: that edit makes the pass out of date, and exports refuse.
 
+**Bezier in-betweens ease to a stop at the clip's first and last key.** Cascadeur runs one
+smooth curve through the keys, and at both ends of the clip it starts and ends at rest. A
+loop does not stop there, so whatever lies between the last two keys falls behind: on a
+32-frame walk with its last keys at 28 and 32, the ball of the pushing-off foot was 1.5 to
+2.7 cm behind the floor on frames 29 to 31, while the same frames of the other step, in
+the middle of the clip, stayed within 0.45 cm (measured; a cubic spline through the keys
+with zero speed at both ends gives the same numbers to 0.1 cm). **Key the frame next to
+each end as well** (frame 1, and the frame before the last, better the two before it),
+with the pose the motion has there: then no in-between is left to ease. `block_walk_cycle`
+does this at every contact.
+
 ## Fewer keys, and what fills between them
 
 Nine to eleven keys a cycle (contact, down, mid-swing, passing, up, twice) read better
