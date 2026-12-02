@@ -92,6 +92,7 @@ def tabs(monkeypatch):
         [["mine", ""], ["walk-v01.casc", "/w/walk-v01.casc"], ["T1.casc", "/r/T1.casc"]], "T1.casc"
     )
     monkeypatch.setattr(srv, "_connection", lambda: fake)
+    monkeypatch.setenv("POPPET_CLOSE_TABS", "1")
     return fake, srv
 
 
@@ -115,8 +116,21 @@ def test_close_tab_shows_another_tab_before_closing_the_visible_one(tabs):
     assert switch < remove  # two separate calls, the switch first
 
 
+def test_tabs_are_not_closed_from_a_script_by_default(tabs, monkeypatch):
+    fake, srv = tabs
+    monkeypatch.delenv("POPPET_CLOSE_TABS")
+    out = srv.close_spare_tabs()
+    assert out["closed"] == [] and out["spare"] == ["mine", "walk-v01.casc"]
+    assert "POPPET_CLOSE_TABS=1" in out["note"]
+    assert srv.close_tab(name="mine") == {"closed": False, "why": srv.CLOSING_OFF}
+    assert not any("remove_application_scene" in c for c in fake.codes)
+    assert len(fake.tabs) == 3
+
+
 def test_close_tab_leaves_the_only_tab_open(monkeypatch):
     from poppet_mcp import server as srv
+
+    monkeypatch.setenv("POPPET_CLOSE_TABS", "1")
 
     fake = Tabs([["only", ""]], "only")
     monkeypatch.setattr(srv, "_connection", lambda: fake)
