@@ -542,8 +542,11 @@ def block_walk_cycle(
     (ankles about 62 cm apart on Cascy, hips rising and falling about 3 cm), a heel strike
     with a settle key, a back-foot kick, the leading hip and the opposite shoulder turning
     forward, arms that swing from the shoulder with the elbow and wrist arriving late, and
-    relaxed fingers that close as the hand comes forward. In-betweens are Bezier; the
-    planted foot glides at one steady speed, so there is no slip to clean.
+    relaxed fingers that close as the hand comes forward. In-betweens are Bezier. The
+    floor moves back under the walk at one steady speed (``size.floor_cm_per_frame``) and
+    each foot is placed by the part that touches it: the heel from the strike until the foot
+    is flat, then the ball while the heel lifts, then the toe tip. So there is no slip to
+    clean, and ``fulcrum_motion_cleaning`` must not be run on it (it stops the gliding feet).
 
     ``stride`` scales the step and ``arm_swing`` the arm's angle (1.0 is the tutorial's).
     With ``contacts`` it also sets the foot and toe contacts and the AutoPhysics priority

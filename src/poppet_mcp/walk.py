@@ -10,6 +10,14 @@ fingers that close a little as the hand comes forward.
 
 Lengths are Cascy's, scaled by the rig's leg; the arm uses the rig's own arm. Angles and
 timing are style and stay as they were. Pure functions: no Cascadeur needed.
+
+The feet are placed by what touches the floor. The floor of a walk on the spot moves back
+at one speed, like a treadmill's belt; the heel rides it from the heel strike until the
+foot is flat, the ball of the foot while the heel lifts, the toe tip for the last moment,
+and the ankle is put wherever that leaves it. The first takes keyed the ankle itself on
+the belt's line instead: the heel then skated while the foot rolled flat and the ball
+skated about 7 cm during the push-off (measured live, 2026-12-02), and the heel hung
+2.5 cm over the floor at the strike.
 """
 
 from __future__ import annotations
@@ -20,7 +28,7 @@ from typing import Any
 
 import numpy as np
 
-from poppet_mcp.posing import euler
+from poppet_mcp.posing import _rx, euler
 
 CASCY_LEG_CM = 83.9  # how high Cascy's hip stands over its ankle: lengths below are per this
 CYCLE = 48  # the recipe's own length in frames; other lengths stretch it
@@ -33,8 +41,10 @@ ABDUCTION_DEG = 8.0  # upper arm out from the body: a hand that brushes the thig
 
 # Time in the recipe's frames, one row per key of the first step (left foot in front).
 # pelvis: sideways sway toward the stance foot, height above the contact height, yaw, roll.
-# chest: twist against the pelvis, roll. The stance foot's ankle lift, pitch and toe bend;
-# the swing foot's ankle lift, place along the stride (in half strides), pitch and toe bend.
+# chest: twist against the pelvis, roll. The stance foot's pitch and toe bend: toes up
+# (negative pitch) puts its heel on the floor, heel up its ball. The swing foot's ankle
+# lift, place along the stride (in half strides), pitch and toe bend; a lift of "ball" or
+# "tip" means it is still on the floor at the end of its own stance, on that part.
 #
 # Yaw is positive to the character's left, which brings the RIGHT side forward. With the
 # left foot in front the left hip leads (pelvis yaw negative) and the right shoulder leads
@@ -42,15 +52,20 @@ ABDUCTION_DEG = 8.0  # upper arm out from the body: a hand that brushes the thig
 # other way round: the shoulder went back as its arm came forward, and the judge kept
 # calling the upper body rigid and the hands hovering.
 KEYS = (
-    # u, label, sway, dy, yaw, roll, twist, c_roll, stance(lift, pitch, toe), swing(...)
-    (0, "contact", 1.5, 0.0, -5, 0, 15, -1.5, (2.78, -30, 0), (5.28, -1.0, 35, 35)),
-    (2, "settle", 2.0, -0.2, -5, 1, 19, -2.5, (1.78, -14, 0), (9.28, -29 / 28, 45, 25)),
-    (4, "down", 2.5, -0.7, -4, 2, 17, -2.0, (0.0, 0, 0), (15.28, -30 / 28, 60, 15)),
-    (8, "mid-swing", 2.75, 0.4, -2, 3, 8, -1.0, (0.0, 0, 0), (20.28, -29 / 28, 70, 0)),
-    (12, "passing", 3.0, 1.8, 0, 4, 2, 0.0, (0.0, 0, 0), (10.28, 1 / 28, 20, 0)),
-    (18, "up", 2.0, 1.8, 3, 2, -10, 1.5, (2.78, 22, 20), (5.28, 20 / 28, -18, 0)),
+    # u, label, sway, dy, yaw, roll, twist, c_roll, stance(pitch, toe), swing(...)
+    (0, "contact", 1.5, 0.0, -5, 0, 15, -1.5, (-30, 0), ("ball", -1.0, 35, 35)),
+    (2, "settle", 2.0, -0.2, -5, 1, 19, -2.5, (-14, 0), ("tip", -29 / 28, 45, 25)),
+    (4, "down", 2.5, -0.7, -4, 2, 17, -2.0, (0, 0), (15.28, -30 / 28, 60, 15)),
+    (8, "mid-swing", 2.75, 0.4, -2, 3, 8, -1.0, (0, 0), (20.28, -29 / 28, 70, 0)),
+    (12, "passing", 3.0, 1.8, 0, 4, 2, 0.0, (0, 0), (10.28, 1 / 28, 20, 0)),
+    (18, "up", 2.0, 1.8, 3, 2, -10, 1.5, (22, 20), (5.28, 20 / 28, -18, 0)),
 )
-CONTACT_SPANS = {"foot": (0, 18), "toe": (0, 24)}  # of the stance foot, in recipe frames
+# How high the pelvis rides at the contact: the height at which the front leg, reaching half
+# a stride ahead, is as long as it is at rest, plus this (per Cascy's leg).
+CONTACT_RISE = 2.78
+# Supports for AutoPhysics, of the stance foot, in recipe frames. The ball's span starts when
+# the foot is flat: before that the ball is still coming down.
+CONTACT_SPANS = {"foot": (0, 18), "toe": (4, 24)}
 PRIORITY = (0, 2)  # the contact and its settle key hold the stance feet through AutoPhysics
 
 
@@ -67,6 +82,10 @@ class Dims:
     shoulder_dy: float
     upper_arm: float
     forearm: float
+    # The foot, as (up, forward) in cm: heel and ball from the ankle, toe tip from the ball.
+    heel: tuple[float, float] = (-9.31, -3.12)
+    ball: tuple[float, float] = (-8.83, 14.64)
+    toe_tip: tuple[float, float] = (0.0, 5.17)
 
 
 # The Cascy sample, as ``dims`` reads its shipped rest pose (data/cascy_rest.json).
@@ -97,8 +116,25 @@ def dims(r0: dict[str, Any]) -> Dims:
 
     pel = p("pelvis_MainPoint")
     hip = mid("thigh_MainPoint") - pel
-    ankle_y = float(mid("foot_MainPoint")[1])
+    ankle = mid("foot_MainPoint")
+    ankle_y = float(ankle[1])
+
+    def offset(name: str, origin: np.ndarray, fallback: tuple[float, float]) -> tuple[float, float]:
+        if name + "_l" not in r0 or name + "_r" not in r0:
+            return fallback
+        v = mid(name) - origin
+        return (round(float(v[1]), 3), round(float(v[2]), 3))
+
+    ball = offset("toe_MainPoint", ankle, (-0.75 * ankle_y, 1.25 * ankle_y))
+    # A rig without a heel point: under the ankle, a fifth of the foot's length behind it.
+    heel = offset("foot_Self0Point", ankle, (ball[0], -0.2 * ball[1]))
+    tip = (0.0, 0.35 * ball[1])
+    if "toe_MainPoint_l" in r0:
+        tip = offset("toe_DirectionPoint", mid("toe_MainPoint"), tip)
     return Dims(
+        heel=heel,
+        ball=ball,
+        toe_tip=tip,
         pelvis=tuple(float(v) for v in pel),
         ankle_y=ankle_y,
         leg=float(mid("thigh_MainPoint")[1]) - ankle_y,
@@ -184,18 +220,62 @@ def mirror(pose: dict, cx: float = 0.0) -> dict:
     return out
 
 
+def ankle_over(d: Dims, part: str | None, pitch: float, toe: float = 0.0) -> tuple[float, float]:
+    """Where the ankle is, as (up, forward) from where a flat foot has it, when the foot is
+    pitched and ``part`` ("heel", "ball" or "tip") stays where the flat foot has it.
+
+    Toes up over the heel carries the ankle back and a little up; heel up over the ball
+    carries it forward and up. The toes bend at the ball, so only the tip feels ``toe``.
+    """
+    if part is None:
+        return (0.0, 0.0)
+    turn = _rx(pitch)
+    if part == "tip":
+        flat = np.array([0.0, d.ball[0] + d.toe_tip[0], d.ball[1] + d.toe_tip[1]])
+        turned = turn @ np.array([0.0, *d.ball]) + turn @ _rx(-toe) @ np.array([0.0, *d.toe_tip])
+    else:
+        flat = np.array([0.0, *(d.heel if part == "heel" else d.ball)])
+        turned = turn @ flat
+    return (float(flat[1] - turned[1]), float(flat[2] - turned[2]))
+
+
+def floor_step(d: Dims, half: float) -> tuple[float, float]:
+    """``(start, step)``: where a flat foot's ankle would be on the floor's line at the
+    contact, ahead of the pelvis, and how far the floor travels in one step.
+
+    The ankles are half a stride ahead of and behind the pelvis at the contact, as the pose
+    needs them. The front foot stands on its heel there and the back foot on its ball, so
+    the floor travels further in a step than the ankles are apart: by the heel's and the
+    ball's reach under the pitched foot.
+    """
+    front = ankle_over(d, "heel", KEYS[0][8][0])[1]
+    back = ankle_over(d, "ball", KEYS[0][9][2], KEYS[0][9][3])[1]
+    return half - front, 2 * half - front + back
+
+
 def _first_step(d: Dims, frames: int, stride: float, arm_swing: float, solve) -> dict[int, dict]:
     s = d.leg / CASCY_LEG_CM
     half = HALF_STRIDE * d.leg * stride
     foot_x = FOOT_X * d.hip[0]
     cx, _, z0 = d.pelvis
     g = d.ankle_y
-    contact_y = g + 2.78 * s + math.sqrt(max(d.leg**2 - half**2, 1.0))
+    contact_y = g + CONTACT_RISE * s + math.sqrt(max(d.leg**2 - half**2, 1.0))
+    start, step = floor_step(d, half)
     rows = []
     for u0, label, sway, dy, yaw, roll, twist, c_roll, stance, swing in KEYS:
         frame = round(u0 * frames / CYCLE)
         u = frame * CYCLE / frames  # the time this key really sits at
         world = yaw + twist
+        # The stance foot: its heel on the floor while the toes are up, its ball while the
+        # heel is up, the whole sole in between. The floor moves back at one steady speed.
+        part = "heel" if stance[0] < 0 else "ball" if stance[0] > 0 else None
+        up, fwd = ankle_over(d, part, stance[0], stance[1])
+        planted = [cx + foot_x, g + up, z0 + start - step * u / 24 + fwd]
+        if isinstance(swing[0], str):  # the other foot, still on the floor one step on
+            up, fwd = ankle_over(d, swing[0], swing[2], swing[3])
+            other = [cx - foot_x, g + up, z0 + start - step * (u + 24) / 24 + fwd]
+        else:
+            other = [cx - foot_x, g + swing[0] * s, z0 + half * swing[1]]
         pose = {
             "pelvis": [cx + sway * s, contact_y + dy * s, z0],
             "pelvis_rot": [yaw, 0, roll],
@@ -204,11 +284,10 @@ def _first_step(d: Dims, frames: int, stride: float, arm_swing: float, solve) ->
             # The head keeps facing where the walk goes while the chest turns under it.
             "neck_rot": [round(-0.5 * world, 2), 1.5, 0],
             "head_rot": [round(-0.5 * world, 2), 1.5, 0],
-            # The planted foot rides the floor at one steady speed: no slip to find.
-            "foot_l": [cx + foot_x, g + stance[0] * s, z0 + half * (1 - u / 12)],
-            "foot_rot_l": [0, stance[1], 0],
-            "toe_l": stance[2],
-            "foot_r": [cx - foot_x, g + swing[0] * s, z0 + half * swing[1]],
+            "foot_l": planted,
+            "foot_rot_l": [0, stance[0], 0],
+            "toe_l": stance[1],
+            "foot_r": other,
             "foot_rot_r": [0, swing[2], 0],
             "toe_r": swing[3],
             "knee_l": [0, 0, 1],
@@ -318,6 +397,11 @@ def walk_cycle(
             "ankles_apart_cm": round(math.hypot(front[0] - back[0], front[2] - back[2]), 1),
             "step_cm": round(front[2] - back[2], 1),
             "hip_bob_cm": round(max(heights) - min(heights), 1),
-            "pelvis_lowered_cm": round(first[0]["lowered"], 2),
+            "pelvis_lowered_cm": round(float(first[0]["lowered"]), 2),
+            # How far the floor travels in a step, and per frame: the walk's speed.
+            "floor_step_cm": round(floor_step(d, HALF_STRIDE * d.leg * stride)[1], 1),
+            "floor_cm_per_frame": round(
+                floor_step(d, HALF_STRIDE * d.leg * stride)[1] / half_frames, 2
+            ),
         },
     }

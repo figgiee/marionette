@@ -40,6 +40,15 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   inside each read). The old judge was told which row a professional made and is kept as
   `--named`: live, the tutorial scored 28 to 30 named and 16 to 19 blind beside the same two
   walks, the walks 19 to 21 named and 17 blind, and the tutorial beside itself 19 and 19.
+- `block_walk_cycle` places each foot by what touches the floor: the heel rides the floor
+  from the heel strike until the foot is flat, the ball while the heel lifts, the toe tip
+  for the last key, and the ankle goes where that puts it. The ankle itself used to be
+  keyed on the floor's line, which made the heel skate at the strike, the ball skate about
+  7 cm during the push-off, and left the heel 2.5 cm over the floor at the contact
+  (measured live at 32 frames a cycle). The poses at the contact are unchanged; the floor
+  now travels 68.8 cm a step on Cascy (it was 56), and the reply's `size` reports
+  `floor_step_cm` and `floor_cm_per_frame`. The ball's contact span starts when the foot
+  is flat.
 - `block_walk_cycle` defaults to 32 frames, the official tutorial's pace at 30 fps (a step
   every 16 frames). It was 48, a slow stroll 1.5 times slower than the tutorial, from the
   same misreading of the tutorial's cycle as the benchmark's.

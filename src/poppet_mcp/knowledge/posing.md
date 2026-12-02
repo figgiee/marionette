@@ -73,9 +73,16 @@ range is the size of the official tutorial's walk.
   hand-run takes had both signs the other way round, so each shoulder went back as its arm
   came forward, and no check or review caught it. Check it in a top or front render: the
   forward hand's shoulder must be the forward shoulder.
-- **Walking in place** (a treadmill walk): the pelvis stays over one spot and each planted
-  foot slides straight back at one steady speed from contact to push-off. Give the planted
-  foot evenly spaced positions along Z on its keys.
+- **Walking in place** (a treadmill walk): the pelvis stays over one spot and the floor
+  moves straight back under it at one steady speed. What rides the floor is the part of the
+  foot that touches it: the heel from the heel strike until the foot is flat, the whole
+  sole, then the ball of the foot while the heel lifts, and the toe tip last. `foot_l/r`
+  is the ankle, and the ankle is never on the floor: it travels over the heel as the foot
+  rolls flat and ahead of the ball as the heel lifts. Ankles keyed at even steps along Z
+  make the heel skate at the strike and the ball skate during the push-off (7 cm, measured).
+  `block_walk_cycle` places the ankle from the heel, ball and toe tip; when you re-key a
+  foot by hand, keep that part where it was against the floor's line (`size` in its reply
+  gives `floor_cm_per_frame`).
 - Offsets sell it: let the chest twist peak a frame or two after the hips, and the hand a
   frame or two after the chest, instead of everything hitting its extreme on one frame.
 
@@ -100,8 +107,8 @@ than a key on every pose. What goes between them depends on whether the feet tra
   Do not run `View.Inbetweening_Run` on it. Measured on Cascy: the AI in-between keeps the
   keys but plants the stance foot near each key (it expects feet fixed in the world), so
   the foot holds for three frames, snaps back 7 cm a frame, overshoots and comes forward
-  again. The same keys on Bezier glide evenly. Key the stance foot on a constant backward
-  step per frame (stride length divided by the stance frames).
+  again. The same keys on Bezier glide evenly. Keep the part of the stance foot that is on
+  the floor on a constant backward step per frame (see "Walking in place" above).
 - **Motion that travels** (feet fixed in the world while planted): select the interval and
   `run_action("View.Inbetweening_Run")`. It keeps every key and shapes the frames between.
 - Never use motion generation (`View.Inbetweening_RunMotionGeneration`) on keys you want
@@ -146,16 +153,17 @@ What the arm and hand need, from four takes that changed only the upper body:
   7° tighter on the forward swing and 7° more open on the back swing.
 
 Still true from our own takes: the support leg is straight at passing, so the pelvis is at
-rest height there (a bob that only goes down from standing is a permanent crouch); the
-stance foot is on an even glide; and a key two frames after each contact, placed on the
-glide line, removes the Bezier ease-in (worst slip 2.7 cm down to 1.0).
+rest height there (a bob that only goes down from standing is a permanent crouch); and a
+key two frames after each contact, with the heel still on the floor's line, removes the
+Bezier ease-in.
 
 Check the contact frames in the shot's camera. A forward hand on the line between camera
 and pelvis reads as resting on the hip. Moving it further forward clears the outline;
 moving it sideways toward the camera does not.
 
-`digest_take(in_place=True)` reports the worst slip against the glide: 1 to 3 cm for even
-Bezier keys, 13 to 21 cm for a foot that is held and snapped.
+`digest_take(in_place=True)` reports the worst slip against the floor's glide, read at the
+heel and at the ball while each is down: under 1 cm for `block_walk_cycle`'s keys, about
+6 cm for ankles keyed evenly on Bezier, 17 to 21 cm for a foot that is held and snapped.
 
 ## Then look
 

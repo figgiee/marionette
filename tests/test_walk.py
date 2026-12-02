@@ -31,51 +31,131 @@ def test_cascys_numbers_are_its_shipped_rest_pose():
         assert getattr(got, field) == pytest.approx(want, abs=0.06), field
 
 
-def test_the_walk_on_cascy_is_the_hand_run_take():
-    # The numbers of the hand-run take that passed every hard check with 0 cm of slip
-    # (2026-12-02): keys at 0/2/4/8/12/18 and their mirrors, feet 13 cm from the midline,
-    # 28 cm ahead and behind, ankle 14.5 at the heel strike, pelvis 93.6 at the contact.
+def _cascy():
+    rest = json.loads((pt.DATA_DIR / "cascy_rest.json").read_text(encoding="utf-8"))
+    rig = Rig(rest["points"])
+    return rig, lambda pose: {rig.from_rig(k): v for k, v in rig.solve(pose).items()}
+
+
+def test_the_walk_on_cascy_keeps_the_hand_run_takes_poses():
+    # The hand-run take that passed every hard check (2026-12-02): keys at 0/2/4/8/12/18 and
+    # their mirrors, feet 13 cm from the midline, ankles 28 cm ahead and behind at the
+    # contact. Its ankles sat on the floor's line; now the heel and the ball do, so the
+    # front ankle is 0.3 cm up at the strike (it was keyed 2.8 up, the heel hanging in the
+    # air) and the back ankle 6.8 up over its ball.
     plan = walk.walk_cycle(walk.CASCY)
     keys = _keys(plan)
     assert sorted(keys) == [0, 2, 4, 8, 12, 18, 24, 26, 28, 32, 36, 42, 48]
     z = walk.CASCY.pelvis[2]
-    assert keys[0]["pelvis"] == pytest.approx([1.5, 93.6, z], abs=0.02)
-    assert keys[0]["foot_l"] == pytest.approx([13.0, 14.5, z + 28], abs=0.02)
-    assert keys[0]["foot_r"] == pytest.approx([-13.0, 17.0, z - 28], abs=0.02)
+    assert keys[0]["pelvis"] == pytest.approx([1.5, 93.27, z], abs=0.02)
+    assert keys[0]["foot_l"] == pytest.approx([13.0, 12.03, z + 28], abs=0.02)
+    assert keys[0]["foot_r"] == pytest.approx([-13.0, 18.52, z - 28], abs=0.02)
     assert keys[0]["foot_rot_l"] == [0, -30, 0] and keys[0]["toe_r"] == 35
     assert keys[8]["foot_r"] == pytest.approx([-13.0, 32.0, z - 29], abs=0.02)  # the kick
-    assert keys[12]["pelvis"][1] == pytest.approx(95.4, abs=0.02)
+    assert keys[12]["pelvis"][1] == pytest.approx(95.07, abs=0.02)
     assert plan["size"] == {
         "ankles_apart_cm": 61.7,  # the tutorial's, read off its stills: about 62
         "step_cm": 56.0,
         "hip_bob_cm": 2.5,
-        "pelvis_lowered_cm": 0.0,
+        "pelvis_lowered_cm": 0.33,  # the front leg now reaches down to a heel on the floor
+        "floor_step_cm": 68.8,  # further than the ankles are apart: heel to ball
+        "floor_cm_per_frame": 2.87,
     }
+    assert all(type(v) is float for v in plan["size"].values())
     assert plan["contacts"] == {
         "foot_MainPoint_l": [[0, 18]],
-        "toe_MainPoint_l": [[0, 24]],
+        "toe_MainPoint_l": [[4, 24]],  # the ball comes down when the foot is flat
         "foot_MainPoint_r": [[24, 42]],
-        "toe_MainPoint_r": [[24, 48]],
+        "toe_MainPoint_r": [[28, 48]],
     }
     assert plan["priority_frames"] == [0, 2, 24, 26, 48]
     assert keys[48] == keys[0]
 
 
-def test_the_planted_foot_glides_at_one_speed():
-    keys = _keys(walk.walk_cycle(walk.CASCY))
-    stance = [(f, keys[f]["foot_l"][2]) for f in (0, 2, 4, 8, 12, 18)]
-    speeds = [(z1 - z0) / (f1 - f0) for (f0, z0), (f1, z1) in zip(stance, stance[1:])]
-    # half a stride every 12 frames, on every section
-    assert speeds == pytest.approx([-28 / 12] * 5, abs=0.006)
-    # ... also on a cycle whose keys don't land on the recipe's own frames
-    short = _keys(walk.walk_cycle(walk.CASCY, frames=30))
-    frames = [f for f in sorted(short) if f < 15]
-    assert frames == [0, 1, 2, 5, 8, 11]
-    speeds = [
-        (short[b]["foot_l"][2] - short[a]["foot_l"][2]) / (b - a)
-        for a, b in zip(frames, frames[1:])
-    ]
-    assert speeds == pytest.approx([-28 / 7.5] * 5, abs=0.011)
+@pytest.mark.parametrize("frames", [48, 32, 30])
+def test_what_is_on_the_floor_rides_it_at_one_speed(frames):
+    # Live at 32 frames a cycle: with the ankles on the floor's line the heel skated while
+    # the foot rolled flat and the ball skated about 7 cm during the push-off. Now the heel
+    # is still on the floor from the strike until the foot is flat, the ball from then
+    # until the next contact, the toe tip one key longer; the ankle goes where that puts it.
+    rig, solve = _cascy()
+    plan = walk.walk_cycle(rig.r0, frames=frames, solve=solve)
+    per_frame = plan["size"]["floor_cm_per_frame"]
+    assert per_frame == pytest.approx(68.8 / (frames / 2), abs=0.01)
+    keys = _keys(plan)
+    half = frames // 2
+    rest = {
+        n: rig.r0[n][1] for n in ("foot_Self0Point_l", "toe_MainPoint_l", "toe_DirectionPoint_l")
+    }
+
+    def on_the_floor(point, key_frames):
+        seen = [(f, solve(keys[f])[point]) for f in key_frames]
+        for f, p in seen:
+            assert p[1] == pytest.approx(rest[point], abs=0.05), (point, f, "height")
+        ridden = {round(p[2] + per_frame * f, 1) for f, p in seen}
+        assert max(ridden) - min(ridden) <= 0.11, (point, sorted(ridden))
+
+    stance = [f for f in sorted(keys) if f <= half]
+    flat = [f for f in stance if keys[f]["foot_rot_l"][1] == 0]
+    on_the_floor("foot_Self0Point_l", [f for f in stance if f <= flat[-1]])
+    on_the_floor("toe_MainPoint_l", [f for f in stance if f >= flat[0]])
+    on_the_floor("toe_DirectionPoint_l", [*flat, half, half + stance[1]])
+    # the ankle itself is not on that line: behind it over the heel, ahead of it over the ball
+    ankle = {f: keys[f]["foot_l"][2] + per_frame * f for f in stance}
+    assert ankle[flat[0]] - ankle[0] > 4 and ankle[half] - ankle[flat[0]] > 6
+    # and the poses at the contact are where they were: ankles half a stride each way
+    z = rig.r0["pelvis_MainPoint"][2]
+    assert keys[0]["foot_l"][2] == pytest.approx(z + 28, abs=0.1)
+    assert keys[0]["foot_r"][2] == pytest.approx(z - 28, abs=0.1)
+
+
+@pytest.mark.parametrize(("rest", "frames"), [("cascy", 32), ("cascy", 48), ("ue5_quinn", 32)])
+def test_the_walk_passes_the_slip_check_it_will_be_scored_by(rest, frames):
+    # The keys solved, in-betweens taken as straight lines between them, and read by the
+    # digest the benchmark's sliding check uses. (Cascadeur's Bezier in-betweens are not
+    # straight lines; this guards the keys.)
+    from poppet_mcp import digest as dg
+
+    points = json.loads((pt.DATA_DIR / f"{rest}_rest.json").read_text(encoding="utf-8"))
+    rig = Rig(points.get("points", points))
+
+    def solve(pose):
+        return {rig.from_rig(k): v for k, v in rig.solve(pose).items()}
+
+    keys = _keys(walk.walk_cycle(rig.r0, frames=frames, solve=solve))
+    at = sorted(keys)
+    names = [f"{part}_{side}" for side in "lr" for part in ("foot_MainPoint", "foot_Self0Point")]
+    names += ["toe_MainPoint_l", "toe_MainPoint_r"]
+    tracks = {n: [] for n in names}
+    for f in range(frames + 1):
+        a, b = max(k for k in at if k <= f), min(k for k in at if k >= f)
+        t = 0 if a == b else (f - a) / (b - a)
+        pose = {
+            k: [x + (y - x) * t for x, y in zip(v, keys[b][k])]
+            if isinstance(v, list)
+            else v + (keys[b][k] - v) * t
+            for k, v in keys[a].items()
+        }
+        got = solve(pose)
+        for n in names:
+            tracks[n].append(got[n])
+    d = dg.digest_tracks(tracks, list(range(frames + 1)), 30.0, contact_points=names, in_place=True)
+    assert "airborne" not in d["per_frame_support"]
+    assert d["in_place"]["cm_per_frame"][1] == pytest.approx(-2 * d_step(rig, frames), abs=0.02)
+    assert d["in_place"]["worst_slip"]["cm"] < 0.5
+
+
+def d_step(rig, frames):
+    return walk.walk_cycle(rig.r0, frames=frames)["size"]["floor_step_cm"] / frames
+
+
+def test_a_rig_without_heel_points_still_gets_a_foot():
+    rig, _ = _cascy()
+    bare = {k: v for k, v in rig.r0.items() if "Self0Point" not in k and "Direction" not in k}
+    d = walk.dims(bare)
+    assert d.ball == pytest.approx(walk.CASCY.ball, abs=0.01)
+    assert d.heel[1] < 0 and d.heel[0] == d.ball[0]
+    assert walk.walk_cycle(bare)["size"]["floor_step_cm"] > 60
 
 
 def test_the_second_step_mirrors_the_first():
@@ -190,7 +270,7 @@ def test_block_walk_cycle_does_the_whole_setup_in_order(monkeypatch):
     assert out["fingers"]["measured_from"] == "ue5_quinn"
     # contacts under the rig's names, then the priority frames on the centre of mass
     spans = next(p for c, p in rec.calls if c == "fulcrum_spans_set")["spans"]
-    assert spans["ball_MainPoint_l"] == [[0, 24]] and spans["foot_MainPoint_r"] == [[24, 42]]
+    assert spans["ball_MainPoint_l"] == [[4, 24]] and spans["foot_MainPoint_r"] == [[24, 42]]
     priority = [
         p for c, p in rec.calls if c == "behaviour_set" and p["property"] == "priority_frame"
     ]
@@ -241,16 +321,14 @@ def test_block_walk_cycle_defaults_to_the_tutorials_pace(monkeypatch):
     assert sorted(out["key_frames"]) == [0, 1, 3, 5, 8, 12, 16, 17, 19, 21, 24, 28, 32]
     assert rec.calls[0][1]["frames"] == 33
     spans = next(p for c, p in rec.calls if c == "fulcrum_spans_set")["spans"]
-    assert spans["ball_MainPoint_l"] == [[0, 16]] and spans["foot_MainPoint_r"] == [[16, 28]]
+    assert spans["ball_MainPoint_l"] == [[3, 16]] and spans["foot_MainPoint_r"] == [[16, 28]]
     priority = [
         p for c, p in rec.calls if c == "behaviour_set" and p["property"] == "priority_frame"
     ]
     assert priority[0]["frames"] == [0, 1, 16, 17, 32]
     assert out["next_call"]["arguments"]["frame_end"] == 32
-    # The same walk, only faster: the same size and the same steady glide of the planted foot.
-    slow = walk.walk_cycle(walk.CASCY, frames=48)
-    fast = walk.walk_cycle(walk.CASCY, frames=32)
-    assert fast["size"] == slow["size"]
-    planted = {p["frame"]: p["pose"]["foot_l"][2] for p in fast["poses"] if p["frame"] <= 12}
-    per_frame = [(planted[0] - planted[f]) / f for f in sorted(planted) if f]
-    assert max(per_frame) - min(per_frame) < 0.02
+    # The same walk, only faster: the same size, the floor covering a step in fewer frames.
+    slow = walk.walk_cycle(walk.CASCY, frames=48)["size"]
+    fast = walk.walk_cycle(walk.CASCY, frames=32)["size"]
+    assert fast.pop("floor_cm_per_frame") == 4.3 and slow.pop("floor_cm_per_frame") == 2.87
+    assert fast == slow
