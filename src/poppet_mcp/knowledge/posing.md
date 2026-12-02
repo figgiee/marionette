@@ -51,7 +51,9 @@ contacts and the priority frames. Then `physics_pass` and `take_audit`, render, 
 its character by re-keying single poses (and their mirror half a cycle later). The table and
 the notes below say what is in it and what to keep true when you change it.
 
-Take `L` = the rest hip height (the leg length). One step is half the cycle. These are
+Take `L` = the rest hip height (the leg length). One step is half the cycle. The official
+tutorial's walk is 32 frames a cycle at 30 fps, a step every 16 frames (`block_walk_cycle`'s
+default); 48 frames is a slow stroll, and a walk that slow reads as held at each contact. These are
 ranges to start from for a relaxed adult walk; render and adjust. The low end of each
 range is the size of the official tutorial's walk.
 

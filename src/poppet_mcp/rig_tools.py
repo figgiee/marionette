@@ -526,7 +526,7 @@ def pose_fingers(
 
 @mcp.tool()
 def block_walk_cycle(
-    frames: int = 48,
+    frames: int = 32,
     stride: float = 1.0,
     arm_swing: float = 1.0,
     fingers: bool = True,
@@ -535,14 +535,15 @@ def block_walk_cycle(
 ) -> dict:
     """Block a whole walk cycle on the spot in one call, sized to the open rig.
 
-    Keys a looping walk over frames 0 to ``frames`` (48 is a relaxed walk at 30 fps) and
-    clears whatever was keyed before. It is the walk that passed every check by hand on
-    Cascadeur's Cascy sample: the official tutorial's size (ankles about 62 cm apart on
-    Cascy, hips rising and falling about 3 cm), a heel strike with a settle key, a back-foot
-    kick, the leading hip and the opposite shoulder turning forward, arms that swing from
-    the shoulder with the elbow and wrist arriving late, and relaxed fingers that close as
-    the hand comes forward. In-betweens are Bezier; the planted foot glides at one steady
-    speed, so there is no slip to clean.
+    Keys a looping walk over frames 0 to ``frames`` and clears whatever was keyed before.
+    32 is the official tutorial's pace at 30 fps (a step every 16 frames, about 112 steps a
+    minute); 48 is a slow stroll and 24 a brisk walk. It is the walk that passed every check
+    by hand on Cascadeur's Cascy sample (made at 48 frames): the official tutorial's size
+    (ankles about 62 cm apart on Cascy, hips rising and falling about 3 cm), a heel strike
+    with a settle key, a back-foot kick, the leading hip and the opposite shoulder turning
+    forward, arms that swing from the shoulder with the elbow and wrist arriving late, and
+    relaxed fingers that close as the hand comes forward. In-betweens are Bezier; the
+    planted foot glides at one steady speed, so there is no slip to clean.
 
     ``stride`` scales the step and ``arm_swing`` the arm's angle (1.0 is the tutorial's).
     With ``contacts`` it also sets the foot and toe contacts and the AutoPhysics priority

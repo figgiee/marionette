@@ -40,6 +40,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   inside each read). The old judge was told which row a professional made and is kept as
   `--named`: live, the tutorial scored 28 to 30 named and 16 to 19 blind beside the same two
   walks, the walks 19 to 21 named and 17 blind, and the tutorial beside itself 19 and 19.
+- `block_walk_cycle` defaults to 32 frames, the official tutorial's pace at 30 fps (a step
+  every 16 frames). It was 48, a slow stroll 1.5 times slower than the tutorial, from the
+  same misreading of the tutorial's cycle as the benchmark's.
 - Benchmark: the walk tutorial's cycle is 32 frames at 30 fps, not 48 (its editor selects
   frames 32-64 as one cycle, and the playback repeats every 1.056 s). The walk task is now
   frames 0-32 with `reference.loop_s = 1.056`. One pass of a loop no longer counts its

@@ -175,7 +175,7 @@ def _tool_replies(hand):
 def test_block_walk_cycle_does_the_whole_setup_in_order(monkeypatch):
     rec = Recorder(_tool_replies(UNREAL_HAND))
     monkeypatch.setattr(pt, "_call", rec)
-    out = rt.block_walk_cycle(rest_file="ue5_quinn")
+    out = rt.block_walk_cycle(rest_file="ue5_quinn", frames=48)
     order = [c for c, _ in rec.calls]
     assert order[0] == "pose_keys_set"
     assert order.index("local_rotation_keys_set") < order.index("fulcrum_spans_set")
@@ -229,3 +229,28 @@ def test_block_walk_cycle_reads_cascys_fingers(monkeypatch):
     keys = next(p for c, p in rec.calls if c == "local_rotation_keys_set")["keys"]["0"]
     assert "f_index1_Box_r" in keys and keys["f_middle2_Box_r"][2] == 31.9
     assert out["fingers"]["measured_from"] == "cascy"
+
+
+def test_block_walk_cycle_defaults_to_the_tutorials_pace(monkeypatch):
+    # The tutorial's cycle is 32 frames at 30 fps (its editor selects 32-64 as one cycle);
+    # the recipe was first made at 48, which is 1.5 times slower.
+    rec = Recorder(_tool_replies(UNREAL_HAND))
+    monkeypatch.setattr(pt, "_call", rec)
+    out = rt.block_walk_cycle(rest_file="ue5_quinn")
+    assert out["frames"] == [0, walk.TUTORIAL_FRAMES] == [0, 32]
+    assert sorted(out["key_frames"]) == [0, 1, 3, 5, 8, 12, 16, 17, 19, 21, 24, 28, 32]
+    assert rec.calls[0][1]["frames"] == 33
+    spans = next(p for c, p in rec.calls if c == "fulcrum_spans_set")["spans"]
+    assert spans["ball_MainPoint_l"] == [[0, 16]] and spans["foot_MainPoint_r"] == [[16, 28]]
+    priority = [
+        p for c, p in rec.calls if c == "behaviour_set" and p["property"] == "priority_frame"
+    ]
+    assert priority[0]["frames"] == [0, 1, 16, 17, 32]
+    assert out["next_call"]["arguments"]["frame_end"] == 32
+    # The same walk, only faster: the same size and the same steady glide of the planted foot.
+    slow = walk.walk_cycle(walk.CASCY, frames=48)
+    fast = walk.walk_cycle(walk.CASCY, frames=32)
+    assert fast["size"] == slow["size"]
+    planted = {p["frame"]: p["pose"]["foot_l"][2] for p in fast["poses"] if p["frame"] <= 12}
+    per_frame = [(planted[0] - planted[f]) / f for f in sorted(planted) if f]
+    assert max(per_frame) - min(per_frame) < 0.02

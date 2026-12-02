@@ -24,6 +24,9 @@ from poppet_mcp.posing import euler
 
 CASCY_LEG_CM = 83.9  # how high Cascy's hip stands over its ankle: lengths below are per this
 CYCLE = 48  # the recipe's own length in frames; other lengths stretch it
+# The official tutorial's cycle at 30 fps: a step every 16 frames. The recipe was written at
+# 48 while the tutorial's cycle was misread; its keys sit at the same points of the stride.
+TUTORIAL_FRAMES = 32
 HALF_STRIDE = 28.0 / CASCY_LEG_CM  # of the leg: ankles 62 cm apart on Cascy, feet 26 cm wide
 FOOT_X = 13.0 / 9.6  # of the hip's half width: wider than the hips, narrower than rest
 ABDUCTION_DEG = 8.0  # upper arm out from the body: a hand that brushes the thigh moves the feet
@@ -268,7 +271,9 @@ def walk_cycle(
     d = r0 if isinstance(r0, Dims) else dims(r0)
     frames = int(frames)
     if frames < 24 or frames % 2:
-        raise ValueError("frames must be even and at least 24 (48 is a relaxed walk at 30 fps)")
+        raise ValueError(
+            "frames must be even and at least 24 (32 is the tutorial's walk at 30 fps)"
+        )
     if not 0.3 <= stride <= 1.6:
         raise ValueError("stride is a share of the tutorial's step: 0.3 to 1.6")
     half_frames = frames // 2
