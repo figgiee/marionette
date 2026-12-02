@@ -561,6 +561,51 @@ def foot_slides(
     return out, [round(v, 2) for v in belt]
 
 
+GAIT_MEASURES = ("stride_cm", "hip_bob_cm", "swing_lift_cm")
+
+
+def gait_measures(tracks: dict[str, list[list[float]]], root: str | None) -> dict[str, float]:
+    """The size of a walk in three numbers a still can't show a vision model.
+
+    ``stride_cm`` is the widest the two ankles get apart along the floor, ``hip_bob_cm`` how
+    far the pelvis rises and falls, ``swing_lift_cm`` how far the weaker foot's ankle lifts
+    off its lowest height. A walk that keys every pose right can still read as a shuffle
+    when these are small, and at 400 px a figure's 8 cm bob is under 20 px.
+    """
+    ankles = sorted(n for n in tracks if "foot" in n.lower())
+    out: dict[str, float] = {}
+    if len(ankles) >= 2:
+        left, right = tracks[ankles[0]], tracks[ankles[1]]
+        out["stride_cm"] = round(
+            max(((a[0] - b[0]) ** 2 + (a[2] - b[2]) ** 2) ** 0.5 for a, b in zip(left, right)), 1
+        )
+        lifts = [max(p[1] for p in t) - min(p[1] for p in t) for t in (left, right)]
+        out["swing_lift_cm"] = round(min(lifts), 1)
+    if root and tracks.get(root):
+        heights = [p[1] for p in tracks[root]]
+        out["hip_bob_cm"] = round(max(heights) - min(heights), 1)
+    return out
+
+
+def gait_against_tutorial(task: dict[str, Any], measured: dict[str, float]) -> dict[str, Any]:
+    """Each gait number next to the tutorial's, where the task has one.
+
+    The tutorial's numbers are read off its stills and so are rough; ``share`` is the take's
+    number as a share of the tutorial's.
+    """
+    wanted = task.get("reference", {}).get("gait", {})
+    out: dict[str, Any] = {}
+    for key in GAIT_MEASURES:
+        if key not in measured:
+            continue
+        row: dict[str, Any] = {"ai": measured[key]}
+        if wanted.get(key):
+            row["tutorial"] = float(wanted[key])
+            row["share"] = round(measured[key] / float(wanted[key]), 2)
+        out[key] = row
+    return out
+
+
 def left_heel_strike(supports: list[str]) -> int | None:
     """The sample where the left foot comes down, read from per-frame supports of a loop."""
 
@@ -681,6 +726,8 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
     }
     if in_place:
         result["in_place_glide_cm_per_frame"] = belt
+    if is_loop(task):
+        result["gait"] = gait_against_tutorial(task, gait_measures(tracks, root))
     refs = prepared(task)
     human = refs.get("result")
     if human:
@@ -779,6 +826,15 @@ def report_md(task: dict[str, Any], r: dict[str, Any]) -> str:
                 lines.append(f"- {key.replace('_', ' ')} = {match[key]}")
     else:
         lines.append("- not scored (no prepared reference)")
+    if r.get("gait"):
+        lines += ["", "## Size of the walk", ""]
+        for key, row in r["gait"].items():
+            against = (
+                f" (tutorial about {row['tutorial']:g}, so {row['share']:.0%} of it)"
+                if "tutorial" in row
+                else ""
+            )
+            lines.append(f"- {key[:-3].replace('_', ' ')}: {row['ai']:g} cm{against}")
     if r.get("side_by_side"):
         lines += ["", f"Side by side: {r['side_by_side']}"]
     if r.get("take_chart"):
@@ -935,8 +991,41 @@ def judge_pages(
 # ----------------------------------------------------------------------------
 
 
+def judge_facts(scores: dict[str, Any]) -> list[str]:
+    """What was measured on the take, in words, for the judge.
+
+    A judge reading 400 px figures called a walk with a 7.7 cm hip bob and a 16 cm foot
+    lift "crouched and flat, the swing foot skims": at that size the bob is 18 px. The
+    numbers are given so the judge scores how the motion looks, not what it can't resolve.
+    """
+    names = {
+        "stride_cm": "the ankles are at most {ai:g} cm apart along the floor",
+        "hip_bob_cm": "the hips rise and fall {ai:g} cm",
+        "swing_lift_cm": "the swinging foot's ankle lifts {ai:g} cm",
+    }
+    facts = []
+    for key, row in (scores.get("gait") or {}).items():
+        if key not in names:
+            continue
+        line = names[key].format(ai=row["ai"])
+        if "tutorial" in row:
+            line += f" (the tutorial, read off its stills: about {row['tutorial']:g} cm)"
+        facts.append(line)
+    slides = [s["slide_cm"] for spans in (scores.get("foot_slides") or {}).values() for s in spans]
+    if scores.get("in_place_glide_cm_per_frame") is not None:
+        worst = max(slides, default=0.0)
+        facts.append(f"a planted foot slips at most {worst:g} cm against the steady glide")
+    if "loop_closes" in (scores.get("hard_checks") or {}):
+        closes = scores["hard_checks"]["loop_closes"]
+        facts.append("the last frame matches the first" if closes else "the loop does not close")
+    return facts
+
+
 def judge_prompt(
-    task: dict[str, Any], sheets: Path | list[Path], pairing: dict[str, Any] | None = None
+    task: dict[str, Any],
+    sheets: Path | list[Path],
+    pairing: dict[str, Any] | None = None,
+    facts: list[str] | None = None,
 ) -> str:
     sheets = [sheets] if isinstance(sheets, (str, Path)) else list(sheets)
     paired = ""
@@ -978,6 +1067,16 @@ def judge_prompt(
             f"Task: {task['title']}. Brief: {task['brief'].strip()}",
             read,
             *([paired] if paired else []),
+            *(
+                [
+                    "Measured on the AI take (the stills are too small to show these, so "
+                    "take them as given and judge everything else by eye): "
+                    + "; ".join(facts)
+                    + "."
+                ]
+                if facts
+                else []
+            ),
             "Answer with only the JSON object described above.",
         ]
     )
@@ -995,7 +1094,50 @@ def parse_judge(text: str) -> dict[str, Any]:
     return data
 
 
-def judge(task: dict[str, Any], run_dir: Path, model: str | None = None) -> dict[str, Any]:
+def combine_reads(reads: list[dict[str, Any]]) -> dict[str, Any]:
+    """One verdict from several reads of the same pages: the middle score on every line.
+
+    One read is not a measurement: the same take scored 14 and 18 on two reads, and 15 then
+    18 after a change too small to see. ``totals`` keeps every read's sum so the spread
+    stays visible; a difference inside that spread is noise.
+    """
+    lines: dict[str, Any] = {}
+    for key in reads[0].get("scores", {}):
+        got = [r["scores"][key] for r in reads if key in r.get("scores", {})]
+        row: dict[str, Any] = {}
+        for side in ("tutorial", "ai"):
+            marks = sorted(g[side] for g in got if side in g)
+            if marks:
+                row[side] = marks[(len(marks) - 1) // 2]
+        whys = [g["why"] for g in got if g.get("why") and g.get("ai") == row.get("ai")]
+        if whys:
+            row["why"] = whys[0]
+        lines[key] = row
+    totals = {
+        side: [sum(v.get(side, 0) for v in r.get("scores", {}).values()) for r in reads]
+        for side in ("tutorial", "ai")
+    }
+    mid = sorted(range(len(reads)), key=lambda i: totals["ai"][i])[(len(reads) - 1) // 2]
+    data = {
+        "scores": lines,
+        "biggest_gap": reads[mid].get("biggest_gap"),
+        "could_you_tell": reads[mid].get("could_you_tell"),
+        "ai_total": sum(v.get("ai", 0) for v in lines.values()),
+        "tutorial_total": sum(v.get("tutorial", 0) for v in lines.values()),
+        "totals": totals,
+        "ai_spread": max(totals["ai"]) - min(totals["ai"]),
+        "reads": len(reads),
+    }
+    worse = [k for k, v in lines.items() if v.get("tutorial", 0) - v.get("ai", 0) > 1]
+    data["lines_more_than_1_below_tutorial"] = worse
+    data["judge_passed"] = bool(lines) and not worse
+    return data
+
+
+def judge(
+    task: dict[str, Any], run_dir: Path, model: str | None = None, repeats: int = 3
+) -> dict[str, Any]:
+    """Read the judge pages ``repeats`` times and keep the middle score on every line."""
     sheet = run_dir / "side_by_side.png"
     pages = sorted(run_dir.glob("judge_page-*.png"))
     if not pages and not sheet.exists():
@@ -1003,16 +1145,22 @@ def judge(task: dict[str, Any], run_dir: Path, model: str | None = None) -> dict
     claude = shutil.which("claude")
     if not claude:
         raise RuntimeError("the claude CLI is not on PATH")
-    pairing = None
+    pairing, facts = None, None
     scores = run_dir / "scores.json"
     if scores.exists():
-        pairing = json.loads(scores.read_text(encoding="utf-8")).get("pairing")
-    prompt = judge_prompt(task, pages or sheet, pairing)
+        scored = json.loads(scores.read_text(encoding="utf-8"))
+        pairing, facts = scored.get("pairing"), judge_facts(scored)
+    prompt = judge_prompt(task, pages or sheet, pairing, facts)
     cmd = [claude, "-p", prompt, "--allowedTools", "Read"]
     if model:
         cmd += ["--model", model]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
-    data = parse_judge(proc.stdout)
+    reads = []
+    for _ in range(max(1, repeats)):
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        reads.append(parse_judge(proc.stdout))
+    data = combine_reads(reads)
+    data["every_read"] = reads
+    data["facts_given"] = facts or []
     data["read"] = [p.name for p in (pages or [sheet])]
     (run_dir / "judge.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
     return data

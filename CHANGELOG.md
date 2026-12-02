@@ -109,6 +109,15 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 - Guides: `View.Inbetweening_Run` is for motion that travels. On a walk in place it keeps
   the keys but plants the stance foot near each key (hold, snap, overshoot, measured on
   Cascy); an in-place cycle stays on Bezier. The posing guide lists what made the walk read.
+- Benchmark judge, third pass (the paired pages were checked against measurements on six
+  walk takes): the judge now reads the pages three times and keeps the middle score on
+  every line (`--judge-reads`, `totals` and `ai_spread` in `judge.json`), because one take
+  scored 14 and 18 on two single reads. `score` measures the size of a looping walk
+  (`gait`: stride, hip bob, swing lift, beside the tutorial's from `[reference.gait]` where
+  a task has them) and the judge is given those numbers with the worst slip and the loop
+  check: at 400 px a 7.7 cm hip bob is 18 px, and it was read as "flat". The walk task
+  pairs on the tutorial's left heel strike, read off its stills
+  (`left_heel_strike_frac = 0.209`).
 - Benchmark judge pages, second pass (found by checking the judge's remarks against
   measured data: it said "the loop pops" on a loop that closes to 0.00 cm):
   - The AI row is labelled with its own frame numbers. It carried the tutorial's

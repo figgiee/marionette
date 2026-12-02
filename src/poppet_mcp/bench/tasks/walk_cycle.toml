@@ -32,8 +32,11 @@ source_range_s = ""  # the tutorial animates from poses, not from a reference cl
 loops = true  # prepare cuts one cycle from the start; the comparison lines up the phase
 # Where in that one cycle (0 to 1) the character's own left heel strikes the floor. With it
 # the judge's pages pair the take with the tutorial stride for stride; without it the pairing
-# is a rough guess from the motion curves. To be read off the reference stills.
-# left_heel_strike_frac = 0.0
+# is a rough guess from the motion curves. Read off the 24 reference stills: the camera
+# sees the character's right-front side, so the near leg is the right one; the far (left)
+# leg has just planted in front on still 6 of 24 (0.34 s into the 1.63 s cycle), and the
+# near leg plants half a cycle later, on stills 17-18. Good to one still (0.04).
+left_heel_strike_frac = 0.209
 
 [checks]
 in_place = true  # planted feet glide back steadily; only slipping against that glide counts
