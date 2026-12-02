@@ -60,8 +60,7 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   threshold, while the ball of the foot skated about 7 cm under them unmeasured. The
   recorded Bezier take that read 3 cm at the ankle reads 5.7 cm at the ball.
 - `block_walk_cycle`'s arms drag behind the legs: they reach the end of their swing four
-  frames after the heel strike at 32 frames (was on it), after the chest's twist, as the
-  tutorial's do (its slow moments come 4 to 7 frames after each heel strike). The forward
+  frames after the heel strike at 32 frames (was on it), after the chest's twist. The forward
   swing is smaller (upper arm 25 degrees forward, 35 back, was 35 both ways) and the elbow
   bends 30 degrees at the front (was 48, which held the forearm level), from the tutorial's
   stills.
@@ -84,7 +83,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   best. A walk's two steps are mirror images, so the search fit about as well at two
   shifts and picked whichever hid a timing difference: live, E17 and E18 matched at 0.84
   after the search and at -0.47 and -0.53 with their heel strikes lined up. The tutorial's
-  slow moments come 4 to 7 frames after each heel strike, ours on it. The search's result
+  slow moments come 4 to 7 frames after each landing, in a long double support (measured
+  frame by frame: it lands toes low, keeps the back heel down until the other foot has
+  landed and lifts the toe about a fifth of a cycle later); ours come on the heel strike,
+  with almost no double support. The search's result
   is kept in `curve_search`. Key poses of a loop are counted once per pose (the
   tutorial's seam hold was listed at 0.0 and 0.935 of the cycle, ours at 0 and 1), and the
   yardstick is recomputed from the saved digests with the next pass lined up by its cut.

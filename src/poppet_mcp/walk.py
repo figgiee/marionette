@@ -39,9 +39,8 @@ HALF_STRIDE = 28.0 / CASCY_LEG_CM  # of the leg: ankles 62 cm apart on Cascy, fe
 FOOT_X = 13.0 / 9.6  # of the hip's half width: wider than the hips, narrower than rest
 ABDUCTION_DEG = 8.0
 # The arms reach the end of their swing this long after the heel strike (recipe frames;
-# 4 at the tutorial's 32). Live, the tutorial's slow moments come 4 to 7 frames after each
-# heel strike and ours came on it: its arms drag behind the legs. They also drag behind
-# the chest, whose twist peaks at the settle key (2).
+# 4 at the tutorial's 32), after the chest, whose twist peaks at the settle key (2), as
+# the posing guide asks: hips, then chest, then hands.
 ARM_LAG = 6.0
 # Upper arm, degrees from hanging: forward at the front of the swing, back at the back.
 # Read off the tutorial's stills (2026-12-02): the forward hand a little ahead of the hip
