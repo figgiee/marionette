@@ -34,7 +34,9 @@ ballistic flight) and the **cleanup tools** (foot sliding, collisions). Your job
 5. **Contacts.** Tell Cascadeur which hand or foot carries weight on which frames
    (`setup_contacts`). AutoPhysics treats those as supports. See `cascadeur_guide("contacts")`.
 6. **Lint before physics.** `lint_take` catches sliding planted feet and impossible airborne
-   arcs. Fix those first: AutoPhysics cannot rescue impossible blocking.
+   arcs. Fix those first: AutoPhysics cannot rescue impossible blocking. For a walk or run
+   on the spot pass `in_place=True`: the planted foot glides back on purpose there, and the
+   lint checks it against a steady glide instead of calling every step a slide.
 7. **Physics pass.** `physics_pass(steps=["autophysics_on", "autophysics_snap",
    "collision_cleaning"])`, then `fulcrum_motion_cleaning` if feet still slide.
    See `cascadeur_guide("autophysics")` and `cascadeur_guide("collision")`.
