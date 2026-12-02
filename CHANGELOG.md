@@ -90,6 +90,11 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   first.
 - The benchmark agent can no longer use Bash, PowerShell, Grep or skills that the user's
   own settings allow: a run measures the MCP alone.
+- `set_point_physics` / `set_autophysics_frames`: the keys they add at the edges of a frame
+  run no longer mark the take as edited (`pass_status` said "contacts older than the last
+  edit" right after `setup_contacts`), and no key is added past the last frame of the clip.
+- `take_audit`: a "blade goes below the floor" problem now says it is an imagined sword along
+  the weapon joint and points to `weapon_joint=None` for a character with empty hands.
 - Signing in to Cascadeur is optional. `cascadeur_preflight` is `ready` when signed out and
   says, under `warnings`, that only Animation Unbaking and video mocap need a sign-in. The
   guides and `unbake_take` say the same.

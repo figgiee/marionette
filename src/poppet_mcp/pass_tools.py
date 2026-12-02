@@ -186,7 +186,14 @@ def take_audit(
                 "kind": "floor",
                 "object": p,
                 "frames": runs,
-                "why": f"{p} goes below the floor ([first, last, deepest cm])",
+                "why": f"{p} goes below the floor ([first, last, deepest cm])"
+                + (
+                    f". This is a sword {blade_length_cm:g} cm long imagined along "
+                    f"{weapon}: if the character holds no weapon, run "
+                    "take_audit(weapon_joint=None)"
+                    if p == "blade"
+                    else ""
+                ),
             }
         )
 
