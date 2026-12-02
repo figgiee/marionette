@@ -331,13 +331,24 @@ def cascadeur_sees(path: Path) -> bool | None:
 
 
 def run_scene(task: dict[str, Any], run_dir: Path) -> Path:
-    """The run's scene, named for what it is: ``walk_cycle-ai-take.casc``.
+    """The run's scene, named for the run: ``walk_cycle-0452-ai-take.casc``.
 
-    Runs made before the files had names keep working: their ``scene.casc`` is found.
+    Every run used to be ``walk_cycle-ai-take.casc``, and two of them open at once sent
+    tools to the wrong tab (live: "matched 2 open scenes" in a sealed run). A folder that
+    already holds a take keeps it: an older run's ``walk_cycle-ai-take.casc``, a copied
+    run's file under its first name, or a ``scene.casc`` from before files had names.
     """
-    named = run_dir / f"{task['id']}-ai-take.casc"
+    named = run_dir / f"{run_dir.name}-ai-take.casc"
+    if named.exists():
+        return named
+    older = sorted(run_dir.glob("*-ai-take.casc")) if run_dir.is_dir() else []
+    if len(older) == 1:
+        return older[0]
+    by_task = run_dir / f"{task['id']}-ai-take.casc"
+    if by_task.exists():
+        return by_task
     legacy = run_dir / "scene.casc"
-    return legacy if legacy.exists() and not named.exists() else named
+    return legacy if legacy.exists() else named
 
 
 def new_run_dir(label: str) -> Path:
@@ -691,7 +702,11 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         srv.load_scene(str(scene))
     except Exception as exc:
         return _unscored(task, run_dir, f"Not scored: the scene didn't load ({exc}).")
-    pt.use_scene(srv.get_scene_info().get("scene_name") or scene.name)
+    try:
+        # By file path: a tab of the same name from another run can't be scored instead.
+        pt.use_scene(str(scene))
+    except Exception:
+        pt.use_scene(srv.get_scene_info().get("scene_name") or scene.name)
     fps = float(checks_cfg["fps"])
 
     audit = pass_tools.take_audit(
@@ -738,6 +753,10 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
     }
     if in_place:
         result["in_place_glide_cm_per_frame"] = belt
+        # Every slip, also one under the bar: ``foot_slides`` lists only the failures.
+        worst = ((take_full.get("in_place") or {}).get("worst_slip") or {}).get("cm")
+        if worst is not None:
+            result["worst_slip_cm"] = worst
     if is_loop(task):
         result["gait"] = gait_against_tutorial(task, gait_measures(tracks, root))
     refs = prepared(task)
@@ -1040,7 +1059,9 @@ def judge_facts(scores: dict[str, Any]) -> list[str]:
         facts.append(line)
     slides = [s["slide_cm"] for spans in (scores.get("foot_slides") or {}).values() for s in spans]
     if scores.get("in_place_glide_cm_per_frame") is not None:
-        worst = max(slides, default=0.0)
+        # The measured slip, not only the spans over the bar: a 0.94 cm slip under a 1 cm
+        # bar was told to the judge as "at most 0 cm".
+        worst = max([*slides, float(scores.get("worst_slip_cm") or 0.0)])
         facts.append(f"a planted foot slips at most {worst:g} cm against the steady glide")
     if "loop_closes" in (scores.get("hard_checks") or {}):
         closes = scores["hard_checks"]["loop_closes"]
