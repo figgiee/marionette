@@ -3852,7 +3852,13 @@ def _d_autoposing_drag_start(params, scene):
         ):
             finish(f"could not answer the AutoPosing prompt with {on_prompt!r}: {words}")
             return False
-        state["prompt"] = {"text": words, "buttons": dialog.get("buttons"), "answered": on_prompt}
+        # The question alone: the rest of the dialog's text is its "Don't ask again" box.
+        question = (dialog.get("text") or [words])[0]
+        state["prompt"] = {
+            "text": question,
+            "buttons": dialog.get("buttons"),
+            "answered": on_prompt,
+        }
         queue.clear()
         drag_looks.clear()
         queue.append((start_over, _DRAG_CLICK_GAP_MS))

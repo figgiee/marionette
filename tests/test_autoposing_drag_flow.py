@@ -288,7 +288,7 @@ def test_with_the_users_own_camera_it_neither_identifies_nor_changes_the_view(mo
 
 LOCK_PROMPT = {
     "title": "AutoPosing",
-    "text": ["Adjust AutoPosing lock state to preserve current pose?"],
+    "text": ["Adjust AutoPosing lock state to preserve current pose?", "Don't ask again"],
     "buttons": ["Yes - on all animation", "Yes", "No"],
 }
 
@@ -303,7 +303,8 @@ def test_the_lock_prompt_is_answered_and_the_drag_starts_over(monkeypatch, answe
     assert stage.answers == [("AutoPosing", answer)]
     assert status["error"] is None and stage.at == stage.goal
     assert status["prompt"]["answered"] == answer
-    assert "preserve current pose" in status["prompt"]["text"]
+    # The question only: the checkbox label is not part of it.
+    assert status["prompt"]["text"] == "Adjust AutoPosing lock state to preserve current pose?"
     # The interrupted press is let go, then: click, press, moves, release.
     assert stage.events == [
         "click", "move", "press", "release",
