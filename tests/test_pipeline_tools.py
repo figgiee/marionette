@@ -254,7 +254,7 @@ def test_contact_sheet(tmp_path):
     assert sheet.size == (480, 180)
 
 
-def test_preflight_flags_expired_login(monkeypatch, tmp_path):
+def test_preflight_is_ready_signed_out_and_warns(monkeypatch, tmp_path):
     log = tmp_path / "cascadeur_log.log"
     log.write_text("ok\n[auth] invalid or expired JSON Web Token\n")
     monkeypatch.setattr(pt, "CASCADEUR_LOG", log)
@@ -270,8 +270,9 @@ def test_preflight_flags_expired_login(monkeypatch, tmp_path):
 
     monkeypatch.setattr(pt, "_connection", lambda: Conn())
     report = pt.cascadeur_preflight()
-    assert report["ready"] is False
-    assert any("login" in p for p in report["problems"])
+    assert report["ready"] is True and report["problems"] == []
+    assert report["signed_in"] is False
+    assert any("unbake_take" in w for w in report["warnings"])
 
 
 def test_run_script_refuses_video_export(monkeypatch):

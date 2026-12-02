@@ -12,7 +12,8 @@ ballistic flight) and the **cleanup tools** (foot sliding, collisions). Your job
    Save a copy of the scene before big edits (`save_scene`), so every experiment is undoable.
 2. **Get a motion source.** Prefer, in order:
    a. an existing clip (library, mocap, FBX via `import_fbx` / `import_ue_clip`);
-   b. Cascadeur's video mocap or AI motion generation (`View.Inbetweening_RunMotionGeneration`);
+   b. AI motion generation (`View.Inbetweening_RunMotionGeneration`) between a few whole-body
+      keys. (Cascadeur's video mocap needs a sign-in; this setup runs signed out.)
    c. hand-blocked key poses (below).
    A clip you edit almost always looks better than motion invented from numbers.
 3. **Block key poses, sparsely.** Key only the storytelling poses (contact, down, passing,

@@ -12,7 +12,7 @@
 | Stiff, robotic motion | Every point keyed; LINEAR interpolation; IK on swinging limbs | Fewer keys, BEZIER, FK on free limbs, physics pass |
 | Physics made it worse | Impossible blocking or missing contacts | `undo`, `lint_take`, fix, rerun once |
 | Cascadeur crashed | Long script, native video export, or a known shutdown crash in Qt | Reopen the last saved copy; tell the user which step was running |
-| Video mocap or AI tools silently fail | Expired Cascadeur login | `cascadeur_preflight` reports it |
+| Unbaking or video mocap does nothing | They call Cascadeur's account server, and this setup runs signed out | Expected; `cascadeur_preflight` shows `signed_in`. Use imported clips or motion generation instead |
 
 Before risky steps: `save_scene` to a new file. After a crash, say which tool and arguments were
 running when it happened, so it can be reproduced.

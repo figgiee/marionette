@@ -45,6 +45,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Fixed
 
+- Signing in to Cascadeur is optional. `cascadeur_preflight` is `ready` when signed out and
+  says, under `warnings`, that only Animation Unbaking and video mocap need a sign-in. The
+  guides and `unbake_take` say the same.
 - `physics_pass` defaults to the full pass (`autophysics_on`, `autophysics_snap`,
   `collision_cleaning`). The old default never switched AutoPhysics on, so Snap logged "No
   working Autophysics", waited 30 s and never counted as a pass. `autophysics_on` now
