@@ -3362,16 +3362,25 @@ def _drag_camera_for(start, target, body=None, distance=380.0, fov_deg=_DRAG_FOV
     return (mid - look * dist).tolist(), mid.tolist()
 
 
-# Another controller this close to the click on screen may take it. Live: 12 px was enough
-# 3 times out of 3, and a controller right on top (under 5 px) took the click every time.
-_DRAG_CLEAR_PX = 10.0
+# Another controller this close to the click on screen may take it. Live: a controller
+# right on top (under 5 px) took the click every time, and so did the pelvis direction
+# controller from 10.6 px; 12 px from pelvis_AdditionalPoint was enough 3 times out of 3.
+_DRAG_CLEAR_PX = 16.0
 # The drag camera's distance, cm. Closer spreads neighbouring controllers apart on screen
 # (about 7 px per cm at 300 in a 1133 px high viewport).
 _DRAG_DISTANCES = (300.0, 200.0)
 
 
 def _drag_pick_camera(
-    start, target, others, rect, body=None, distances=_DRAG_DISTANCES, fov_deg=_DRAG_FOV_DEG
+    start,
+    target,
+    others,
+    rect,
+    body=None,
+    distances=_DRAG_DISTANCES,
+    fov_deg=_DRAG_FOV_DEG,
+    avoid_looks=(),
+    rank="drag",
 ):
     """The camera to drag from: the move in view, and no other controller under the click.
 
@@ -3384,9 +3393,13 @@ def _drag_pick_camera(
     clear. A view that sees the move end-on is no use however clear it is (the drag would
     be a few pixels long), so a covered view is scored on both.
 
-    Returns ``position``, ``target``, ``clearance_px`` (distance on screen to the nearest
-    other controller), ``nearest`` (its name), ``in_plane`` (1.0 = the move is seen flat
-    on) and ``clear``.
+    ``avoid_looks`` are view directions already tried: views within 40 degrees of one are
+    left out. ``rank="clearance"`` picks the view where the point stands most alone on
+    screen, whatever the move looks like from there (for a click that only identifies).
+
+    Returns ``position``, ``target``, ``look``, ``clearance_px`` (distance on screen to the
+    nearest other controller), ``nearest`` (its name), ``in_plane`` (1.0 = the move is seen
+    flat on) and ``clear``. ``None`` when every view has been ruled out.
     """
     import math
 
@@ -3419,10 +3432,13 @@ def _drag_pick_camera(
             px[0] - rect[0], rect[0] + rect[2] - px[0], px[1] - rect[1], rect[1] + rect[3] - px[1]
         )
 
+    tried = [np.asarray(v, dtype=float) / np.linalg.norm(v) for v in avoid_looks]
     best = None
     for near, distance in enumerate(distances):
         dist = max(float(distance), need)
         for order, look in enumerate(looks):
+            if any(float(look @ t) > math.cos(math.radians(40.0)) for t in tried):
+                continue
             pos = mid - look * dist
             if pos[1] < 5.0:
                 continue  # under the floor
@@ -3443,7 +3459,9 @@ def _drag_pick_camera(
                 in_plane = float(np.linalg.norm(move - (move @ look) * look)) / length
             clear = clearance >= _DRAG_CLEAR_PX
             side = 0.05 if outward is not None and float(look @ outward) < 0 else 0.0
-            if clear and in_plane >= 0.5:
+            if rank == "clearance":
+                score = min(clearance, 120.0) - 2.0 * abs(float(look[1])) - 0.5 * near
+            elif clear and in_plane >= 0.5:
                 # Flattest view first; a level view and the farther camera win ties.
                 score = 1.0 + in_plane + side - 0.02 * abs(float(look[1])) - 0.001 * near
             else:
@@ -3455,6 +3473,7 @@ def _drag_pick_camera(
                     {
                         "position": pos.tolist(),
                         "target": mid.tolist(),
+                        "look": look.tolist(),
                         "clearance_px": None if nearest is None else round(clearance, 1),
                         "nearest": nearest,
                         "in_plane": round(in_plane, 3),
@@ -3464,9 +3483,12 @@ def _drag_pick_camera(
                     },
                 )
     if best is None:
+        if tried:
+            return None
         return {
             "position": first_pos,
             "target": first_target,
+            "look": looks[0].tolist(),
             "clearance_px": None,
             "nearest": None,
             "in_plane": 1.0,
@@ -3600,7 +3622,11 @@ def _drag_state():
 
 
 def _drag_known_ids():
-    """Point name to its AutoPosing controller id, learned from drags that moved the point."""
+    """Point name to ``{"tool": controller id, "object": rig object id}``, learned by clicks.
+
+    The rig object id ties an entry to one rig: another character's point of the same name
+    is a different object and is looked up afresh.
+    """
     import builtins
 
     if not hasattr(builtins, "_poppet_drag_ids"):
@@ -3608,19 +3634,44 @@ def _drag_known_ids():
     return builtins._poppet_drag_ids
 
 
+def _drag_known_id(name, object_id):
+    entry = _drag_known_ids().get(name)
+    return entry["tool"] if entry and entry.get("object") == object_id else None
+
+
+def _drag_agreed_id(seen):
+    """The controller id that two clicks from different views agree on, else ``None``.
+
+    A click can land on a neighbouring controller, but which neighbour depends on the view,
+    so the same id from two views that are far apart is the point's own.
+    """
+    ids = [i for i in seen if i]
+    for i in ids:
+        if ids.count(i) >= 2:
+            return i
+    return None
+
+
 def _d_autoposing_drag_start(params, scene):
     """Start a drag of one AutoPosing controller on the visible tab; poll the status after.
 
     Params: ``point`` (rig point name), ``target`` (world ``[x, y, z]``), ``steps``,
-    ``set_camera`` (default true: view the move flat on, and put the camera back after),
+    ``set_camera`` (default true: pick the view, and put the camera back after),
     ``require_active`` (default false).
 
     Cascadeur does not have to be the active window: checked live on 2026.2.3, a drag on a
     keyed frame re-posed the body 4 times out of 4 while another app had the keyboard. The
-    window does have to be on screen (not minimised), and the frame has to be a key: a drag
-    on a frame without a key selects the controller and then does nothing.
+    window does have to be on screen (not minimised), with no modal dialog open, and the
+    frame has to be a key: a drag on a frame without a key selects the controller and then
+    does nothing.
+
+    The first time a point is dragged, two clicks from the two views where it stands most
+    alone on screen find out which controller is its own (a click only selects; it changes
+    no pose). After that a click that lands on another controller is caught before the
+    drag, and the drag is tried again from another view, up to three views.
     """
     import builtins
+    from collections import deque
 
     import csc
     import numpy as np
@@ -3638,6 +3689,8 @@ def _d_autoposing_drag_start(params, scene):
     start = np.asarray(_global_position(scene, objs[name], frame), dtype=float)
     target = np.asarray(params.get("target"), dtype=float).reshape(3)
     steps = max(4, int(params.get("steps") or 20))
+    own_camera = bool(params.get("set_camera", True))
+    object_id = _id_str(objs[name])
 
     win = _drag_main_window()
     window = _drag_window_state(win)
@@ -3656,37 +3709,13 @@ def _d_autoposing_drag_start(params, scene):
         np.asarray(cs.position, dtype=float).copy(),
         np.asarray(cs.target, dtype=float).copy(),
     )
-    if params.get("set_camera", True):
-        body = None
-        for pelvis in ("pelvis_MainPoint", "pelvis"):
-            if pelvis in objs:
-                body = _global_position(scene, objs[pelvis], frame)
-                break
-        picked = _drag_pick_camera(
-            start,
-            target,
-            _drag_other_controllers(scene, objs, name, frame),
-            _drag_viewport_rect(win),
-            body,
-        )
-        cam_pos, cam_target = picked["position"], picked["target"]
-        cs.position = np.asarray(cam_pos, dtype=float)
-        cs.target = np.asarray(cam_target, dtype=float)
-        dvp.set_camera_struct(cs)
-    else:
-        picked = {}
-        cam_pos, cam_target = old_cam[0].tolist(), old_cam[1].tolist()
-
     rect = _drag_viewport_rect(win)
-    a = _drag_project(start, cam_pos, cam_target, rect)
-    b = _drag_project(target, cam_pos, cam_target, rect)
-
-    def inside(p):
-        return (
-            p is not None
-            and rect[0] + 8 <= p[0] <= rect[0] + rect[2] - 8
-            and (rect[1] + 8 <= p[1] <= rect[1] + rect[3] - 8)
-        )
+    others = _drag_other_controllers(scene, objs, name, frame)
+    body = None
+    for pelvis in ("pelvis_MainPoint", "pelvis"):
+        if pelvis in objs:
+            body = _global_position(scene, objs[pelvis], frame)
+            break
 
     state = {
         "done": False,
@@ -3695,97 +3724,173 @@ def _d_autoposing_drag_start(params, scene):
         "frame": frame,
         "start": start.tolist(),
         "target": target.tolist(),
-        "camera": {"position": list(cam_pos), "target": list(cam_target)},
-        "clearance_px": picked.get("clearance_px"),
-        "nearest_controller": picked.get("nearest"),
-        "clear": picked.get("clear", True),
-        "camera_distance": picked.get("distance"),
-        "in_plane": picked.get("in_plane"),
         "window": window,
+        "views_tried": 0,
+        "identified_by": None,
         "log": [],
     }
     builtins._poppet_drag = state
+    queue = deque()
+    button = {"down": False, "at": None}
+    drag_looks = []
 
-    def restore_camera():
-        try:
-            back = dvp.camera_struct()
-            back.position, back.target = old_cam
-            dvp.set_camera_struct(back)
-        except Exception as exc:  # the result matters more than the camera
-            state["log"].append(f"camera not restored: {exc}")
+    def look_through(cam):
+        now = dvp.camera_struct()
+        now.position = np.asarray(cam["position"], dtype=float)
+        now.target = np.asarray(cam["target"], dtype=float)
+        dvp.set_camera_struct(now)
+
+    def pixel(world, cam):
+        p = _drag_project(world, cam["position"], cam["target"], rect)
+        ok = (
+            p is not None
+            and rect[0] + 8 <= p[0] <= rect[0] + rect[2] - 8
+            and rect[1] + 8 <= p[1] <= rect[1] + rect[3] - 8
+        )
+        return QPoint(round(p[0]), round(p[1])) if ok else None
+
+    def selected_ids():
+        sel = _drag_selection(scene)
+        state["selected"] = sel
+        return [i for kind, i, tool in sel if kind == "Tool_object_id" and tool == "AutoPosing"]
 
     def finish(error=None):
         state["error"] = error
         try:
             state["end"] = _global_position(scene, objs[name], frame)
-            went = float(np.linalg.norm(np.asarray(state["end"]) - start))
-            ids = [i for kind, i, tool in state.get("selected") or [] if tool == "AutoPosing"]
-            # A point that went most of the way was the one dragged: remember its
-            # controller, so a later click that lands on another one is caught before
-            # the drag instead of after it.
-            asked = float(np.linalg.norm(target - start))
-            if error is None and len(ids) == 1 and went >= max(1.0, 0.5 * asked):
-                _drag_known_ids()[name] = ids[0]
         except Exception as exc:
             state["log"].append(f"could not read the point back: {exc}")
-        if params.get("set_camera", True):
-            restore_camera()
+        if own_camera:
+            try:
+                back = dvp.camera_struct()
+                back.position, back.target = old_cam
+                dvp.set_camera_struct(back)
+            except Exception as exc:  # the result matters more than the camera
+                state["log"].append(f"camera not restored: {exc}")
         state["window_after"] = _drag_window_state(win)
         state["done"] = True
 
-    if not (inside(a) and inside(b)):
-        finish("the move does not fit in the viewport from this camera")
-        return {"started": False, "why": "out of view", "start_px": a, "end_px": b, "rect": rect}
-
-    pa, pb = QPoint(round(a[0]), round(a[1])), QPoint(round(b[0]), round(b[1]))
-    state["start_px"], state["end_px"] = [pa.x(), pa.y()], [pb.x(), pb.y()]
-
-    def check_selection():
-        sel = _drag_selection(scene)
-        state["selected"] = sel
-        ids = [i for kind, i, tool in sel if kind == "Tool_object_id" and tool == "AutoPosing"]
-        if not ids:
-            raise RuntimeError("the click did not select an AutoPosing controller")
-        known = _drag_known_ids()
-        if name in known and known[name] not in ids:
-            other = next((n for n, i in known.items() if i in ids), None)
-            raise RuntimeError(
-                f"the click landed on another controller ({other or ids[0][:8]}), not {name}; "
-                "nothing was dragged"
-            )
-
-    chain = [
-        (lambda: None, 150),  # let the viewport take the new camera
-        (lambda: QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, pa), 150),
-        (check_selection, 0),
-        (lambda: QTest.mouseMove(win, pa), 30),
-        (lambda: QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, pa), 80),
-    ]
-    for i in range(1, steps + 1):
-        t = i / steps
-        p = QPoint(round(pa.x() + (pb.x() - pa.x()) * t), round(pa.y() + (pb.y() - pa.y()) * t))
-        chain.append((lambda p=p: QTest.mouseMove(win, p), 25))
-    chain.append((lambda: QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, pb), 300))
-
-    def go(i=0):
-        if i >= len(chain):
+    def run():
+        if not queue:
             finish()
             return
-        step, wait = chain[i]
+        step, wait = queue.popleft()
         try:
             step()
         except Exception as exc:
-            if i > 4:  # the button is down: let it go before giving up
+            if button["down"]:  # let the button go before giving up
                 try:
-                    QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, pb)
+                    QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, button["at"])
                 except Exception:
                     pass
             finish(f"{type(exc).__name__}: {exc}")
             return
-        QTimer.singleShot(wait, lambda: go(i + 1))
+        QTimer.singleShot(wait, run)
 
-    QTimer.singleShot(0, go)
-    return {"started": True, "start_px": state["start_px"], "end_px": state["end_px"]}
+    # --- which controller is this point's own? -------------------------------------
+    seen, seen_looks = [], []
+
+    def identify_from_next_view():
+        cam = _drag_pick_camera(
+            start, start, others, rect, body, avoid_looks=seen_looks, rank="clearance"
+        )
+        at = pixel(start, cam) if cam else None
+        if at is None:
+            seen.append(None)
+            return
+        seen_looks.append(cam["look"])
+        look_through(cam)
+        queue.appendleft((lambda: seen.append((selected_ids() or [None])[0]), 0))
+        queue.appendleft((lambda: QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, at), 150))
+
+    def settle_identity():
+        own = _drag_agreed_id(seen)
+        if own is None and len(seen) < 3:
+            queue.appendleft((settle_identity, 0))
+            queue.appendleft((identify_from_next_view, 150))
+            return
+        state["identify_clicks"] = [i[:8] if i else None for i in seen]
+        if own is None:
+            if not any(seen):
+                raise RuntimeError("the click did not select an AutoPosing controller")
+            raise RuntimeError(
+                f"could not tell which controller is {name}'s own: clicks from "
+                f"{len(seen)} views selected {state['identify_clicks']}; nothing was dragged"
+            )
+        _drag_known_ids()[name] = {"tool": own, "object": object_id}
+        state["identified_by"] = "two views agreed"
+
+    # --- the drag -----------------------------------------------------------------------
+    def drag_from_next_view():
+        if own_camera:
+            cam = _drag_pick_camera(start, target, others, rect, body, avoid_looks=drag_looks)
+        else:
+            cam = {"position": old_cam[0].tolist(), "target": old_cam[1].tolist()}
+            cam["look"] = (
+                (old_cam[1] - old_cam[0]) / np.linalg.norm(old_cam[1] - old_cam[0])
+            ).tolist()
+        pa = pixel(start, cam) if cam else None
+        pb = pixel(target, cam) if cam else None
+        if pa is None or pb is None:
+            if drag_looks:
+                raise RuntimeError(state.get("wrong") or "no other view shows the move")
+            raise RuntimeError("the move does not fit in the viewport from this camera")
+        drag_looks.append(cam["look"])
+        state["views_tried"] = len(drag_looks)
+        state["camera"] = {"position": list(cam["position"]), "target": list(cam["target"])}
+        state["clearance_px"] = cam.get("clearance_px")
+        state["nearest_controller"] = cam.get("nearest")
+        state["clear"] = cam.get("clear", True)
+        state["camera_distance"] = cam.get("distance")
+        state["in_plane"] = cam.get("in_plane")
+        state["start_px"], state["end_px"] = [pa.x(), pa.y()], [pb.x(), pb.y()]
+        if own_camera:
+            look_through(cam)
+
+        def check():
+            ids = selected_ids()
+            if not ids:
+                raise RuntimeError("the click did not select an AutoPosing controller")
+            own = _drag_known_id(name, object_id)
+            if own is None or own in ids:
+                press_and_drag(pa, pb)
+                return
+            names = {e["tool"]: n for n, e in _drag_known_ids().items()}
+            state["wrong"] = (
+                f"the click landed on another controller ({names.get(ids[0], ids[0][:8])}), "
+                f"not {name}, from {len(drag_looks)} view(s); nothing was dragged"
+            )
+            if not own_camera or len(drag_looks) >= 3:
+                raise RuntimeError(state["wrong"])
+            queue.appendleft((drag_from_next_view, 150))
+
+        queue.appendleft((check, 0))
+        queue.appendleft((lambda: QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, pa), 150))
+
+    def press_and_drag(pa, pb):
+        def press():
+            QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, pa)
+            button["down"], button["at"] = True, pb
+
+        def release():
+            QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, pb)
+            button["down"] = False
+
+        moves = [(lambda: QTest.mouseMove(win, pa), 30), (press, 80)]
+        for i in range(1, steps + 1):
+            t = i / steps
+            p = QPoint(round(pa.x() + (pb.x() - pa.x()) * t), round(pa.y() + (pb.y() - pa.y()) * t))
+            moves.append((lambda p=p: QTest.mouseMove(win, p), 25))
+        moves.append((release, 300))
+        queue.extendleft(reversed(moves))
+
+    if own_camera and _drag_known_id(name, object_id) is None:
+        queue.append((identify_from_next_view, 150))
+        queue.append((identify_from_next_view, 150))
+        queue.append((settle_identity, 0))
+    queue.append((drag_from_next_view, 150))  # 150 ms: let the viewport take the camera
+    QTimer.singleShot(0, run)
+    return {"started": True, "identifying": bool(own_camera and len(queue) > 1)}
 
 
 def _d_autoposing_drag_status(params, scene):

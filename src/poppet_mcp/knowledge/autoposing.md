@@ -29,7 +29,9 @@ drag_controller("pelvis_MainPoint", to=[0, 70, 0], frame=12)
 - One point per call. Build a pose from 2 to 4 drags (pelvis first, then hands or feet),
   then look at it with `review_sheet`.
 - The camera is chosen so no other controller sits under the click (from the front the
-  pelvis is covered by its direction controller). `nearest_controller` and `clearance_px`
+  pelvis is covered by its direction controller). The first drag of a point clicks it
+  from two views to learn which controller is its own; later a click that lands on a
+  neighbour is caught before anything moves and tried again from another view. `nearest_controller` and `clearance_px`
   in each entry of `drags` say what was closest on screen.
 - A big drag lands within about 2 cm; the tool drags again to close the gap (`passes`).
 - AutoPosing has limits: with both feet planted the pelvis only goes so low and the chest

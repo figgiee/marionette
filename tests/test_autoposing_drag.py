@@ -103,6 +103,49 @@ def test_a_crowded_point_still_gets_a_view_that_sees_the_move():
     assert np.hypot(a[0] - b[0], a[1] - b[1]) > 60  # a drag long enough to mean something
 
 
+def test_a_view_already_tried_is_not_offered_again():
+    up = [HAND[0], HAND[1] + 30, HAND[2]]
+    first = runtime._drag_pick_camera(HAND, up, AROUND_PELVIS, RECT, PELVIS)
+    second = runtime._drag_pick_camera(
+        HAND, up, AROUND_PELVIS, RECT, PELVIS, avoid_looks=[first["look"]]
+    )
+    angle = np.degrees(np.arccos(np.clip(np.dot(first["look"], second["look"]), -1, 1)))
+    assert angle >= 40 and second["in_plane"] > 0.7
+    # Every direction ruled out: say so instead of offering a tried view again.
+    all_round = [
+        [np.sin(a), -e, np.cos(a)] for a in np.radians(range(0, 360, 30)) for e in (0, 0.6)
+    ]
+    assert runtime._drag_pick_camera(HAND, up, {}, RECT, PELVIS, avoid_looks=all_round) is None
+
+
+def test_identifying_views_put_the_point_where_it_stands_most_alone():
+    cam = runtime._drag_pick_camera(PELVIS, PELVIS, AROUND_PELVIS, RECT, PELVIS, rank="clearance")
+    flat = runtime._drag_pick_camera(PELVIS, [0, 70, 0], AROUND_PELVIS, RECT, PELVIS)
+    assert cam["clearance_px"] >= flat["clearance_px"] and cam["clearance_px"] > 40
+    other = runtime._drag_pick_camera(
+        PELVIS, PELVIS, AROUND_PELVIS, RECT, PELVIS, rank="clearance", avoid_looks=[cam["look"]]
+    )
+    assert np.dot(cam["look"], other["look"]) < np.cos(np.radians(40)) + 1e-9
+
+
+def test_two_clicks_that_agree_name_the_points_own_controller():
+    assert runtime._drag_agreed_id(["01f9", "01f9"]) == "01f9"
+    assert runtime._drag_agreed_id(["c5af", "01f9"]) is None  # ask a third view
+    assert runtime._drag_agreed_id(["c5af", "01f9", "01f9"]) == "01f9"
+    assert runtime._drag_agreed_id(["c5af", "01f9", "ebdf"]) is None
+    assert runtime._drag_agreed_id([None, None]) is None
+
+
+def test_a_learned_controller_belongs_to_one_rig(monkeypatch):
+    import builtins
+
+    monkeypatch.setattr(builtins, "_poppet_drag_ids", {}, raising=False)
+    runtime._drag_known_ids()["pelvis_MainPoint"] = {"tool": "01f9", "object": "rig-a"}
+    assert runtime._drag_known_id("pelvis_MainPoint", "rig-a") == "01f9"
+    assert runtime._drag_known_id("pelvis_MainPoint", "rig-b") is None
+    assert runtime._drag_known_id("hand_MainPoint_r", "rig-a") is None
+
+
 def test_camera_says_so_when_a_controller_sits_exactly_on_the_point():
     cam = runtime._drag_pick_camera(PELVIS, [0, 70, 0], {"twin": list(PELVIS)}, RECT, PELVIS)
     assert cam["clear"] is False and cam["nearest"] == "twin" and cam["clearance_px"] == 0.0

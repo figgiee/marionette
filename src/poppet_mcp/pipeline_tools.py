@@ -368,7 +368,10 @@ def drag_controller(
 
     - It works on the visible tab, on ``frame`` (default: the current frame). The frame gets
       a key first, because a drag only edits a keyed frame.
-    - The camera turns to see the move flat on and is put back afterwards.
+    - The camera turns to a view where the point stands clear of other controllers and the
+      move is seen flat on, and is put back afterwards. The first drag of a point clicks
+      it from two views to learn which controller is its own; after that a click that
+      lands on a neighbour is caught and tried again from another view.
     - The reply says how far each main point moved (``moved_cm``), whether the body
       followed (``body_followed``) and how far the point ended from the goal (``error_cm``).
       A long move is made in up to ``passes`` drags.
@@ -439,6 +442,7 @@ def drag_controller(
                 "nearest_controller": status.get("nearest_controller"),
                 "in_plane": status.get("in_plane"),
                 "camera_distance": status.get("camera_distance"),
+                "views_tried": status.get("views_tried"),
                 "problem": status.get("error") or (None if status.get("done") else "timed out"),
             }
         )
