@@ -45,12 +45,13 @@ the hip than the leg is long straightens the leg fully and pulls the foot short,
 ## A walk cycle, as starting numbers
 
 Take `L` = the rest hip height (the leg length). One step is half the cycle. These are
-ranges to start from for a relaxed adult walk; render and adjust.
+ranges to start from for a relaxed adult walk; render and adjust. The low end of each
+range is the size of the official tutorial's walk.
 
 | Pose | When (of one step) | Legs | Hips and spine | Arms |
 |---|---|---|---|---|
-| Contact | 0 | front heel `0.35-0.45 L` ahead of the pelvis, toes up 15-25°; back foot the same distance behind, heel lifted, toes bent 20-30° | pelvis about `0.04 L` below standing; `pelvis_rot` yaw 5-8° toward the front leg; `chest_rot` yaw 8-12° the other way; lean forward 3-5° | hand opposite the front leg `0.25-0.35 L` ahead of the shoulder, elbow bent; the other hand `0.2-0.3 L` behind |
-| Down | about 1/8 | front foot flat, knee bends to take the weight; back toes leave the floor | pelvis at its lowest, about `0.06 L` below standing, shifted 2-3 cm toward the front foot | arms at their widest |
+| Contact | 0 | front heel `0.28-0.38 L` ahead of the pelvis, toes up 15-25°; back foot the same distance behind, heel lifted, toes bent 20-30° | pelvis `0.02-0.04 L` below standing; `pelvis_rot` yaw 5-8° toward the front leg; `chest_rot` yaw 8-12° the other way; lean forward 3-5° | hand opposite the front leg `0.25-0.35 L` ahead of the shoulder, elbow bent; the other hand `0.2-0.3 L` behind |
+| Down | about 1/8 | front foot flat, knee bends to take the weight; back toes leave the floor | pelvis at its lowest, `0.03-0.06 L` below standing, shifted 2-3 cm toward the front foot | arms at their widest |
 | Passing | 1/2 | support leg nearly straight under the pelvis; swing foot beside it, lifted about `0.1 L`, knee bent | pelvis rising; yaw near 0; hip on the swing side drops 3-5° (roll) | hands pass the hips, elbows still slightly bent |
 | Up | about 3/4 | support heel lifts, pushing off the toes; swing leg reaches forward | pelvis at its highest, at or just above standing | arms swinging through to the other side |
 | Contact | 1 | the mirror of the first contact | mirror | mirror |
@@ -90,14 +91,33 @@ than a key on every pose. What goes between them depends on whether the feet tra
 - Never use motion generation (`View.Inbetweening_RunMotionGeneration`) on keys you want
   kept or on a loop: it moves the keys 10 to 30 cm.
 
-What made the walk read, in the order it helped: a hip bob of 5 to 8 cm whose top is
-straight-leg height (at passing the support leg is straight, so the pelvis sits at the
-rest pose's height; a bob that only goes down from there is a walk in a permanent crouch),
-a swing ankle that lifts about 15 cm, 13 degrees of forward lean split over stomach and
-chest with the head carried forward and level, hands 27 to 30 cm out from the centre line
-so they clear the thighs, elbows pointing back, and the stance foot on an even glide.
-`digest_take(in_place=True)` reports the worst slip against that glide: about 3 cm for
-even Bezier keys, 13 to 21 cm for a foot that is held and snapped.
+What a hand-made walk has that sized numbers do not. The official tutorial's walk on
+Cascy was measured from its stills: it is small. The ankles get about 62 cm apart
+(`0.65 L`) and the hips rise and fall under 3 cm. Takes with a 73 cm stride and a 7.7 cm
+bob read as stiffer, and matching the tutorial's size alone did not close the gap. What
+the tutorial has, most visible first:
+
+1. **The back foot kicks up behind.** Right after toe-off the heel rises behind the body
+   with the knee bent near 90°, before the leg swings through. A foot lifted straight up
+   under the hip reads as a shuffle.
+2. **The arms never stop.** They are a pendulum on their own timing, elbows bent and a
+   little out. No hand sits in the same place on two keys in a row; a held A-shape for a
+   few frames is what a reviewer calls "parked".
+3. **The stance knee gives** a little just after heel strike; the front leg is straight at
+   the strike itself, toes up.
+4. **Chest up, shoulders twisting against the hips, head steady.**
+
+Still true from our own takes: the support leg is straight at passing, so the pelvis is at
+rest height there (a bob that only goes down from standing is a permanent crouch); the
+stance foot is on an even glide; and a key two frames after each contact, placed on the
+glide line, removes the Bezier ease-in (worst slip 2.7 cm down to 1.0).
+
+Check the contact frames in the shot's camera. A forward hand on the line between camera
+and pelvis reads as resting on the hip. Moving it further forward clears the outline;
+moving it sideways toward the camera does not.
+
+`digest_take(in_place=True)` reports the worst slip against the glide: 1 to 3 cm for even
+Bezier keys, 13 to 21 cm for a foot that is held and snapped.
 
 ## Then look
 
