@@ -59,6 +59,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Fixed
 
+- `get_scene_info` describes the pinned scene when one is pinned (it described the tab on
+  screen while the data tools worked on the pinned one). The `autophysics` guide says what
+  Secondary motion does not do: on densely keyed arms it changed nothing measurable.
 - `pose_fingers` and `capture_finger_rest` did nothing on Cascadeur's own Cascy sample: they
   looked for Unreal's finger names (`index_01_Box_l`) and Cascy's are `f_index1_Box_l`. They
   now find the rig's finger controllers under either naming, say what the rig calls its
