@@ -86,6 +86,36 @@ def test_reach_passes_when_the_body_follows(monkeypatch):
     assert parity.check_reach(scene)["passed"] is True
 
 
+def _crouch_scene(monkeypatch, side_shift):
+    """A drag that gives the live half-squat: hips hinge, feet stay, pelvis maybe off-line."""
+    scene = FakeScene()
+    scene.names = [*NAMES, "calf_MainPoint_l", "toe_MainPoint_l"]
+    scene.at["calf_MainPoint_l"] = [10.0, 50.0, 2.0]
+    scene.at["toe_MainPoint_l"] = [10.0, 2.0, 14.0]
+    _fake_server(scene, monkeypatch)
+
+    def drag(name, to, frame, tolerance_cm):
+        scene.at[name] = [to[0] + side_shift, to[1], to[2]]
+        scene.at["chest_MainPoint"][2] += 10.5
+        scene.at["calf_MainPoint_l"] = [10.0, 40.0, 22.0]
+        return {"dragged": True}
+
+    monkeypatch.setattr(parity, "_pt", lambda: SimpleNamespace(drag_controller=drag))
+    return scene
+
+
+def test_crouch_passes_when_the_pelvis_goes_straight_down(monkeypatch):
+    out = parity.check_crouch(_crouch_scene(monkeypatch, side_shift=0.0))
+    assert out["passed"] is True and out["measured"]["pelvis_error_cm"] == 0.0
+
+
+def test_crouch_fails_when_the_pelvis_ends_off_to_one_side(monkeypatch):
+    # Live, 98c952a: feet planted and hips hinged, but the pelvis sat 13.6 cm to one side.
+    out = parity.check_crouch(_crouch_scene(monkeypatch, side_shift=13.6))
+    assert out["passed"] is False and out["measured"]["pelvis_error_cm"] == 13.6
+    assert out["measured"]["feet_moved_cm"] == 0.0
+
+
 def test_reach_uses_the_drag_when_cascadeur_can_take_it(monkeypatch):
     scene = FakeScene()
     _fake_server(scene, monkeypatch)

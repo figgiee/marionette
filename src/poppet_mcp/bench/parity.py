@@ -13,7 +13,8 @@ other windows) and fall back to setting the point directly; `posed_by` says whic
 T1 reach: drag the hand up 30 cm; shoulder and chest follow, feet stay.
    Hand within 1 cm of target, clavicle and chest each move 2+ cm, feet under 1 cm.
 T2 crouch: drag the pelvis down 25 cm; hips hinge, knees bend, feet stay.
-   Feet under 1 cm, chest leans 5+ cm further forward, knees at most 10 cm past the toes.
+   Pelvis within 3 cm of where it was dragged (straight down, not off to one side), feet
+   under 1 cm, chest leans 5+ cm further forward, knees at most 10 cm past the toes.
 T3 grounded physics: planted feet as fulcrums, AutoPhysics snapped.
    Full physics pass recorded, planted feet move under 0.5 cm, CoM over the feet.
 T4 jump arc: the airborne centre of mass follows a parabola.
@@ -199,17 +200,25 @@ def check_crouch(scene: Scene) -> dict[str, Any]:
     pts = [scene.pelvis, *p.values()]
     before = scene.pos(pts, EDIT)
     pel = before[scene.pelvis]
-    how = _pose_point(scene.pelvis, [pel[0], pel[1] - 25.0, pel[2]])
+    goal = [pel[0], pel[1] - 25.0, pel[2]]
+    how = _pose_point(scene.pelvis, goal)
     after = scene.pos(pts, EDIT)
+    pelvis_error = math.dist(after[scene.pelvis], goal)
     moved = _moved(before, after)
     lean_before = before[p["chest"]][2] - before[scene.pelvis][2]
     lean_after = after[p["chest"]][2] - after[scene.pelvis][2]
     knee_past_toe = after[p["calf_l"]][2] - after[p["toe_l"]][2]
     feet = max(moved[p["foot_l"]], moved[p["foot_r"]])
-    passed = feet < 1.0 and lean_after - lean_before >= 5.0 and knee_past_toe <= 10.0
+    passed = (
+        pelvis_error <= 3.0
+        and feet < 1.0
+        and lean_after - lean_before >= 5.0
+        and knee_past_toe <= 10.0
+    )
     return {
         "passed": passed,
         "measured": {
+            "pelvis_error_cm": round(pelvis_error, 2),
             "feet_moved_cm": feet,
             "chest_lean_gain_cm": round(lean_after - lean_before, 2),
             "knee_past_toe_cm": round(knee_past_toe, 2),

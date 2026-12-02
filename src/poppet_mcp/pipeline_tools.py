@@ -421,18 +421,24 @@ def drag_controller(
                 "selected": status.get("selected"),
                 "clearance_px": status.get("clearance_px"),
                 "nearest_controller": status.get("nearest_controller"),
+                "in_plane": status.get("in_plane"),
                 "problem": status.get("error") or (None if status.get("done") else "timed out"),
             }
         )
         if status.get("error") or not status.get("done"):
             break
         if moved < 0.2:
+            crowded = ""
             if status.get("clear") is False:
-                drags[-1]["problem"] = (
-                    f"{status.get('nearest_controller')} sits on top of {point} from every "
-                    "view that was tried, so the click took that controller instead. Move "
-                    "that one aside first, or drag a neighbouring point"
+                crowded = (
+                    f", or the click landed on {status.get('nearest_controller')}, which was "
+                    f"{status.get('clearance_px')} px from {point} on screen"
                 )
+            drags[-1]["problem"] = (
+                "a controller was selected but the point did not move: AutoPosing may be at "
+                "its limit for this point with the feet where they are (move the pelvis "
+                f"first, or ask for less){crowded}"
+            )
             break  # a drag that did nothing will not do better the second time
 
     after = {n: v[0] for n, v in _sample(watch, frame, frame, 1).items()}

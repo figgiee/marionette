@@ -82,10 +82,25 @@ def test_camera_avoids_views_where_another_controller_covers_the_point():
 
 def test_camera_keeps_the_flat_view_when_nothing_is_in_the_way():
     up = [HAND[0], HAND[1] + 30, HAND[2]]
-    flat = runtime._drag_camera_for(HAND, up, PELVIS)
+    flat = runtime._drag_camera_for(HAND, up, PELVIS, runtime._DRAG_DISTANCES[0])
     cam = runtime._drag_pick_camera(HAND, up, {"foot_MainPoint_l": [10, 8, 0]}, RECT, PELVIS)
     assert cam["view"] == 0 and cam["in_plane"] == 1.0
     assert np.allclose(cam["position"], flat[0]) and np.allclose(cam["target"], flat[1])
+
+
+def test_a_crowded_point_still_gets_a_view_that_sees_the_move():
+    # Live, 98c952a: with pelvis_AdditionalPoint a few cm from the pelvis no view was clear,
+    # the pick then went by clearance alone, and a sideways correction was "seen" end-on
+    # (in_plane 0.031), so the drag was a few pixels long and moved nothing.
+    crowd = dict(AROUND_PELVIS, pelvis_AdditionalPoint=[0.0, 95.5, 0.5])
+    start, goal = [-13.6, 76.1, -5.2], [0.0, 70.0, 0.0]
+    crowd = {k: [v[0] - 13.6, v[1] - 19, v[2] - 5.2] for k, v in crowd.items()}
+    crowd["hand_MainPoint_r"], crowd["hand_MainPoint_l"] = [-30, 80, 10], [20, 80, 10]
+    cam = runtime._drag_pick_camera(start, goal, crowd, RECT, start)
+    assert cam["in_plane"] > 0.7
+    a = runtime._drag_project(start, cam["position"], cam["target"], RECT)
+    b = runtime._drag_project(goal, cam["position"], cam["target"], RECT)
+    assert np.hypot(a[0] - b[0], a[1] - b[1]) > 60  # a drag long enough to mean something
 
 
 def test_camera_says_so_when_a_controller_sits_exactly_on_the_point():

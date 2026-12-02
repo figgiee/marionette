@@ -31,6 +31,9 @@ drag_controller("pelvis_MainPoint", to=[0, 70, 0], frame=12)
   pelvis is covered by its direction controller). `nearest_controller` and `clearance_px`
   in each entry of `drags` say what was closest on screen.
 - A big drag lands within about 2 cm; the tool drags again to close the gap (`passes`).
+- AutoPosing has limits: with both feet planted the pelvis only goes so low and the chest
+  only so far. `reached: false` with a point that stopped short is that limit, not a
+  fault. Move the pelvis first, then the chest, head and hands.
 
 **Plain API calls do not drive AutoPosing.** Its controllers are tool objects
 (`csc.domain.Tool_object_id`); the Python API can select them but not move them.
