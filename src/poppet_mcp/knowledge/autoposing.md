@@ -27,6 +27,10 @@ drag_controller("pelvis_MainPoint", to=[0, 70, 0], frame=12)
   lists the other points that moved. `dragged: false` comes with a `why`.
 - One point per call. Build a pose from 2 to 4 drags (pelvis first, then hands or feet),
   then look at it with `review_sheet`.
+- The camera is chosen so no other controller sits under the click (from the front the
+  pelvis is covered by its direction controller). `nearest_controller` and `clearance_px`
+  in each entry of `drags` say what was closest on screen.
+- A big drag lands within about 2 cm; the tool drags again to close the gap (`passes`).
 
 **Plain API calls do not drive AutoPosing.** Its controllers are tool objects
 (`csc.domain.Tool_object_id`); the Python API can select them but not move them.
@@ -47,9 +51,11 @@ moving on a statue.
    `cascadeur_guide("reference")`.
 2. **Pose a few key frames with `drag_controller`, then let Cascadeur's AI fill between
    them.** Select the interval with at least 2 key frames (`select_interval`), then
-   `run_action("View.Inbetweening_RunMotionGeneration")`. It moves the whole body (about
-   15 s for 60 frames) and logs "Root motion: done". `View.Inbetweening_Run` is the plain
-   AI inbetweening between keys. Render and compare with the keys you set.
+   `run_action("View.Inbetweening_Run")`. It keeps your keys exactly and shapes only the
+   frames between them (checked live: 5 walk keys held to 0.0 cm and the loop still
+   closed). `View.Inbetweening_RunMotionGeneration` is a different thing: it invents the
+   motion and moves your keys too (10 to 30 cm in the same test, and it broke the loop).
+   Use it for a rough first pass you will re-key, never on keys you want kept or on a loop.
 3. **Exact whole-body placement:** `block_poses` (toolset `blocking`) solves every point
    from geometry. It is precise but reads stiff; see `cascadeur_guide("posing")`.
 4. **Move body parts together.** If you move the pelvis, move the chest and head with it,

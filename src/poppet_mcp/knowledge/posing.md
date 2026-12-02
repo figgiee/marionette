@@ -74,6 +74,15 @@ ranges to start from for a relaxed adult walk; render and adjust.
 4. If the pass opened the loop, fix the keys and run the pass again. Do not re-key the last
    frame after the final pass: that edit makes the pass out of date, and exports refuse.
 
+## Fewer keys, filled by Cascadeur
+
+Five keys a cycle (contact, passing, contact, passing, contact) filled with
+`run_action("View.Inbetweening_Run")` on the selected interval kept every key, closed the
+loop and passed the sliding-feet check where a key on every pose had not. Add the down and
+up poses as keys when the hips look flat: the judge's first complaint about a five-key walk
+was a pelvis that barely rises and falls. Do not use motion generation on a loop: it moves
+the keys.
+
 ## Then look
 
 `review_sheet` from the side and from a three-quarter view. Check, in this order: does the

@@ -3292,6 +3292,9 @@ _HANDLERS["local_rotations_get"] = _d_local_rotations_get
 # - The viewport's perspective camera has a 30 degree vertical field of view.
 # - Each step needs its own turn of the event loop, so the drag is a chain of timers and
 #   the caller polls for the result.
+# - Cascadeur does not have to be the active window; it has to be on screen.
+# - The click takes whichever controller is under it. From the front the pelvis is covered
+#   by direction_controller_pelvis, so the camera is chosen where the point stands clear.
 
 _DRAG_FOV_DEG = 30.0
 
@@ -3357,6 +3360,133 @@ def _drag_camera_for(start, target, body=None, distance=380.0, fov_deg=_DRAG_FOV
     need = half / (0.6 * math.tan(math.radians(fov_deg) / 2))
     dist = max(float(distance), need)
     return (mid - look * dist).tolist(), mid.tolist()
+
+
+_DRAG_CLEAR_PX = 18.0  # another controller this close to the click would take it
+
+
+def _drag_pick_camera(
+    start, target, others, rect, body=None, distance=380.0, fov_deg=_DRAG_FOV_DEG
+):
+    """The camera to drag from: the move in view, and no other controller under the click.
+
+    ``others`` maps the names of the other controllers to their world positions. From a
+    camera where one of them projects onto the dragged point, the click takes that one
+    instead (seen live: ``direction_controller_pelvis`` covers the pelvis from the front,
+    and a raised hand is covered by its own direction point from some sides). So this
+    looks from all around, level and from a little above, and keeps the view with the
+    most of the move in its plane among those where the point stands clear.
+
+    Returns ``position``, ``target``, ``clearance_px`` (distance on screen to the nearest
+    other controller), ``nearest`` (its name), ``in_plane`` (1.0 = the move is seen flat
+    on) and ``clear``.
+    """
+    import math
+
+    import numpy as np
+
+    start = np.asarray(start, dtype=float).reshape(3)
+    target = np.asarray(target, dtype=float).reshape(3)
+    move = target - start
+    length = float(np.linalg.norm(move))
+    mid = (start + target) / 2
+    half = length / 2 + 15.0
+    dist = max(float(distance), half / (0.6 * math.tan(math.radians(fov_deg) / 2)))
+    outward = None
+    if body is not None:
+        outward = start - np.asarray(body, dtype=float).reshape(3)
+        outward[1] = 0.0
+        outward = None if np.linalg.norm(outward) < 1.0 else outward / np.linalg.norm(outward)
+
+    first_pos, first_target = _drag_camera_for(start, target, body, distance, fov_deg)
+    first = np.asarray(first_target, dtype=float) - np.asarray(first_pos, dtype=float)
+    looks = [first / np.linalg.norm(first)]  # the flat-on view goes first and wins ties
+    for pitch in (0.0, 20.0, 40.0):
+        for yaw in range(0, 360, 15):
+            a, e = math.radians(yaw), math.radians(pitch)
+            looks.append(
+                np.array([math.sin(a) * math.cos(e), -math.sin(e), math.cos(a) * math.cos(e)])
+            )
+
+    def margin(px):
+        return min(
+            px[0] - rect[0], rect[0] + rect[2] - px[0], px[1] - rect[1], rect[1] + rect[3] - px[1]
+        )
+
+    best = None
+    for order, look in enumerate(looks):
+        pos = mid - look * dist
+        if pos[1] < 5.0:
+            continue  # under the floor
+        a = _drag_project(start, pos, mid, rect, fov_deg)
+        b = _drag_project(target, pos, mid, rect, fov_deg)
+        if a is None or b is None or margin(a) < 40 or margin(b) < 40:
+            continue
+        clearance, nearest = float("inf"), None
+        for other, where in others.items():
+            px = _drag_project(where, pos, mid, rect, fov_deg)
+            if px is None:
+                continue
+            d = math.hypot(px[0] - a[0], px[1] - a[1])
+            if d < clearance:
+                clearance, nearest = d, other
+        in_plane = 1.0
+        if length > 1e-6:
+            in_plane = float(np.linalg.norm(move - (move @ look) * look)) / length
+        clear = clearance >= _DRAG_CLEAR_PX
+        side = 0.05 if outward is not None and float(look @ outward) < 0 else 0.0
+        # A clear view always beats a covered one; then the flattest view of the move.
+        if not clear:
+            score = min(clearance, _DRAG_CLEAR_PX) / 100.0
+        elif in_plane < 0.5:
+            score = 0.5 + in_plane  # clear, but the drag would mostly go nowhere
+        else:
+            score = 1.0 + in_plane + side
+        if best is None or score > best[0] + 1e-9:
+            best = (
+                score,
+                {
+                    "position": pos.tolist(),
+                    "target": mid.tolist(),
+                    "clearance_px": None if nearest is None else round(clearance, 1),
+                    "nearest": nearest,
+                    "in_plane": round(in_plane, 3),
+                    "clear": clear,
+                    "view": order,
+                },
+            )
+    if best is None:
+        return {
+            "position": first_pos,
+            "target": first_target,
+            "clearance_px": None,
+            "nearest": None,
+            "in_plane": 1.0,
+            "clear": True,
+            "view": 0,
+        }
+    return best[1]
+
+
+def _drag_other_controllers(scene, objs, name, frame):
+    """World positions of the controllers a click could land on instead of ``name``."""
+    mv = scene.model_viewer()
+    out = {}
+    for other, oid in objs.items():
+        if other == name or "<->" in other:
+            continue
+        try:
+            kind = mv.get_object_type_name(oid)
+        except Exception:
+            kind = None
+        named = any(w in other for w in ("MainPoint", "DirectionPoint", "AdditionalPoint"))
+        if kind not in ("Point", "Limb Direction") and not named and "controller" not in other:
+            continue
+        try:
+            out[other] = _global_position(scene, oid, frame)
+        except Exception:
+            continue
+    return out
 
 
 def _drag_main_window():
@@ -3475,11 +3605,20 @@ def _d_autoposing_drag_start(params, scene):
                 body = _global_position(scene, objs[pelvis], frame)
                 break
         dist = float(np.linalg.norm(old_cam[1] - old_cam[0]))
-        cam_pos, cam_target = _drag_camera_for(start, target, body, distance=max(dist, 250.0))
+        picked = _drag_pick_camera(
+            start,
+            target,
+            _drag_other_controllers(scene, objs, name, frame),
+            _drag_viewport_rect(win),
+            body,
+            distance=max(dist, 250.0),
+        )
+        cam_pos, cam_target = picked["position"], picked["target"]
         cs.position = np.asarray(cam_pos, dtype=float)
         cs.target = np.asarray(cam_target, dtype=float)
         dvp.set_camera_struct(cs)
     else:
+        picked = {}
         cam_pos, cam_target = old_cam[0].tolist(), old_cam[1].tolist()
 
     rect = _drag_viewport_rect(win)
@@ -3501,6 +3640,10 @@ def _d_autoposing_drag_start(params, scene):
         "start": start.tolist(),
         "target": target.tolist(),
         "camera": {"position": list(cam_pos), "target": list(cam_target)},
+        "clearance_px": picked.get("clearance_px"),
+        "nearest_controller": picked.get("nearest"),
+        "clear": picked.get("clear", True),
+        "in_plane": picked.get("in_plane"),
         "window": window,
         "log": [],
     }

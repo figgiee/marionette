@@ -24,7 +24,8 @@ Work in this order:
    reference video, images or mocap, digest it whole first (digest_video, digest_take)
    and plan every key pose and contact before touching a key.
 3. Block a few whole-body key poses, then fill between them with Cascadeur's AI
-   (View.Inbetweening_RunMotionGeneration on an interval with 2+ keys). Don't key every
+   (View.Inbetweening_Run on an interval with 2+ keys; it keeps your keys. Motion
+   generation, View.Inbetweening_RunMotionGeneration, moves them). Don't key every
    controller on every frame; that is what makes motion stiff. Before block_poses, read
    cascadeur_guide("posing"): the spine twist, the lean and the arm swing are optional
    keys of a pose, and a pose without them is an upright statue with hanging arms.

@@ -14,6 +14,7 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   follows. Replies with how close the point landed and which other points moved. In the
   core toolset in place of `run_autoposing`, which moves to `raw`. Cascadeur can be behind
   other windows while it runs; only a minimised window stops it (`window_state` reports that).
+  The drag camera is chosen so no other controller sits under the click.
 - Server `instructions`: an onboarding manual sent in the MCP handshake (what AutoPosing,
   AutoPhysics and cleanup do, the order to work in, rules against stiff motion).
 - `cascadeur_guide(topic)` and `cascadeur://guide`, `cascadeur://guide/{topic}` resources:

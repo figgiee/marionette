@@ -419,10 +419,20 @@ def drag_controller(
                 "moved_cm": round(moved, 2),
                 "error_cm": round(error, 2),
                 "selected": status.get("selected"),
+                "clearance_px": status.get("clearance_px"),
+                "nearest_controller": status.get("nearest_controller"),
                 "problem": status.get("error") or (None if status.get("done") else "timed out"),
             }
         )
-        if status.get("error") or not status.get("done") or moved < 0.2:
+        if status.get("error") or not status.get("done"):
+            break
+        if moved < 0.2:
+            if status.get("clear") is False:
+                drags[-1]["problem"] = (
+                    f"{status.get('nearest_controller')} sits on top of {point} from every "
+                    "view that was tried, so the click took that controller instead. Move "
+                    "that one aside first, or drag a neighbouring point"
+                )
             break  # a drag that did nothing will not do better the second time
 
     after = {n: v[0] for n, v in _sample(watch, frame, frame, 1).items()}

@@ -45,6 +45,54 @@ def test_camera_sees_the_move_flat_on_from_the_points_own_side(target):
         assert RECT[1] + 100 < y < RECT[1] + RECT[3] - 100
 
 
+# Cascy at rest, roughly: the hands hang beside the hips, and the pelvis has a direction
+# controller in front of it. Both covered the pelvis in the live test from some views.
+PELVIS = [0.0, 95.0, 0.0]
+AROUND_PELVIS = {
+    "direction_controller_pelvis": [0.0, 95.0, 12.0],
+    "hand_MainPoint_r": HAND,
+    "hand_MainPoint_l": [25.2, 96.6, -0.3],
+    "stomach_MainPoint": [0.0, 110.0, 0.0],
+}
+
+
+def _px_gap(cam, a, b):
+    pa = runtime._drag_project(a, cam["position"], cam["target"], RECT)
+    pb = runtime._drag_project(b, cam["position"], cam["target"], RECT)
+    return float(np.hypot(pa[0] - pb[0], pa[1] - pb[1]))
+
+
+def test_camera_avoids_views_where_another_controller_covers_the_point():
+    crouch = [0.0, 70.0, 0.0]
+    flat = runtime._drag_camera_for(PELVIS, crouch, PELVIS)
+    covered = {"position": flat[0], "target": flat[1]}
+    # The plain flat-on view is the front view, where the direction controller is on top.
+    assert _px_gap(covered, PELVIS, AROUND_PELVIS["direction_controller_pelvis"]) < 5
+
+    cam = runtime._drag_pick_camera(PELVIS, crouch, AROUND_PELVIS, RECT, PELVIS)
+    assert cam["clear"] and cam["clearance_px"] >= runtime._DRAG_CLEAR_PX
+    for other in AROUND_PELVIS.values():
+        assert _px_gap(cam, PELVIS, other) >= runtime._DRAG_CLEAR_PX
+    assert cam["in_plane"] > 0.7  # and the drop is still seen nearly flat on
+    for p in (PELVIS, crouch):
+        x, y = runtime._drag_project(p, cam["position"], cam["target"], RECT)
+        assert RECT[0] + 40 <= x <= RECT[0] + RECT[2] - 40
+        assert RECT[1] + 40 <= y <= RECT[1] + RECT[3] - 40
+
+
+def test_camera_keeps_the_flat_view_when_nothing_is_in_the_way():
+    up = [HAND[0], HAND[1] + 30, HAND[2]]
+    flat = runtime._drag_camera_for(HAND, up, PELVIS)
+    cam = runtime._drag_pick_camera(HAND, up, {"foot_MainPoint_l": [10, 8, 0]}, RECT, PELVIS)
+    assert cam["view"] == 0 and cam["in_plane"] == 1.0
+    assert np.allclose(cam["position"], flat[0]) and np.allclose(cam["target"], flat[1])
+
+
+def test_camera_says_so_when_a_controller_sits_exactly_on_the_point():
+    cam = runtime._drag_pick_camera(PELVIS, [0, 70, 0], {"twin": list(PELVIS)}, RECT, PELVIS)
+    assert cam["clear"] is False and cam["nearest"] == "twin" and cam["clearance_px"] == 0.0
+
+
 class FakeCascadeur:
     """A rig whose chest follows the hand by a tenth when a drag runs, as AutoPosing does."""
 
