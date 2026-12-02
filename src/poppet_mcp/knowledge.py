@@ -263,19 +263,36 @@ def _tokens(query: str) -> list[str]:
     return [_stem(_norm(t)) for t in re.split(r"[^a-z0-9_]+", query.lower()) if _norm(t)]
 
 
+SHORT_TOKEN = 3  # tokens this short match whole words only: "pin" must not hit "typing"
+
+
+def _words(text: str) -> list[str]:
+    """Identifier and prose words, split at camelCase, underscores, dots and spaces."""
+    return [w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+", text)]
+
+
+def _contains(tok: str, text: str, words: list[str]) -> bool:
+    if len(tok) <= SHORT_TOKEN:
+        return any(w == tok or _stem(w) == tok for w in words)
+    return tok in text
+
+
 def _score(entry: ApiEntry, tokens: list[str]) -> int:
     name = _norm(entry.qualname)
     leaf = name.rsplit(".", 1)[-1]
     rest = _norm(entry.doc) + " " + _norm(entry.signature)
+    leaf_words = _words(entry.qualname.rsplit(".", 1)[-1])
+    name_words = _words(entry.qualname)
+    rest_words = _words(entry.doc + " " + entry.signature)
     score = 0
     for tok in tokens:
         if tok in (leaf, _stem(leaf)):
             score += 6
-        elif tok in leaf:
+        elif _contains(tok, leaf, leaf_words):
             score += 4
-        elif tok in name:
+        elif _contains(tok, name, name_words):
             score += 2
-        elif tok in rest:
+        elif _contains(tok, rest, rest_words):
             score += 1
         else:
             return 0
@@ -324,8 +341,13 @@ def search_scripts(install: Path, query: str, limit: int) -> list[dict]:
             continue
         current: dict | None = None
         for i, line in enumerate(lines):
-            if not all(t in _norm(line) for t in tokens):
+            norm = _norm(line)
+            if not all(t in norm for t in tokens):
                 continue
+            if any(len(t) <= SHORT_TOKEN for t in tokens):
+                words = _words(line)
+                if not all(_contains(t, norm, words) for t in tokens):
+                    continue
             lo, hi = max(0, i - SCRIPT_CONTEXT), min(len(lines), i + SCRIPT_CONTEXT + 1)
             if current and lo <= current["hi"] and hi - current["lo"] <= SCRIPT_MAX_WINDOW:
                 current["hi"] = hi

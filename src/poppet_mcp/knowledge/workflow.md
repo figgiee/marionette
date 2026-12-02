@@ -16,9 +16,10 @@ ballistic flight) and the **cleanup tools** (foot sliding, collisions). Your job
    c. hand-blocked key poses (below).
    A clip you edit almost always looks better than motion invented from numbers.
 3. **Block key poses, sparsely.** Key only the storytelling poses (contact, down, passing,
-   up, anticipation, apex, landing). On each, place the *main* points only (pelvis, chest,
-   head, hands, feet) and let AutoPosing fill the rest. See `cascadeur_guide("autoposing")`.
-   Review blocking with STEP interpolation, then switch to BEZIER.
+   up, anticipation, apex, landing), as whole-body poses. AutoPosing does not re-pose the
+   body from a script, so read `cascadeur_guide("autoposing")` first. Then let Cascadeur's
+   AI fill between the keys (`View.Inbetweening_RunMotionGeneration` on an interval with 2+
+   keys). Review blocking with STEP interpolation, then switch to BEZIER.
 4. **Timing.** Spacing sells weight. Fewer frames = fast and light, more = slow and heavy.
    Ease in and out of holds; arcs for swinging limbs (FK keys). See `cascadeur_guide("timing")`
    and `cascadeur_guide("ik_fk")`.
@@ -38,8 +39,9 @@ ballistic flight) and the **cleanup tools** (foot sliding, collisions). Your job
 
 - **Don't key every controller on every frame.** Dense keys are stiff and leave AutoPhysics
   nothing to improve. A few strong poses + interpolation + physics looks alive.
-- **Don't solve the whole body yourself.** `block_poses` / `set_pose_keys` write every point
-  from geometry; use them for precise placement, not as the default way to pose a character.
+- **Don't key every point on every frame.** `block_poses` / `set_pose_keys` write every point
+  from geometry: use them for a few key poses, not for every frame, and let AI motion
+  generation and AutoPhysics fill and fix the rest.
 - **One change, then look.** Render after each physics or cleanup step; compare with the last.
 - **Checkpoint first.** Save a copy before physics, unbaking or retiming; `undo` exists but a
   saved copy survives a crash.

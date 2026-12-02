@@ -9,8 +9,9 @@ INSTRUCTIONS = """\
 cascadeur-mcp drives a running Cascadeur (physics-aware 3D character animation) on this PC.
 
 Cascadeur does the hard parts with three engines. Direct them; don't replace them:
-- AutoPosing: a neural net builds a natural full-body pose from a few main points
-  (pelvis, chest, head, hands, feet). Place those, then run_autoposing.
+- AutoPosing: a neural net builds a natural full-body pose from a few main points when
+  an animator drags them in the viewport. From a script it does not re-pose the body yet
+  (moving a hand only bends the elbow): read cascadeur_guide("autoposing") before posing.
 - AutoPhysics: makes motion physically believable (balance, momentum, jump arcs) using
   the contacts you declare. physics_pass runs it, snaps it and cleans collisions.
 - Cleanup: fulcrum motion cleaning (foot sliding) and collision penetration cleaning.
@@ -18,8 +19,9 @@ Cascadeur does the hard parts with three engines. Direct them; don't replace the
 Work in this order:
 1. cascadeur_preflight. Save a copy of the scene before big edits.
 2. Start from real motion when you can (imported clip, mocap, motion generation).
-3. Block a few key poses with main points + AutoPosing. Don't key every controller on
-   every frame and don't solve the whole body yourself; that is what makes motion stiff.
+3. Block a few whole-body key poses, then fill between them with Cascadeur's AI
+   (View.Inbetweening_RunMotionGeneration on an interval with 2+ keys). Don't key every
+   controller on every frame; that is what makes motion stiff.
 4. Timing: BEZIER for motion, STEP only to review poses; FK keys for swinging limbs.
 5. setup_contacts for every hand/foot that carries weight, then lint_take.
 6. physics_pass, then render_frames with a contact sheet and look at it.

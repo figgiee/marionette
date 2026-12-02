@@ -537,10 +537,12 @@ def list_object_attributes(object_name: str) -> dict:
 
 @mcp.tool()
 def run_autoposing() -> dict:
-    """Run AutoPosing on the current frame.
+    """Run the AutoPosing action on the current frame.
 
-    Resolves natural joint rotations from the active control points. Near-instant
-    per frame: set sparse milestone hips/hands/feet, then autopose.
+    Warning (checked live on 2026.2.3): this does not re-pose the body after
+    ``set_controller_position``. AutoPosing's controllers are tool objects the script API
+    cannot move, so a moved hand only bends its elbow and the rest stays put. Read
+    ``cascadeur_guide("autoposing")`` for the routes that do move the whole body.
     """
     return _call("autopose_run")
 

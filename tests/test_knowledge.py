@@ -182,3 +182,13 @@ def test_search_ranks_enum_values_below_classes_and_methods(fake_install):
 def test_search_scripts_merges_nearby_matches(fake_install):
     hits = knowledge.search_cascadeur_api("set_fulcrum_state", kind="scripts")["scripts"]
     assert [h["match_lines"] for h in hits] == [[5, 6, 8], [29]]
+
+
+def test_short_words_match_whole_words_only(fake_install):
+    """'pin' must not match inside 'typing' or 'mapping'."""
+    hits = knowledge.search_stubs(fake_install, "pin", 20)
+    assert all("typing" not in h["name"].lower() for h in hits)
+    words = knowledge._words("set_pin_typingMode ObjectId")
+    assert words == ["set", "pin", "typing", "mode", "object", "id"]
+    assert knowledge._contains("pin", "setpintypingmode", words)
+    assert not knowledge._contains("pin", "typingmode", knowledge._words("typingMode"))
