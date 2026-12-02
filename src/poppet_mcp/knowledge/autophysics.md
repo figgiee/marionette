@@ -36,7 +36,16 @@ sampled point moved (`max_change_cm`). On a 61-frame clip the full pass took abo
 
 Scene-wide modes live in the physics settings panel (`get_physics_settings("physics")`):
 Physics corrector, Smooth trajectory, Smooth rotation, Compensation motion, Separation of motion,
-Secondary motion and Penetration cleaning, each with an alpha.
+Secondary motion and Penetration cleaning, each with an alpha. `physics_pass` leaves them as
+the scene has them. Read them before you conclude a mode is off: the Cascy sample scene has
+every one on at alpha 50, Secondary motion included.
+
+Secondary motion is not a way to loosen keyed limbs. Each point also has a `SecondaryMotion`
+behaviour (`local_blending`, `global_blending`, `damping`, `air_friction`; on Cascy arms and
+feet 10 / 0 / 10 / 0, head and chest 100 / 0 / 0 / 0). On a walk with arm keys every 2 to 6
+frames, going from the defaults to alpha 100 with damping and blending 0 on both arms and the
+head changed the baked motion by less than 0.1 cm (live, 2026-12-02). Follow-through on keyed
+arms has to be in the keys: offset the elbow and the wrist in time.
 
 ## Jumps and flips
 

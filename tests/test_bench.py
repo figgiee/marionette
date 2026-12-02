@@ -600,12 +600,10 @@ def test_the_blind_judge_is_not_told_which_row_is_the_tutorial(monkeypatch, tmp_
         assert "slip" not in lowered and "21.6" not in prompt
     # each row's own size, worded the same way; read 0 has the tutorial on top
     assert "row A (the stills are too small to show it): the ankles are at most 62 cm" in prompts[0]
-    assert (
-        "row B (the stills are too small to show it): the ankles are at most 62.1 cm" in prompts[0]
-    )
-    assert (
-        "row A (the stills are too small to show it): the ankles are at most 62.1 cm" in prompts[1]
-    )
+    # ... to the same precision: "62" beside "62.1" says which row was measured in the scene
+    assert "row B (the stills are too small to show it): the ankles are at most 62 cm" in prompts[0]
+    assert "rise and fall 2.6 cm; " not in prompts[0] and "rise and fall 2.6 cm." in prompts[0]
+    assert "rise and fall 2.9 cm." in prompts[0] and "62.1" not in prompts[0]
     assert "judge_blind-order1-01.png" in prompts[0]
     assert "judge_blind-order2-01.png" in prompts[1]
     # A and B are turned back into tutorial and ai, per read
@@ -616,7 +614,9 @@ def test_the_blind_judge_is_not_told_which_row_is_the_tutorial(monkeypatch, tmp_
     assert data["totals"] == {"tutorial": [8, 6, 10, 4], "ai": [6, 8, 6, 8]}
     assert data["better"] == ["tutorial", "ai", "tutorial", "ai"]  # it followed the row
     assert data["called_hand_made"] == ["tutorial", "ai", "can't tell", "both"]
-    assert data["judge_version"] == f"{bench.JUDGE_VERSION}-blind"
+    assert data["judge_version"] == f"blind-{bench.BLIND_JUDGE_VERSION}"
+    # the gap is taken inside each read: reads differ more than rows do
+    assert data["gap_per_read"] == [2, -2, 4, -4] and data["mean_gap"] == 0
     assert json.loads((run_dir / "judge_blind.json").read_text())["reads"] == 4
     # the named judge's page and verdict are left alone; the pages differ by who is on top
     assert (run_dir / "judge_page-01.png").read_bytes() == b"named judge's page"
@@ -630,15 +630,20 @@ def test_the_blind_judge_is_not_told_which_row_is_the_tutorial(monkeypatch, tmp_
         bench.judge_blind({"title": "Walk", "brief": "walk"}, run_dir)
 
 
-def test_cli_judge_blind_reads_an_even_number_of_times(monkeypatch, tmp_path, capsys):
-    seen = {}
-
-    def fake(task, run_dir, model, reads):
-        seen.update(reads=reads, run_dir=run_dir)
-        return {"ai_total": 20}
-
+def test_cli_judges_blind_unless_asked_for_the_named_judge(monkeypatch, tmp_path, capsys):
     from poppet_mcp.bench import cli
 
-    monkeypatch.setattr(bench, "judge_blind", fake)
-    assert cli.main(["judge", "walk_cycle", "--run-dir", str(tmp_path), "--blind"]) == 0
-    assert seen["reads"] == 4 and '"ai_total": 20' in capsys.readouterr().out
+    seen = []
+    monkeypatch.setattr(
+        bench,
+        "judge_blind",
+        lambda task, run_dir, model, reads: seen.append(("blind", reads)) or {},
+    )
+    monkeypatch.setattr(
+        bench, "judge", lambda task, run_dir, model, reads: seen.append(("named", reads)) or {}
+    )
+    run = ["judge", "walk_cycle", "--run-dir", str(tmp_path)]
+    assert cli.main(run) == 0 and cli.main([*run, "--blind"]) == 0
+    assert cli.main([*run, "--named"]) == 0
+    # an even number of blind reads, so each row is on top as often as the other
+    assert seen == [("blind", 4), ("blind", 4), ("named", 3)]

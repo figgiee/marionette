@@ -419,8 +419,14 @@ def sample_motion(
 
 @mcp.tool()
 def get_scene_info() -> dict:
-    """Get scene summary: name, frame range, current frame, object and layer counts."""
-    return _call("scene_info")
+    """Get scene summary: name, frame range, current frame, object and layer counts.
+
+    With a scene pinned by ``use_scene`` the summary is of the pinned scene
+    (``scene_name``, ``scene_path``); ``current_tab`` and ``current_tab_path`` are the tab
+    on screen, which can be another one.
+    """
+    pin = pinned_scene()
+    return _call("scene_info", scene_name=pin) if pin else _call("scene_info")
 
 
 @mcp.tool()

@@ -5,8 +5,8 @@ and row B (bottom). Each column is the same moment in both. You are not told who
 made either row: either one may be the work of a professional animator, a student or an
 AI, and the two may be equally good. Score each row 1-5 on every line below, on its own
 merits, the way you would in a dailies review. Be strict and specific; a 5 means you would
-not change anything. The rows show different characters in different renders: judge the
-motion and the poses, not the character model, the lighting or the image quality.
+not change anything. The two rows are rendered differently (lighting, shading, camera
+height): judge the motion and the poses, not the render or the image quality.
 
 | Line | What to look at |
 |---|---|
