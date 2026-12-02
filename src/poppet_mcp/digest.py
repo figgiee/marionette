@@ -258,6 +258,10 @@ def _median(values: list[float]) -> float:
     return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
 
 
+# On a belt, a foot that slips against it at up to this share of the belt's speed is planted.
+BELT_SLIP_SHARE = 0.6
+
+
 def estimate_belt(
     tracks: dict[str, list[list[float]]], feet: list[str], height_tol_cm: float = 3.0
 ) -> list[float]:
@@ -344,7 +348,12 @@ def digest_tracks(
             moved = dict(tracks)
             for p in contact_points:
                 moved[p] = remove_belt(tracks[p], found)
-            limbs, supports = _supports(moved, contact_points, n, fps, step, contact_speed_cm_s)
+            # A keyed walk does not glide at one exact speed: between keys a planted foot
+            # runs a little ahead of the belt or behind it. Up to BELT_SLIP_SHARE of the
+            # belt's speed that is still a planted foot (the foot-slide check measures the
+            # slip); a swinging foot moves against the belt at about twice its speed.
+            still = max(contact_speed_cm_s, BELT_SLIP_SHARE * speed)
+            limbs, supports = _supports(moved, contact_points, n, fps, step, still)
             belt = {"cm_per_frame": [round(v / step, 2) for v in found], "cm_s": round(speed, 1)}
     body = [sum(col) / len(col) for col in zip(*(speeds(t, fps, step) for t in tracks.values()))]
     body_s = smooth(body, 1)

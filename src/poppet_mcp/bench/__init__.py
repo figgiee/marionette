@@ -522,7 +522,7 @@ def foot_slides(
     belt = dg.estimate_belt(tracks, feet + toes) if in_place else [0.0, 0.0]
     # On a belt a foot that slips at up to 60% of the belt's speed still counts as planted,
     # so an uneven glide is caught as a slide instead of being read as a foot in the air.
-    still_cm = max(1.0, 0.6 * math.hypot(*belt))
+    still_cm = max(1.0, dg.BELT_SLIP_SHARE * math.hypot(*belt))
 
     def slides(name: str) -> list[dict]:
         track = dict(zip(frames, dg.remove_belt(tracks[name], belt)))

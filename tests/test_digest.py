@@ -256,6 +256,18 @@ def test_a_walk_in_place_reads_as_alternating_feet_not_as_flight():
     assert "In place" in seen["chart"]
 
 
+def test_a_keyed_walk_in_place_with_an_uneven_glide_still_reads_as_steps():
+    # Keys every 6 frames with uneven spacing, as a hand-keyed walk has: the planted foot
+    # glides at 50, 100, 75 and 75 cm/s between them (median 75).
+    tracks = _treadmill(stance_speed=lambda t: (5 / 3, 10 / 3, 2.5, 2.5)[t // 6])
+    feet = [p for p in tracks if p != "pelvis_MainPoint"]
+    seen = dg.digest_tracks(tracks, list(range(48)), FPS, contact_points=feet, in_place=True)
+    assert seen["in_place"]["cm_s"] == pytest.approx(75.0)
+    support = seen["per_frame_support"]
+    assert support.count("airborne") <= 4
+    assert support.count("L foot") > 15 and support.count("R foot") > 15
+
+
 def test_a_walk_that_travels_is_not_taken_for_one_in_place():
     tracks, frames = _jump()
     feet = ["foot_MainPoint_l", "foot_MainPoint_r"]
