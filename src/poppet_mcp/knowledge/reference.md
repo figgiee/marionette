@@ -18,11 +18,12 @@ the sequence.
 
 The best result edits real motion instead of rebuilding it:
 
-1. Video to 3D motion: Cascadeur's video mocap (`MocapTool`, needs the user signed in), or
-   an external tool that writes FBX/BVH.
+1. Video to 3D motion: an external tool that writes FBX/BVH. (Cascadeur's own video mocap,
+   `MocapTool`, needs a Cascadeur sign-in, and this setup runs signed out.)
 2. Bring it in: `import_fbx(path, target="animation")` onto the rig.
-3. Make it editable: Animation unbaking (`unbake_take`) turns dense mocap keys into sparse
-   keys you can edit.
+3. Make it editable: keep the key poses the digest points to and let Cascadeur interpolate
+   between them. (Animation unbaking, `unbake_take`, does this automatically but also needs
+   the sign-in.)
 4. Then fix what the brief asks, and run the normal loop (contacts, physics pass, audit).
 
 When there is no mocap, block from the digest: the holds give the key pose frames and the

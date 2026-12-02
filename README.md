@@ -139,7 +139,8 @@ cascadeur-bench judge walk_cycle --run-dir <run>   # vision review against the r
 tutorial step a person does by hand (T1 reach, T2 crouch, T3 grounded physics, T4 jump
 arc, T5 two-pose in-between, T6 penetration cleaning, T7 unbaking, T8 video mocap). Each
 has a pass bar in centimetres and runs on its own copy of the Cascy sample; `--only T3 T4`
-picks some. Results go to `parity.json` in the run folder.
+picks some. Results go to `parity.json` in the run folder. T7 and T8 need a Cascadeur
+sign-in, which is optional, so signed out they are skipped and don't count.
 
 A run is scored on four things:
 

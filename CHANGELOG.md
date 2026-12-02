@@ -25,7 +25,8 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   optional vision review against a rubric.
 - `cascadeur-bench parity`: tutorial-parity checks T1-T8, one capability each (reach,
   crouch, grounded physics, jump arc, in-between, penetration cleaning, unbaking, video
-  mocap), with pass bars in centimetres. Sign-in-only features report `blocked`.
+  mocap), with pass bars in centimetres. Unbaking and video mocap need a Cascadeur
+  sign-in, so signed out they are `skipped` and don't count against the score.
 - The three benchmark tasks are filled in from the tutorials themselves (frame ranges,
   cameras, briefs, the times of the finished animation). Looping results are cut to one
   pass and compared phase-free (`compare_digests(cyclic=True)`).

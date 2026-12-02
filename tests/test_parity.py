@@ -109,34 +109,37 @@ def test_run_parity_reports_every_status(monkeypatch, tmp_path):
             "T1": ("passes", lambda s: {"passed": True, "measured": {"x": 1}}),
             "T2": ("fails", lambda s: {"passed": False, "measured": {}}),
             "T3": ("breaks", broken),
-            "T7": ("needs a login", None),
+            "T7": ("needs a sign-in", None),
         },
     )
-    preflight = {"problems": ["Cascadeur login expired: sign in again"]}
+    preflight = {"signed_in": False}
     monkeypatch.setattr(
         parity, "_pt", lambda: SimpleNamespace(cascadeur_preflight=lambda: preflight)
     )
 
     results = parity.run_parity(tmp_path / "run")
-    assert [r["status"] for r in results] == ["pass", "fail", "error", "blocked"]
+    assert [r["status"] for r in results] == ["pass", "fail", "error", "skipped"]
     assert results[0]["measured"] == {"x": 1} and "passed" not in results[0]
     assert "rig points not found" in results[2]["why"]
-    assert "login" in results[3]["why"]
+    assert "sign-in" in results[3]["why"]
 
     only = parity.run_parity(tmp_path / "run", only=["T2"])
     assert [r["id"] for r in only] == ["T2"]
 
-    preflight["problems"] = []
+    preflight["signed_in"] = True
     assert parity.run_parity(tmp_path / "run", only=["T7"])[0]["status"] == "not automated"
 
 
 def test_cli_parity_writes_parity_json(monkeypatch, tmp_path, capsys):
-    rows = [{"id": "T3", "check": "grounded physics", "status": "pass", "measured": {}}]
+    rows = [
+        {"id": "T3", "check": "grounded physics", "status": "pass", "measured": {}},
+        {"id": "T7", "check": "unbaking", "status": "skipped", "why": parity.NEEDS_SIGN_IN},
+    ]
     monkeypatch.setattr(parity, "run_parity", lambda run_dir, only: rows)
     (tmp_path / "run").mkdir()
     assert cli.main(["parity", "--only", "T3", "--run-dir", str(tmp_path / "run")]) == 0
     assert json.loads((tmp_path / "run" / "parity.json").read_text(encoding="utf-8")) == rows
-    assert "1/1 pass" in capsys.readouterr().out
+    assert "1/1 pass (1 skipped)" in capsys.readouterr().out
 
 
 def test_every_check_has_a_table_row():

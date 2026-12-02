@@ -30,7 +30,8 @@ def _parity(only: list[str] | None, given: str | None) -> int:
         why = f"  ({r['why']})" if r.get("why") else ""
         print(f"{r['id']}  {r['status']:13} {r['check']}{why}")
     passed = sum(r["status"] == "pass" for r in results)
-    print(f"{passed}/{len(results)} pass. Details: {run_dir / 'parity.json'}")
+    counted = sum(r["status"] != "skipped" for r in results)
+    print(f"{passed}/{counted} pass ({len(results) - counted} skipped). {run_dir / 'parity.json'}")
     return 0
 
 

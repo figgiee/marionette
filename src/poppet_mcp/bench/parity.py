@@ -19,12 +19,16 @@ T5 two-pose in-between: two key poses become a natural transition.
    Keys unchanged within 0.5 cm, in-betweens 2+ cm off linear and changed by the tool.
 T6 penetration cleaning: limbs pushed out of the floor.
    No hand, foot, head or pelvis point below the floor afterwards.
-T7 unbaking: a baked clip becomes keys. Needs a Cascadeur sign-in; blocked without one.
-T8 video mocap: a video becomes a rough animation. Needs a sign-in and a 787 MB download.
+T7 unbaking: a baked clip becomes keys. Needs a Cascadeur sign-in; skipped signed out.
+T8 video mocap: a video becomes a rough animation. Needs a sign-in and a 787 MB download;
+   skipped signed out.
+
+Signing in to Cascadeur is optional and this setup runs signed out, so T7 and T8 are
+skipped, not failed: they are outside what the MCP is asked to do.
 
 Status on Cascadeur 2026.2.3 (2026-12-02): T1 and T2 fail because AutoPosing can't be
-driven from a script; T3 passes once AutoPhysics is switched on; T5 and T6 run but had not
-been measured; T7 and T8 are blocked by the expired sign-in.
+driven from a script; T3 passes once AutoPhysics is switched on; T4, T5 and T6 run but had
+not been measured; T7 and T8 are skipped (signed out).
 """
 
 from __future__ import annotations
@@ -312,10 +316,11 @@ def check_penetration(scene: Scene) -> dict[str, Any]:
     return {"passed": all(v >= -0.5 for v in lows.values()), "measured": {"lowest_cm": lows}}
 
 
-def _login_blocked() -> str | None:
-    pre = _pt().cascadeur_preflight()
-    problems = [x for x in pre.get("problems", []) if "login" in x.lower()]
-    return problems[0] if problems else None
+NEEDS_SIGN_IN = "needs a Cascadeur sign-in, which this setup doesn't use"
+
+
+def _signed_in() -> bool:
+    return bool(_pt().cascadeur_preflight().get("signed_in"))
 
 
 CHECKS: dict[str, tuple[str, Callable[[Scene], dict[str, Any]] | None]] = {
@@ -334,7 +339,7 @@ def run_parity(run_dir: Path, only: list[str] | None = None) -> list[dict[str, A
     """Run the checks (all, or the IDs in ``only``) and return one result per check.
 
     Each result has ``status``: pass, fail, error (the check itself broke; ``why`` says
-    how), blocked (needs something the PC lacks, such as a sign-in) or not automated.
+    how), skipped (needs a Cascadeur sign-in, which is optional) or not automated.
     """
     from poppet_mcp import bench
 
@@ -351,9 +356,9 @@ def run_parity(run_dir: Path, only: list[str] | None = None) -> list[dict[str, A
         entry: dict[str, Any] = {"id": cid, "check": name}
         try:
             if fn is None:
-                blocked = _login_blocked()
-                entry["status"] = "blocked" if blocked else "not automated"
-                entry["why"] = blocked or "needs a supervised run; see the module table"
+                signed_in = _signed_in()
+                entry["status"] = "not automated" if signed_in else "skipped"
+                entry["why"] = "needs a supervised run" if signed_in else NEEDS_SIGN_IN
             else:
                 with Scene(sample, run_dir, cid) as scene:
                     out = fn(scene)
