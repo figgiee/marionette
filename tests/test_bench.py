@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -48,7 +49,16 @@ def _fake_prepare(monkeypatch, tmp_path):
         return out
 
     def digest_video(path, frames, out_dir, still_width=480):
-        calls["still_width"] = still_width
+        calls["still_width"] = max(still_width, calls.get("still_width", 0))
+        # Two peaks a loop; the next pass of a loop cut too long starts later in the stride.
+        late = calls.get("next_pass_starts_late", 0) if "next_pass" in str(out_dir) else 0
+        energy = [
+            1 + math.sin(4 * math.pi * (i + late) / 30) + 0.3 * (i % 30 == 3) for i in range(30)
+        ]
+        Path(out_dir).mkdir(parents=True, exist_ok=True)
+        (Path(out_dir) / "digest.json").write_text(
+            json.dumps({"duration_s": 1.0, "motion_energy": energy, "hold_times_s": [0.1, 0.6]})
+        )
         return {"digest_json": f"{out_dir}/digest.json", "sheet": f"{out_dir}/sheet.png"}
 
     monkeypatch.setattr(bench, "download_tutorial", download)
@@ -69,9 +79,13 @@ def test_prepare_downloads_even_before_the_ranges_are_known(monkeypatch, tmp_pat
 def test_prepare_cuts_one_pass_of_a_looping_result(monkeypatch, tmp_path):
     calls = _fake_prepare(monkeypatch, tmp_path)
     out = bench.prepare(bench.load_task("walk_cycle"))
-    # 942.0-968.9 s of the walk on repeat becomes one 49-frame pass at 30 fps.
-    assert calls["cuts"] == [("result", 942.0, 943.63)]
-    assert out["result"]["cut_s"] == [942.0, 943.63]
+    # 942.0-968.9 s of the walk on repeat becomes one pass of the period measured in the
+    # video (1.056 s; the task's 32 frames at 30 fps), and the pass after it is the yardstick.
+    assert calls["cuts"] == [("result", 942.0, 943.06), ("result_next_pass", 943.06, 944.11)]
+    assert out["result"]["cut_s"] == [942.0, 943.056]
+    own = out["result"]["tutorial_against_itself"]
+    assert own["motion_curve_correlation"] > 0.99 and own["phase_shift_frac"] == 0
+    assert "warning" not in out["result"]
     assert calls["still_width"] == 1280  # the judge reads these stills cropped to the figure
     calls["cuts"].clear()
     bench.prepare(bench.load_task("physics_pipeline"))  # already one loop: kept as given
@@ -537,9 +551,12 @@ def test_the_judge_reads_three_times_and_keeps_the_middle(monkeypatch, tmp_path)
     assert saved["judge_version"] == bench.JUDGE_VERSION
 
 
-def test_the_walk_task_pairs_on_the_tutorials_left_heel_strike():
+def test_the_walk_task_carries_the_tutorials_own_size():
     task = bench.load_task("walk_cycle")
-    assert task["reference"]["left_heel_strike_frac"] == 0.209
+    # The heel strike mark read off the old 1.63 s cut (three steps) is gone until it is
+    # read off the one-cycle cut; a wrong mark would pair the pages worse than none.
+    mark = task["reference"].get("left_heel_strike_frac")
+    assert mark is None or 0 <= mark < 1
     # The tutorial's own size, measured from its stills: smaller than our first takes.
     assert task["reference"]["gait"] == {"stride_cm": 62, "hip_bob_cm": 2.6}
     rows = bench.gait_against_tutorial(task, {"stride_cm": 62.8, "hip_bob_cm": 2.8})
@@ -703,3 +720,40 @@ def test_cli_does_not_judge_a_task_marked_not_judged(monkeypatch, tmp_path, caps
     assert cli.main(["judge", "fulcrum_points", "--run-dir", str(tmp_path)]) == 0
     assert "screen capture" in json.loads(capsys.readouterr().out)["not_judged"]
     assert cli.main(["judge", "fulcrum_points", "--named", "--run-dir", str(tmp_path)]) == 0
+
+
+def test_one_pass_of_a_loop_does_not_count_its_repeated_last_frame():
+    # Frame 32 repeats frame 0. Counting it gave 49 frames for 0-48, and that 1.633 s cut
+    # of a 32-frame walk held three steps where every take held two.
+    assert bench.one_loop_s({"frames": [0, 48], "reference": {}}) == 1.6
+    assert bench.one_loop_s({"frames": [0, 30], "checks": {"fps": 60}}) == 0.5
+    assert bench.one_loop_s(bench.load_task("walk_cycle")) == 1.056  # measured in the video
+    assert bench.load_task("walk_cycle")["frames"] == [0, 32]
+
+
+def test_prepare_warns_when_the_cut_is_not_one_loop(monkeypatch, tmp_path):
+    calls = _fake_prepare(monkeypatch, tmp_path)
+    calls["next_pass_starts_late"] = 5  # a third of the 15-sample stride
+    out = bench.prepare(bench.load_task("walk_cycle"))
+    assert out["result"]["tutorial_against_itself"]["phase_shift_frac"] not in (0, 0.5)
+    assert "probably not one loop" in out["result"]["warning"]
+
+
+def test_the_match_is_held_to_what_the_tutorial_manages_against_itself():
+    match = {
+        "motion_curve_correlation": 0.78,
+        "key_pose_max_offset_frames": 3.4,
+        "checks": {"motion_curve_corr_0.7": True, "key_poses_within_2_frames": False},
+    }
+    assert bench.against_the_yardstick(match, None) is match
+    # Live: the walk tutorial's next pass landed 3.0 frames from its first.
+    own = {"motion_curve_correlation": 0.898, "key_pose_max_offset_frames": 3.0, "checks": {}}
+    held = bench.against_the_yardstick(match, own)
+    assert held["checks"] == {"motion_curve_corr_0.7": True, "key_poses_within_4_frames": True}
+    assert held["tutorial_against_itself"]["key_pose_max_offset_frames"] == 3.0
+    assert match["checks"]["key_poses_within_2_frames"] is False  # the input is left alone
+    # A tutorial that only matches itself at 0.72 cannot ask a take for 0.7.
+    low = bench.against_the_yardstick(match, dict(own, motion_curve_correlation=0.72))
+    assert low["checks"]["motion_curve_corr_0.62"] is True
+    far = bench.against_the_yardstick(dict(match, key_pose_max_offset_frames=4.5), own)
+    assert far["checks"]["key_poses_within_4_frames"] is False

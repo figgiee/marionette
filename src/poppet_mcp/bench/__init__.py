@@ -196,10 +196,18 @@ def is_walk(task: dict[str, Any]) -> bool:
 
 
 def one_loop_s(task: dict[str, Any]) -> float:
-    """How long one pass of the task's frames plays, at the task's frame rate."""
+    """How long one pass of the tutorial's loop plays.
+
+    ``reference.loop_s`` when the task carries the period measured in the tutorial's video
+    (a screen recording need not play in real time). Otherwise the task's frames at its
+    frame rate: the last frame of a loop repeats the first, so 0-32 plays 32 frames.
+    """
+    measured = (task.get("reference") or {}).get("loop_s")
+    if measured:
+        return float(measured)
     a, b = task["frames"]
     fps = float(task.get("checks", {}).get("fps", 30.0))
-    return (b - a + 1) / fps
+    return (b - a) / fps
 
 
 def prepare(task: dict[str, Any], frames: int = 24) -> dict[str, Any]:
@@ -226,6 +234,7 @@ def prepare(task: dict[str, Any], frames: int = 24) -> dict[str, Any]:
             if video is None:
                 raise ValueError(f"{task['id']}: {kind}_range_s is set but there is no video URL")
             start, end = float(rng[0]), float(rng[1])
+            full_end = end
             if kind == "result" and is_loop(task) and end - start > 1.5 * one_loop_s(task):
                 end = start + one_loop_s(task)
             path = cut_clip(video, start, end, refs_dir(task) / f"{kind}.mp4")
@@ -237,7 +246,30 @@ def prepare(task: dict[str, Any], frames: int = 24) -> dict[str, Any]:
         )
         out[kind] = {"clip": str(path), "digest_json": d["digest_json"], "sheet": d["sheet"]}
         if rng and not isinstance(rng, str):
-            out[kind]["cut_s"] = [round(start, 2), round(end, 2)]
+            out[kind]["cut_s"] = [round(start, 3), round(end, 3)]
+            loop = end - start
+            if kind == "result" and is_loop(task) and full_end - end >= loop:
+                # The yardstick for this task: the tutorial's next pass against its first.
+                # A take cannot be asked to match the tutorial closer than the tutorial
+                # matches itself, and a wrong loop length shows here as a phase that is
+                # not near 0 (live: a 49-frame cut of a 32-frame walk gave 0.30).
+                again = cut_clip(video, end, end + loop, refs_dir(task) / "result_next_pass.mp4")
+                d2 = dg.digest_video(
+                    str(again), frames=frames, out_dir=str(refs_dir(task) / "result_next_pass")
+                )
+                own = dg.compare(
+                    json.loads(Path(d["digest_json"]).read_text(encoding="utf-8")),
+                    json.loads(Path(d2["digest_json"]).read_text(encoding="utf-8")),
+                    cyclic=True,
+                )
+                out[kind]["tutorial_against_itself"] = own
+                phase = own.get("phase_shift_frac") or 0.0
+                if min(phase, 1.0 - phase) > 0.1:
+                    out[kind]["warning"] = (
+                        f"The tutorial's next pass lines up {phase:.2f} of a loop away from "
+                        f"its first: {loop:.3f} s is probably not one loop of this tutorial. "
+                        "Check the task's frames, or set reference.loop_s."
+                    )
     (refs_dir(task)).mkdir(parents=True, exist_ok=True)
     (refs_dir(task) / "prepared.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
     return out
@@ -688,6 +720,44 @@ def loop_pairing(
     }
 
 
+KEY_POSE_SLACK_FRAMES = 1.0  # my estimate: how much further off than the tutorial's own pass
+
+
+def against_the_yardstick(match: dict[str, Any], itself: dict[str, Any] | None) -> dict[str, Any]:
+    """Set the bars of a loop's match by how well the tutorial matches its own next pass.
+
+    The fixed bars (curve correlation 0.7, key poses within 2 frames) were guesses: live,
+    the walk tutorial's next pass landed 2.4 to 3.0 frames from its first and failed its
+    own key check. With the yardstick from ``prepare``, key poses may be as far off as the
+    tutorial's own pass plus ``KEY_POSE_SLACK_FRAMES``, and the correlation bar drops to
+    0.1 under the tutorial's own when that is lower than 0.7. Offsets are in the take's
+    frames, the yardstick's in the reference's; both loops are the same length when the
+    duration check passes.
+    """
+    if not itself:
+        return match
+    match = dict(match, checks=dict(match["checks"]))
+    yard = {
+        k: itself[k]
+        for k in ("motion_curve_correlation", "key_pose_max_offset_frames", "phase_shift_frac")
+        if itself.get(k) is not None
+    }
+    match["tutorial_against_itself"] = yard
+    own_corr = yard.get("motion_curve_correlation")
+    corr = match.get("motion_curve_correlation")
+    if own_corr is not None and corr is not None:
+        bar = round(min(0.7, own_corr - 0.1), 3)
+        match["checks"].pop("motion_curve_corr_0.7", None)
+        match["checks"][f"motion_curve_corr_{bar:g}"] = corr >= bar
+    own_keys = yard.get("key_pose_max_offset_frames")
+    keys = match.get("key_pose_max_offset_frames")
+    if own_keys is not None and keys is not None:
+        bar = round(max(2.0, own_keys + KEY_POSE_SLACK_FRAMES), 1)
+        match["checks"].pop("key_poses_within_2_frames", None)
+        match["checks"][f"key_poses_within_{bar:g}_frames"] = keys <= bar
+    return match
+
+
 def matching_frames(fractions: list[float], frames: list[int]) -> list[int]:
     a, b = frames
     return [round(a + f * (b - a)) for f in fractions]
@@ -780,7 +850,9 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
     human = refs.get("result")
     if human:
         ref = json.loads(Path(human["digest_json"]).read_text(encoding="utf-8"))
-        match = dg.compare(ref, take_full, cyclic=is_loop(task))
+        match = against_the_yardstick(
+            dg.compare(ref, take_full, cyclic=is_loop(task)), human.get("tutorial_against_itself")
+        )
         result["reference_match"] = match
         fractions = [s["t"] / ref["duration_s"] if ref["duration_s"] else 0 for s in ref["stills"]]
         fractions = [min(1.0, max(0.0, f)) for f in fractions]
@@ -877,6 +949,12 @@ def report_md(task: dict[str, Any], r: dict[str, Any]) -> str:
         ):
             if key in match:
                 lines.append(f"- {key.replace('_', ' ')} = {match[key]}")
+        own = match.get("tutorial_against_itself")
+        if own:
+            lines.append(
+                "- the yardstick, the tutorial's next pass against its first: "
+                + ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in own.items())
+            )
     else:
         lines.append("- not scored (no prepared reference)")
     if r.get("gait"):

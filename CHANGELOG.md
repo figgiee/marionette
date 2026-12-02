@@ -14,6 +14,15 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   inside each read). The old judge was told which row a professional made and is kept as
   `--named`: live, the tutorial scored 28 to 30 named and 16 to 19 blind beside the same two
   walks, the walks 19 to 21 named and 17 blind, and the tutorial beside itself 19 and 19.
+- Benchmark: the walk tutorial's cycle is 32 frames at 30 fps, not 48 (its editor selects
+  frames 32-64 as one cycle, and the playback repeats every 1.056 s). The walk task is now
+  frames 0-32 with `reference.loop_s = 1.056`. One pass of a loop no longer counts its
+  repeated last frame (0-48 was cut as 49 frames; that 1.63 s cut of the walk held three
+  steps against every take's two, which is why the match against the tutorial sat at the
+  level of a take that is not a walk). `prepare` also cuts the tutorial's next pass and
+  stores `tutorial_against_itself`; the match's bars are set by that yardstick (the
+  tutorial's own next pass missed the fixed 2-frame key bar), and `prepare` warns when
+  the next pass does not line up near phase 0, which is what a wrong loop length looks like.
 - Benchmark, from the first sealed runs with the walk tool: the stride and hip bob are
   measured only for walks (a weight shift loops too and was being compared with the walk
   tutorial's stride); the agent report lists `other_files_read`, files the agent read that
