@@ -16,6 +16,13 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 - `search_cascadeur_api` and `get_cascadeur_api`: search Cascadeur's shipped `.pyi` stubs
   and bundled scripts on this PC, then read exact signatures (`CASCADEUR_DIR` overrides
   the install location).
+- `save_scene(project=..., take=...)` files a scene as
+  `Documents/Cascadeur/poppet-projects/<project>/<take>-v01.casc`. Routine saves replace the
+  latest version and `new_version=True` starts the next; names that say nothing (`scene`,
+  `test`, `untitled`) are refused. The reply names matching folders for the take's renders
+  and exports. Autosaves of unsaved tabs go to one folder per day, named after the tab.
+- `cascadeur_preflight` reports the running Cascadeur's version and warns when it is older
+  than 2026.3 (two installs can sit side by side).
 - Toolsets: only the `core` set (~30 tools) is on at start; `list_toolsets` and
   `enable_toolset` turn on the rest and notify the client (`tools.listChanged`).
   `CASCADEUR_MCP_TOOLSETS=all` restores every tool at start.

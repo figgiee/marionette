@@ -638,3 +638,31 @@ def test_ledger_key_follows_the_pinned_tab(monkeypatch):
     code = conn.request.call_args.args[1]["code"]
     assert "_name = 'take.casc'" in code and "get_path_name" in code
     assert srv.current_scene_name("take.casc") == pt.scene_key()
+
+
+def test_preflight_warns_when_an_older_cascadeur_is_running(monkeypatch, tmp_path):
+    monkeypatch.setattr(pt, "CASCADEUR_LOG", tmp_path / "none.log")
+
+    class Conn:
+        url = "http://127.0.0.1:8766"
+        version = "2026.2.3"
+
+        def health(self):
+            return {"ok": True}
+
+        def request(self, command, params):
+            return {"pong": True, "has_scene": True, "cascadeur_version": self.version}
+
+    conn = Conn()
+    monkeypatch.setattr(pt, "_connection", lambda: conn)
+    report = pt.cascadeur_preflight()
+    assert report["ready"] is True and report["cascadeur_version"] == "2026.2.3"
+    assert any("2026.2.3 is running" in w and "2026.3" in w for w in report["warnings"])
+    conn.version = "2026.3.0"
+    assert not any("is running" in w for w in pt.cascadeur_preflight()["warnings"])
+
+
+def test_version_tuple_reads_cascadeurs_forms():
+    assert pt.version_tuple("2026.2.3.0.16863") == (2026, 2, 3, 0, 16863)
+    assert pt.version_tuple("v2026.3") == (2026, 3)
+    assert pt.version_tuple("dev") is None and pt.version_tuple(None) is None

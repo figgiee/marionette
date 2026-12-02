@@ -100,8 +100,18 @@ for _i, _s in enumerate(_sm.scenes()):
                 continue
         except Exception:
             pass
-        os.makedirs(_dir, exist_ok=True)
-        _p = os.path.join(_dir, time.strftime('untitled-%Y%m%d-%H%M%S') + '-' + str(_i) + '.casc')
+        # One folder per day, and the tab's own name in the file name, so an autosave can
+        # be found again: poppet-autosave/2026-12-02/unsaved-scene-1-0005.casc
+        _tab = ''.join(c.lower() if c.isalnum() else '-' for c in (_s.name() or 'scene'))
+        _tab = '-'.join(w for w in _tab.split('-') if w) or 'scene'
+        _day = os.path.join(_dir, time.strftime('%Y-%m-%d'))
+        os.makedirs(_day, exist_ok=True)
+        _base = 'unsaved-' + _tab + time.strftime('-%H%M')
+        _p = os.path.join(_day, _base + '.casc')
+        _n = 2
+        while os.path.exists(_p):
+            _p = os.path.join(_day, _base + '-' + str(_n) + '.casc')
+            _n += 1
     elif os.path.exists(_p) and not os.access(_p, os.W_OK):
         # A read-only base scene or a stock sample: never overwrite it, and never leave
         # Cascadeur's half-written temp copy next to it.
@@ -614,8 +624,25 @@ def pass_status() -> dict:
 
 
 @mcp.tool()
-def save_scene(path: str) -> dict:
-    """Save the current scene to a ``.casc`` file.
+def save_scene(
+    path: str | None = None,
+    project: str | None = None,
+    take: str | None = None,
+    new_version: bool = False,
+) -> dict:
+    """Save the current scene, filed under a name that says what it is.
+
+    Give ``project`` (the job: character and move, e.g. ``"cascy-walk-cycle"``) and
+    ``take`` (what this file is: ``"blocking"``, ``"after-physics"``). The scene goes to
+    ``Documents/Cascadeur/poppet-projects/<project>/<take>-v01.casc``. Saving the same take
+    again replaces its latest version; ``new_version=True`` starts ``-v02``, ``-v03``...
+    Start a new version before a risky step (physics, a re-block), so the old one is the
+    way back. Names that say nothing (``scene``, ``test``, ``untitled``) are refused.
+    The reply's ``put_files_here`` gives the matching folders for this take's renders,
+    exports and reference digests; use them instead of loose temp folders.
+
+    ``path`` saves to an exact file instead (for a location the user named). With nothing
+    given, a scene that already has a file is saved in place.
 
     Cascadeur writes large scenes asynchronously, so this tool waits briefly for
     the file to hit disk before returning ``exists``/``size_bytes``.
@@ -623,7 +650,36 @@ def save_scene(path: str) -> dict:
     import time
     from pathlib import Path
 
+    from poppet_mcp import naming
+
+    note = None
+    if project or take:
+        if path:
+            raise ValueError("give either path, or project and take, not both")
+        if not (project and take):
+            raise ValueError("project and take go together: the job, and what this file is")
+        path = str(naming.take_path(project, take, new_version))
+    elif path:
+        note = naming.name_note(path)
+    else:
+        current = current_scene_name()
+        if not current or not current.lower().endswith(".casc"):
+            raise ValueError(
+                "this scene has no file yet: call save_scene(project=..., take=...) to file it"
+            )
+        path = current
+
     result = _call("save_scene", path=path)
+    if note and isinstance(result, dict):
+        result["name_note"] = note
+    if project and isinstance(result, dict):
+        # Where this take's other files belong, so renders and exports sit next to it.
+        saved = Path(path)
+        result["put_files_here"] = {
+            "renders": str(saved.parent / "renders" / saved.stem),
+            "exports": str(saved.parent / "exports" / (saved.stem + ".fbx")),
+            "reference": str(saved.parent / "reference"),
+        }
     target = result.get("path") if isinstance(result, dict) else None
     if target and not result.get("exists"):
         deadline = time.monotonic() + 10.0

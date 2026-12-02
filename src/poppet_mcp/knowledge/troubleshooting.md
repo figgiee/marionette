@@ -14,5 +14,5 @@
 | Cascadeur crashed | Long script, native video export, or a known shutdown crash in Qt | Reopen the last saved copy; tell the user which step was running |
 | Unbaking or video mocap does nothing | They call Cascadeur's account server, and this setup runs signed out | Expected; `cascadeur_preflight` shows `signed_in`. Use imported clips or motion generation instead |
 
-Before risky steps: `save_scene` to a new file. After a crash, say which tool and arguments were
+Before risky steps: `save_scene(project=..., take=..., new_version=True)`. After a crash, say which tool and arguments were
 running when it happened, so it can be reproduced.
