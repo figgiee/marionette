@@ -59,9 +59,11 @@ def _pt():
 
 def find_point(names: list[str], *parts: str) -> str | None:
     """The first MainPoint whose lowercase name contains every part (``"hand", "_r"``)."""
+    from poppet_mcp.digest import is_main_point
+
     for name in names:
         low = name.lower()
-        if "mainpoint" in low and all(p in low for p in parts):
+        if is_main_point(name) and all(p in low for p in parts):
             return name
     return None
 

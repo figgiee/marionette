@@ -187,3 +187,77 @@ def test_digest_take_samples_main_points(monkeypatch, tmp_path):
     assert len(saved["per_frame_support"]) == 31
     compared = dg.compare_digests(str(tmp_path / "digest.json"), str(tmp_path / "digest.json"))
     assert compared["passed"] is True
+
+
+def test_main_points_are_the_rigs_point_controllers_only():
+    assert dg.is_main_point("hand_MainPoint_r") and dg.is_main_point("pelvis_MainPoint")
+    assert not dg.is_main_point("EdgeView_pelvis_MainPoint<->stomach_MainPoint")
+    assert not dg.is_main_point("hand_r")
+
+
+def test_default_points_skip_helpers_and_keep_hands_and_feet(monkeypatch):
+    spine = [f"spine{i}_MainPoint" for i in range(40)]
+    names = [
+        "EdgeView_pelvis_MainPoint<->stomach_MainPoint",
+        *spine,
+        "foot_MainPoint_l",
+        "hand_MainPoint_r",
+        "pelvis_MainPoint",
+        "Center of Mass",
+    ]
+    monkeypatch.setattr(dg, "_scall", lambda command: {"objects": [{"name": n} for n in names]})
+    points, contacts, com, root = dg._default_points()
+    assert len(points) == dg.MAX_POINTS and not any("EdgeView" in p for p in points)
+    assert points[:3] == ["foot_MainPoint_l", "hand_MainPoint_r", "pelvis_MainPoint"]
+    assert contacts == ["foot_MainPoint_l", "hand_MainPoint_r"] and com == "Center of Mass"
+    assert root == "pelvis_MainPoint"
+
+
+def _treadmill(stance_speed=lambda t: 2.5, n: int = 48) -> dict[str, list[list[float]]]:
+    """A walk on the spot: each foot glides back for half the cycle, then swings forward."""
+    half = n // 2
+
+    def foot(x: float, offset: int, height: float) -> list[list[float]]:
+        out = []
+        for f in range(n):
+            t = (f + offset) % n
+            if t < half:
+                z = 30.0 - sum(stance_speed(i) for i in range(t))
+                y = height
+            else:
+                back = 30.0 - sum(stance_speed(i) for i in range(half))
+                z = back + (30.0 - back) * (t - half) / half
+                y = height + 10 * math.sin(math.pi * (t - half) / half)
+            out.append([x, y, z])
+        return out
+
+    return {
+        "foot_MainPoint_l": foot(10.0, 0, 8.0),
+        "toe_MainPoint_l": foot(10.0, 0, 2.0),
+        "foot_MainPoint_r": foot(-10.0, half, 8.0),
+        "toe_MainPoint_r": foot(-10.0, half, 2.0),
+        "pelvis_MainPoint": [[0.0, 95.0 + math.cos(4 * math.pi * f / n), 0.0] for f in range(n)],
+    }
+
+
+def test_a_walk_in_place_reads_as_alternating_feet_not_as_flight():
+    tracks = _treadmill()
+    feet = [p for p in tracks if p != "pelvis_MainPoint"]
+    frames = list(range(48))
+    assert dg.estimate_belt(tracks, feet) == pytest.approx([0.0, -2.5])
+
+    blind = dg.digest_tracks(tracks, frames, FPS, contact_points=feet, in_place=False)
+    assert blind["per_frame_support"].count("airborne") > 40
+
+    seen = dg.digest_tracks(tracks, frames, FPS, contact_points=feet, in_place=None)
+    assert seen["in_place"]["cm_s"] == pytest.approx(75.0)
+    support = seen["per_frame_support"]
+    assert support.count("L foot") > 15 and support.count("R foot") > 15
+    assert "In place" in seen["chart"]
+
+
+def test_a_walk_that_travels_is_not_taken_for_one_in_place():
+    tracks, frames = _jump()
+    feet = ["foot_MainPoint_l", "foot_MainPoint_r"]
+    d = dg.digest_tracks(tracks, frames, FPS, contact_points=feet, in_place=None)
+    assert "in_place" not in d

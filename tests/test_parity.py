@@ -10,6 +10,7 @@ import pytest
 from poppet_mcp.bench import cli, parity
 
 NAMES = [
+    "EdgeView_hand_MainPoint_r<->forearm_MainPoint_r",  # a helper object, not a point
     "Center of Mass",
     "pelvis_MainPoint",
     "chest_MainPoint",

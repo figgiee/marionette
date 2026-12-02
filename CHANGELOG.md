@@ -30,6 +30,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 - The three benchmark tasks are filled in from the tutorials themselves (frame ranges,
   cameras, briefs, the times of the finished animation). Looping results are cut to one
   pass and compared phase-free (`compare_digests(cyclic=True)`).
+- `digest_take` reads a walk or run on the spot correctly: the steady backward glide of
+  the planted feet is detected and removed before supports are read (`in_place`), so the
+  chart shows alternating feet instead of one long flight. The benchmark's `in_place`
+  check counts only slipping against that glide.
 - Toolsets: only the `core` set (~35 tools) is on at start; `list_toolsets` and
   `enable_toolset` turn on the rest and notify the client (`tools.listChanged`).
   `CASCADEUR_MCP_TOOLSETS=all` restores every tool at start.
@@ -59,6 +63,11 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Fixed
 
+- `digest_take` sampled the rig's `EdgeView_...MainPoint<->...` helper objects and failed
+  ("has no Position channel"). It now takes point controllers only, hands, feet and pelvis
+  first.
+- The benchmark agent can no longer use Bash, PowerShell, Grep or skills that the user's
+  own settings allow: a run measures the MCP alone.
 - Signing in to Cascadeur is optional. `cascadeur_preflight` is `ready` when signed out and
   says, under `warnings`, that only Animation Unbaking and video mocap need a sign-in. The
   guides and `unbake_take` say the same.

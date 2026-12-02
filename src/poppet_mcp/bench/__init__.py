@@ -281,6 +281,21 @@ def mcp_config(run_dir: Path) -> Path:
     return path
 
 
+SEALED_TOOLS = (
+    "Bash",
+    "PowerShell",
+    "Grep",
+    "Glob",
+    "Edit",
+    "Write",
+    "NotebookEdit",
+    "WebFetch",
+    "WebSearch",
+    "Skill",
+    "Task",
+    "Agent",
+)
+
 _EXISTS_CODE = "import os\nresult = os.path.exists({path!r})\n"
 
 SANDBOX_HINT = (
@@ -333,6 +348,9 @@ def run_agent(
         "--allowedTools",
         "mcp__cascadeur",
         "Read",
+        # The user's own settings may allow more; the benchmark measures the MCP alone.
+        "--disallowedTools",
+        *SEALED_TOOLS,
         "--max-turns",
         str(max_turns),
     ]
@@ -460,6 +478,50 @@ def side_by_side(
     return out
 
 
+def foot_slides(
+    tracks: dict[str, list[list[float]]],
+    frames: list[int],
+    tolerance_cm: float,
+    in_place: bool = False,
+) -> tuple[dict[str, list[dict]], list[float]]:
+    """Planted spans where a foot skates, read from the rig's own foot and toe points.
+
+    ``in_place`` is a walk on the spot: the steady backward glide of the planted feet is
+    taken out first, so only slipping against that glide counts. As in ``take_audit``, a
+    foot counts only when its toe slips in the same frames (a heel lifting is not a skate).
+    Returns the slides per foot and the glide removed, in cm per frame ``[x, z]``.
+    """
+    from poppet_mcp import digest as dg
+    from poppet_mcp import pass_tools
+
+    mains = [p for p in tracks if dg.is_main_point(p)]
+    feet = [p for p in mains if "foot" in p.lower()]
+    toes = [p for p in mains if any(w in p.lower() for w in ("toe", "ball"))]
+    belt = dg.estimate_belt(tracks, feet + toes) if in_place else [0.0, 0.0]
+    # On a belt a foot that slips at up to 60% of the belt's speed still counts as planted,
+    # so an uneven glide is caught as a slide instead of being read as a foot in the air.
+    still_cm = max(1.0, 0.6 * math.hypot(*belt))
+
+    def slides(name: str) -> list[dict]:
+        track = dict(zip(frames, dg.remove_belt(tracks[name], belt)))
+        return pass_tools.planted_slides(track, 3.0, still_cm, tolerance_cm)
+
+    out = {}
+    for foot in feet:
+        found = slides(foot)
+        toe = next((t for t in toes if t.lower()[-2:] == foot.lower()[-2:]), None)
+        if found and toe:
+            toe_spans = [s["span"] for s in slides(toe)]
+            found = [
+                s
+                for s in found
+                if any(a <= s["span"][1] and s["span"][0] <= b for a, b in toe_spans)
+            ]
+        if found:
+            out[foot] = found
+    return out, [round(v, 2) for v in belt]
+
+
 def matching_frames(fractions: list[float], frames: list[int]) -> list[int]:
     a, b = frames
     return [round(a + f * (b - a)) for f in fractions]
@@ -496,15 +558,27 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         a, b, weapon_joint=None, slide_tolerance_cm=checks_cfg["planted_slide_cm"]
     )
     status = pass_ledger.status(pt.scene_key())
-    take = dg.digest_take(a, b, fps=fps, out_dir=str(run_dir / "digest"))
+    in_place = bool(checks_cfg.get("in_place"))
+    take = dg.digest_take(
+        a, b, fps=fps, out_dir=str(run_dir / "digest"), in_place=True if in_place else None
+    )
     take_full = json.loads(Path(take["digest_json"]).read_text(encoding="utf-8"))
     points, _contacts, _com, root = dg._default_points()
     tracks = pt._sample(points[: dg.MAX_POINTS], a, b, 1)
     popped = pops(tracks, fps, float(checks_cfg["pop_speed_jump_cm_s"]))
+    # The audit reads joints by their Unreal names; the rig's own points are read here too,
+    # so a rig that names them differently is still checked.
+    slides, belt = foot_slides(
+        tracks, list(range(a, b + 1)), float(checks_cfg["planted_slide_cm"]), in_place
+    )
+    lowest = min(
+        (p[1] for name, t in tracks.items() if dg.is_main_point(name) for p in t), default=0
+    )
+    audit_slides = [] if in_place else audit.get("foot_slides")
 
     hard = {
-        "no_floor_penetration": not audit.get("floor"),
-        "no_sliding_feet": not audit.get("foot_slides"),
+        "no_floor_penetration": not audit.get("floor") and lowest >= -1.0,
+        "no_sliding_feet": not audit_slides and not slides,
         "no_held_step_jumps": not audit.get("held_jumps"),
         "no_pops": not popped,
         "full_physics_pass": "physics" not in status.get("missing", {}),
@@ -517,9 +591,13 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         "hard_checks": hard,
         "hard_passed": all(hard.values()),
         "audit_problems": audit.get("problems", [])[:20],
+        "foot_slides": slides,
+        "lowest_point_cm": round(lowest, 2),
         "pops": popped[:20],
         "take_chart": take["chart"],
     }
+    if in_place:
+        result["in_place_glide_cm_per_frame"] = belt
     refs = prepared(task)
     human = refs.get("result")
     if human:

@@ -235,3 +235,38 @@ def test_a_scene_cascadeur_cannot_see_is_refused_before_the_agent_runs(monkeypat
     monkeypatch.setattr(bench, "cascadeur_sees", lambda path: False)
     with pytest.raises(RuntimeError, match="POPPET_BENCH_DIR"):
         bench.run_agent(bench.load_task("walk_cycle"), tmp_path / "run")
+
+
+def test_in_place_walk_slides_only_when_the_glide_is_uneven():
+    from tests.test_digest import _treadmill
+
+    frames = list(range(48))
+    steady, belt = bench.foot_slides(_treadmill(), frames, 1.0, in_place=True)
+    assert steady == {} and belt == [0.0, -2.5]
+
+    uneven = _treadmill(stance_speed=lambda t: 2.0 if t < 12 else 3.0)
+    slides, _ = bench.foot_slides(uneven, frames, 1.0, in_place=True)
+    assert set(slides) == {"foot_MainPoint_l", "foot_MainPoint_r"}
+    assert slides["foot_MainPoint_l"][0]["slide_cm"] > 3.0
+
+
+def test_the_agent_is_sealed_to_the_mcp(monkeypatch, tmp_path):
+    sample = tmp_path / "Cascy.casc"
+    sample.write_text("scene", encoding="utf-8")
+    monkeypatch.setenv("POPPET_BENCH_DIR", str(tmp_path / "home"))
+    monkeypatch.setattr(bench, "find_scene", lambda spec: sample)
+    monkeypatch.setattr(bench, "cascadeur_sees", lambda path: True)
+    monkeypatch.setattr(bench.shutil, "which", lambda name: "claude")
+    seen = {}
+
+    def run(cmd, **kwargs):
+        seen["cmd"] = cmd
+        return type("Proc", (), {"returncode": 0, "stderr": ""})()
+
+    monkeypatch.setattr(bench.subprocess, "run", run)
+    bench.run_agent(bench.load_task("walk_cycle"), tmp_path / "run")
+    cmd = seen["cmd"]
+    allowed = cmd[cmd.index("--allowedTools") + 1 : cmd.index("--disallowedTools")]
+    assert allowed == ["mcp__cascadeur", "Read"]
+    blocked = cmd[cmd.index("--disallowedTools") + 1 : cmd.index("--max-turns")]
+    assert {"Bash", "PowerShell", "Grep", "Skill"} <= set(blocked)

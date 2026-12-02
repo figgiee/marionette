@@ -32,6 +32,18 @@ from poppet_mcp.server import mcp
 BARS = "▁▂▃▄▅▆▇█"
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
 FOOT_WORDS = ("foot", "toe", "ball", "heel")
+_MAIN_POINT = re.compile(r"[\w ]*MainPoint\w*")
+
+
+def is_main_point(name: str) -> bool:
+    """A rig point controller such as ``hand_MainPoint_r``.
+
+    Not the rig's helper objects that only carry such a name inside theirs: Cascy has 52
+    ``EdgeView_pelvis_MainPoint<->stomach_MainPoint`` objects with no Position channel.
+    """
+    return bool(_MAIN_POINT.fullmatch(name))
+
+
 MAX_POINTS = 32
 GROUND_REACH_CM = 15.0
 
@@ -240,19 +252,50 @@ def _group_by_limb(names: list[str]) -> dict[str, list[str]]:
     return groups
 
 
-def digest_tracks(
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+
+
+def estimate_belt(
+    tracks: dict[str, list[list[float]]], feet: list[str], height_tol_cm: float = 3.0
+) -> list[float]:
+    """The floor's speed under an in-place (treadmill) walk: ``[x, z]`` cm per sample.
+
+    On each step it takes the lowest foot that is on the ground before and after, and
+    returns the median of those moves. A walk that travels gives about zero; a walk in
+    place gives the steady backward glide of the planted feet.
+    """
+    feet = [f for f in feet if f in tracks and tracks[f]]
+    if not feet:
+        return [0.0, 0.0]
+    lows = {f: min(p[1] for p in tracks[f]) + height_tol_cm for f in feet}
+    n = min(len(tracks[f]) for f in feet)
+    dx, dz = [], []
+    for i in range(n - 1):
+        down = [f for f in feet if tracks[f][i][1] <= lows[f] and tracks[f][i + 1][1] <= lows[f]]
+        if not down:
+            continue
+        foot = min(down, key=lambda f: tracks[f][i][1])
+        dx.append(tracks[foot][i + 1][0] - tracks[foot][i][0])
+        dz.append(tracks[foot][i + 1][2] - tracks[foot][i][2])
+    return [_median(dx), _median(dz)] if dx else [0.0, 0.0]
+
+
+def remove_belt(track: list[list[float]], belt: list[float]) -> list[list[float]]:
+    """The same track on solid ground: the belt's glide taken back out, sample by sample."""
+    return [[p[0] - belt[0] * i, p[1], p[2] - belt[1] * i] for i, p in enumerate(track)]
+
+
+def _supports(
     tracks: dict[str, list[list[float]]],
-    frames: list[int],
+    contact_points: list[str],
+    n: int,
     fps: float,
-    step: int = 1,
-    contact_points: list[str] | None = None,
-    com: str | None = None,
-    root: str | None = None,
-    contact_speed_cm_s: float = 25.0,
-) -> dict[str, Any]:
-    """The whole take in one read: supports, phases, key pose candidates and curves."""
-    n = len(frames)
-    contact_points = [p for p in (contact_points or []) if p in tracks]
+    step: int,
+    contact_speed_cm_s: float,
+) -> tuple[dict[str, list[bool]], list[str]]:
     # The ground is the lowest any contact point gets. A point that never comes within
     # GROUND_REACH_CM of it (a hand that stays up) is never a support; feet, toes and heels
     # each use their own lowest height, so ankle and toe heights both work.
@@ -268,7 +311,41 @@ def digest_tracks(
     limbs = {}
     for limb, members in _group_by_limb(contact_points).items():
         limbs[limb] = [any(raw[m][i] for m in members) for i in range(n)]
-    supports = support_labels(limbs, n) if limbs else ["unknown"] * n
+    return limbs, support_labels(limbs, n) if limbs else ["unknown"] * n
+
+
+def digest_tracks(
+    tracks: dict[str, list[list[float]]],
+    frames: list[int],
+    fps: float,
+    step: int = 1,
+    contact_points: list[str] | None = None,
+    com: str | None = None,
+    root: str | None = None,
+    contact_speed_cm_s: float = 25.0,
+    in_place: bool | None = False,
+) -> dict[str, Any]:
+    """The whole take in one read: supports, phases, key pose candidates and curves.
+
+    ``in_place`` is for a walk or run on the spot, where planted feet glide back at a
+    steady speed: supports are then read with that glide removed. ``None`` detects it
+    (nothing counts as planted, yet the lowest foot moves at a steady speed).
+    """
+    n = len(frames)
+    contact_points = [p for p in (contact_points or []) if p in tracks]
+    limbs, supports = _supports(tracks, contact_points, n, fps, step, contact_speed_cm_s)
+    belt = None
+    if in_place is not False and contact_points:
+        feet = [p for p in contact_points if any(w in p.lower() for w in FOOT_WORDS)]
+        found = estimate_belt(tracks, feet)
+        speed = math.hypot(*found) * fps / step
+        mostly_air = supports.count("airborne") > n / 2
+        if speed > contact_speed_cm_s and (in_place or mostly_air):
+            moved = dict(tracks)
+            for p in contact_points:
+                moved[p] = remove_belt(tracks[p], found)
+            limbs, supports = _supports(moved, contact_points, n, fps, step, contact_speed_cm_s)
+            belt = {"cm_per_frame": [round(v / step, 2) for v in found], "cm_s": round(speed, 1)}
     body = [sum(col) / len(col) for col in zip(*(speeds(t, fps, step) for t in tracks.values()))]
     body_s = smooth(body, 1)
     radius = max(2, round(0.12 * fps / step))  # ~4 frames at 30 fps
@@ -287,6 +364,8 @@ def digest_tracks(
         "body_speed_cm_s": [round(v, 1) for v in body_s],
         "per_frame_support": supports,
     }
+    if belt:
+        out["in_place"] = belt
     if com and com in tracks:
         h = [p[1] for p in tracks[com]]
         out["com_height_cm"] = [round(v, 1) for v in h]
@@ -308,6 +387,11 @@ def take_chart(d: dict[str, Any]) -> str:
     lines = [f"Take {a}-{b} ({b - a + 1} frames, {d['duration_s']} s at {d['fps']:g} fps)"]
     sup = " | ".join(f"{r['span'][0]}-{r['span'][1]} {r['support']}" for r in d["supports"])
     lines.append(f"Supports    {sup}")
+    if d.get("in_place"):
+        lines.append(
+            f"In place    planted feet glide at {d['in_place']['cm_s']:g} cm/s; "
+            "supports are read with that glide removed"
+        )
     lines.append("Key poses   " + ", ".join(str(f) for f in d["key_pose_candidates"]))
     lines.append("Fastest     " + ", ".join(str(f) for f in d["fastest_frames"]))
     speed = d["body_speed_cm_s"]
@@ -623,11 +707,15 @@ def digest_video(
 
 def _default_points() -> tuple[list[str], list[str], str | None, str | None]:
     names = [o["name"] for o in _scall("objects_list").get("objects", []) if o.get("name")]
-    mains = [n for n in names if "MainPoint" in n]
+    mains = [n for n in names if is_main_point(n)]
     contacts = [n for n in mains if any(w in n.lower() for w in FOOT_WORDS + ("hand",))]
     com = next((n for n in names if n.lower() == "center of mass"), None)
     root = next((n for n in mains if "pelvis" in n.lower()), None)
-    points = mains[: MAX_POINTS - 1] + ([com] if com else [])
+    # Hands, feet and the pelvis first: on a rig with more points than MAX_POINTS they
+    # must not be the ones cut off.
+    first = contacts + ([root] if root else [])
+    ordered = first + [n for n in mains if n not in first]
+    points = ordered[: MAX_POINTS - 1] + ([com] if com else [])
     return points, contacts, com, root
 
 
@@ -641,6 +729,7 @@ def digest_take(
     frame_step: int = 1,
     contact_speed_cm_s: float = 25.0,
     out_dir: str | None = None,
+    in_place: bool | None = None,
 ) -> dict:
     """Digest the motion in the scene whole: supports, phases, key poses and curves.
 
@@ -651,6 +740,10 @@ def digest_take(
     curves, and root travel. Defaults sample every ``*MainPoint*`` plus ``Center of Mass``;
     hands and feet count as contacts when within 3 cm of their lowest point and slower
     than ``contact_speed_cm_s``. ``compare_digests`` scores a take against a reference.
+
+    A walk or run on the spot (planted feet gliding back at a steady speed) is detected and
+    its supports are read with the glide removed; the chart says so. ``in_place=True``
+    forces that reading and ``False`` turns it off.
     """
     if frame_end <= frame_start:
         raise ValueError("frame_end must be after frame_start")
@@ -670,6 +763,7 @@ def digest_take(
         com=com if com in points else None,
         root=root if root in points else None,
         contact_speed_cm_s=contact_speed_cm_s,
+        in_place=in_place,
     )
     digest["kind"] = "take"
     out = Path(out_dir) if out_dir else Path(tempfile.mkdtemp(prefix="poppet-digest-"))

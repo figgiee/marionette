@@ -11,11 +11,13 @@ scene = "samples/Cascy.casc"
 frames = [0, 48]  # one cycle: two steps of 24 frames at 30 fps (the tutorial's final timeline 0-96 holds two)
 camera = "three_quarter"  # the final playback is seen from the front three-quarter, walking in place
 brief = """
-Make Cascy walk in place: one full walk cycle, a left step and a right step of 24 frames
-each, that loops cleanly with the last frame matching the first. A relaxed, natural adult
-walk: heel strike, weight settling onto the front foot, passing pose with the body at its
-highest, push-off from the toes, arms swinging opposite to the legs in loose arcs, a little
-hip and shoulder counter-rotation, the head steady. Planted feet must not slide.
+Make Cascy walk in place, as the tutorial does: one full walk cycle, a left step and a right
+step of 24 frames each, that loops cleanly with the last frame matching the first. The body
+stays over the same spot, and each planted foot glides straight back at one steady speed,
+like on a treadmill; a planted foot must not slip against that steady glide. A relaxed,
+natural adult walk: heel strike, weight settling onto the front foot, passing pose with the
+body at its highest, push-off from the toes, arms swinging opposite to the legs in loose
+arcs, a little hip and shoulder counter-rotation, the head steady.
 """
 
 [reference]
@@ -25,5 +27,6 @@ source_range_s = ""  # the tutorial animates from poses, not from a reference cl
 loops = true  # prepare cuts one cycle from the start; the comparison lines up the phase
 
 [checks]
+in_place = true  # planted feet glide back steadily; only slipping against that glide counts
 planted_slide_cm = 1.0
 loop_tolerance_cm = 1.0
