@@ -90,6 +90,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   first.
 - The benchmark agent can no longer use Bash, PowerShell, Grep or skills that the user's
   own settings allow: a run measures the MCP alone.
+- `digest_take(in_place=True)`: a keyed walk on the spot whose planted feet glide unevenly
+  between keys read as "airborne" for much of the cycle. A foot that slips against the belt
+  at up to 60% of its speed now still counts as planted (the same bar the benchmark's
+  foot-slide check uses).
 - `set_point_physics` / `set_autophysics_frames`: the keys they add at the edges of a frame
   run no longer mark the take as edited (`pass_status` said "contacts older than the last
   edit" right after `setup_contacts`), and no key is added past the last frame of the clip.
