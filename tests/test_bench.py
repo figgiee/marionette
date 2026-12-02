@@ -647,3 +647,59 @@ def test_cli_judges_blind_unless_asked_for_the_named_judge(monkeypatch, tmp_path
     assert cli.main([*run, "--named"]) == 0
     # an even number of blind reads, so each row is on top as often as the other
     assert seen == [("blind", 4), ("blind", 4), ("named", 3)]
+
+
+def test_only_walks_are_measured_as_a_gait():
+    # A weight shift loops too, and its "stride" against the walk tutorial meant nothing.
+    assert bench.is_walk(bench.load_task("walk_cycle"))
+    assert not bench.is_walk(bench.load_task("fulcrum_points"))
+    assert bench.is_loop(bench.load_task("fulcrum_points"))
+
+
+def test_transcript_stats_lists_files_read_that_are_not_pictures(tmp_path):
+    # Read is allowed so the agent can look at its renders. Live, the sealed agent also
+    # read a Cascadeur primer from the user's own skills folder in every run.
+    primer = "C:/Users/x/.agents/skills/learn-the-tool/primers/cascadeur.md"
+    reads = [primer, "C:/runs/walk/render/sheet.PNG", "C:/runs/walk/frame_0001.jpg", primer]
+    events = [
+        {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    {"type": "tool_use", "name": "Read", "input": {"file_path": f}} for f in reads
+                ]
+            },
+        }
+    ]
+    path = tmp_path / "transcript.jsonl"
+    path.write_text("\n".join(json.dumps(e) for e in events))
+    stats = bench.transcript_stats(path)
+    assert stats["other_files_read"] == [primer]
+    assert stats["by_tool"]["Read"] == 4
+
+
+def test_the_blind_judge_refuses_a_reference_that_is_a_screen_capture(tmp_path):
+    # fulcrum_points' tutorial shows the example inside Cascadeur's window. The first blind
+    # run cropped to the mouse cursor and scored the tutorial 1 on every line.
+    task = bench.load_task("fulcrum_points")
+    assert task["reference"]["not_judged"]
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "scores.json").write_text(
+        json.dumps({"judge_inputs": {"ref_stills": ["a.png"], "ai_stills": ["b.png"]}})
+    )
+    with pytest.raises(ValueError, match="not judged against its tutorial"):
+        bench.judge_blind(task, run_dir)
+
+
+def test_cli_does_not_judge_a_task_marked_not_judged(monkeypatch, tmp_path, capsys):
+    from poppet_mcp.bench import cli
+
+    def boom(*a, **k):
+        raise AssertionError("no judge may run for this task")
+
+    monkeypatch.setattr(bench, "judge", boom)
+    monkeypatch.setattr(bench, "judge_blind", boom)
+    assert cli.main(["judge", "fulcrum_points", "--run-dir", str(tmp_path)]) == 0
+    assert "screen capture" in json.loads(capsys.readouterr().out)["not_judged"]
+    assert cli.main(["judge", "fulcrum_points", "--named", "--run-dir", str(tmp_path)]) == 0

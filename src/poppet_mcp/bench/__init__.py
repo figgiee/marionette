@@ -187,6 +187,14 @@ def is_loop(task: dict[str, Any]) -> bool:
     return bool(task.get("reference", {}).get("loops"))
 
 
+def is_walk(task: dict[str, Any]) -> bool:
+    """A loop whose size is a stride and a hip bob: a walk on the spot, or a task that
+    carries the tutorial's own gait numbers. A weight shift loops too and is not one."""
+    return is_loop(task) and bool(
+        (task.get("checks") or {}).get("in_place") or (task.get("reference") or {}).get("gait")
+    )
+
+
 def one_loop_s(task: dict[str, Any]) -> float:
     """How long one pass of the task's frames plays, at the task's frame rate."""
     a, b = task["frames"]
@@ -419,6 +427,7 @@ def transcript_stats(path: Path) -> dict[str, Any]:
     """What the agent did: tool calls by name, guides read, API lookups, errors, cost."""
     by_tool: dict[str, int] = {}
     guides: list[str] = []
+    files_read: list[str] = []
     errors = 0
     final = None
     cost = None
@@ -441,12 +450,20 @@ def transcript_stats(path: Path) -> dict[str, Any]:
                 by_tool[name] = by_tool.get(name, 0) + 1
                 if name == "cascadeur_guide":
                     guides.append((block.get("input") or {}).get("topic") or "index")
+                if name == "Read":
+                    files_read.append(str((block.get("input") or {}).get("file_path") or ""))
             elif block.get("type") == "tool_result" and block.get("is_error"):
                 errors += 1
     return {
         "tool_calls": sum(by_tool.values()),
         "by_tool": dict(sorted(by_tool.items(), key=lambda kv: -kv[1])),
         "guides_read": guides,
+        # Read is allowed so the agent can look at its renders. Anything read that is not
+        # a picture is knowledge from outside the server (live: a Cascadeur primer in the
+        # user's own skills folder, read in every run).
+        "other_files_read": sorted(
+            {f for f in files_read if f and not f.lower().endswith((".png", ".jpg", ".jpeg"))}
+        ),
         "api_lookups": by_tool.get("search_cascadeur_api", 0) + by_tool.get("get_cascadeur_api", 0),
         "tool_errors": errors,
         "finished": bool(final and "DONE" in final),
@@ -757,7 +774,7 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         worst = ((take_full.get("in_place") or {}).get("worst_slip") or {}).get("cm")
         if worst is not None:
             result["worst_slip_cm"] = worst
-    if is_loop(task):
+    if is_walk(task):
         result["gait"] = gait_against_tutorial(task, gait_measures(tracks, root))
     refs = prepared(task)
     human = refs.get("result")
@@ -886,6 +903,11 @@ def report_md(task: dict[str, Any], r: dict[str, Any]) -> str:
             f"- guides read: {', '.join(agent['guides_read']) or 'none'}",
             f"- top tools: {', '.join(f'{k} {v}' for k, v in list(agent['by_tool'].items())[:8])}",
         ]
+        if agent.get("other_files_read"):
+            lines.append(
+                "- files read from outside the server (knowledge the tools did not give): "
+                + ", ".join(agent["other_files_read"])
+            )
         if agent.get("cost_usd") is not None:
             lines.append(f"- cost: ${agent['cost_usd']:.2f}")
     return "\n".join(lines) + "\n"
@@ -1359,6 +1381,12 @@ def judge_blind(
     if not inputs:
         raise FileNotFoundError(
             "this run has no judge_inputs in scores.json: run score again, then judge --blind"
+        )
+    not_comparable = (task.get("reference") or {}).get("not_judged")
+    if not_comparable:
+        raise ValueError(
+            f"{task.get('id', 'this task')} is not judged against its tutorial: {not_comparable} "
+            "The hard checks and the match against the tutorial's motion stand."
         )
     ref = [Path(p) for p in inputs["ref_stills"]]
     ai = [Path(p) if p else None for p in inputs["ai_stills"]]

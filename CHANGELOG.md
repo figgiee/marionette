@@ -14,6 +14,12 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   inside each read). The old judge was told which row a professional made and is kept as
   `--named`: live, the tutorial scored 28 to 30 named and 16 to 19 blind beside the same two
   walks, the walks 19 to 21 named and 17 blind, and the tutorial beside itself 19 and 19.
+- Benchmark, from the first sealed runs with the walk tool: the stride and hip bob are
+  measured only for walks (a weight shift loops too and was being compared with the walk
+  tutorial's stride); the agent report lists `other_files_read`, files the agent read that
+  are not its own renders (live, a Cascadeur primer in the user's skills folder); and a
+  task whose tutorial shows its result only as a screen capture says so with
+  `reference.not_judged`, which the blind judge refuses instead of scoring the cursor.
 - Cascy's rest pose ships: `block_poses(rest_file="cascy")` poses the Cascy sample from its
   true rest pose even when frame 0 already has keys. `scene_info` reports `scene_path`, the
   file the reply is about (the pinned scene, which need not be the tab on screen).
