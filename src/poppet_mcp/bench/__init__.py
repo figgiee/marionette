@@ -735,6 +735,27 @@ def loop_pairing(
     }
 
 
+def yardstick(task: dict[str, Any], human: dict[str, Any]) -> dict[str, Any] | None:
+    """The tutorial against its own next pass, measured as a take is measured now.
+
+    The next pass is cut exactly one loop after the first, so the two are lined up with no
+    shift rather than by searching for one; key poses are counted once per pose. Read from
+    the digests ``prepare`` saved; ``prepared.json``'s stored numbers are the fallback.
+    """
+    from poppet_mcp import digest as dg
+
+    first = Path(human.get("digest_json") or "")
+    again = refs_dir(task) / "result_next_pass" / "digest.json"
+    if first.is_file() and again.is_file():
+        return dg.compare(
+            json.loads(first.read_text(encoding="utf-8")),
+            json.loads(again.read_text(encoding="utf-8")),
+            cyclic=True,
+            shift_frac=0.0,
+        )
+    return human.get("tutorial_against_itself")
+
+
 KEY_POSE_SLACK_FRAMES = 1.0  # my estimate: how much further off than the tutorial's own pass
 
 
@@ -865,17 +886,26 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
     human = refs.get("result")
     if human:
         ref = json.loads(Path(human["digest_json"]).read_text(encoding="utf-8"))
-        match = against_the_yardstick(
-            dg.compare(ref, take_full, cyclic=is_loop(task)), human.get("tutorial_against_itself")
-        )
-        result["reference_match"] = match
-        fractions = [s["t"] / ref["duration_s"] if ref["duration_s"] else 0 for s in ref["stills"]]
-        fractions = [min(1.0, max(0.0, f)) for f in fractions]
+        searched = dg.compare(ref, take_full, cyclic=is_loop(task))
+        match = searched
         # For a loop, pair each tutorial still with the AI frame at the same point of the loop.
         shift = 0.0
         if is_loop(task):
-            result["pairing"] = loop_pairing(task, take_full, match.get("phase_shift_frac"))
+            result["pairing"] = loop_pairing(task, take_full, searched.get("phase_shift_frac"))
             shift = result["pairing"]["shift"]
+            if result["pairing"]["aligned"]:
+                # Timing is judged against the stride: the take's left heel strike on the
+                # tutorial's. A walk's two steps are mirror images, so the motion curves
+                # alone fit about as well at two shifts; the search picked whichever hid
+                # a take whose slow moments came at another point of the stride.
+                match = dg.compare(ref, take_full, cyclic=True, shift_frac=shift)
+                match["curve_search"] = {
+                    k: searched.get(k) for k in ("phase_shift_frac", "motion_curve_correlation")
+                }
+        match = against_the_yardstick(match, yardstick(task, human))
+        result["reference_match"] = match
+        fractions = [s["t"] / ref["duration_s"] if ref["duration_s"] else 0 for s in ref["stills"]]
+        fractions = [min(1.0, max(0.0, f)) for f in fractions]
         want = matching_frames([(f + shift) % 1.0 if shift else f for f in fractions], [a, b])
         render_dir = run_dir / "render"
         step = max(1, (b - a) // 48)

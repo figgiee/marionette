@@ -638,6 +638,26 @@ def _key_fractions(d: dict[str, Any]) -> list[float]:
     return [t / dur for t in d.get("hold_times_s", [])] if dur else []
 
 
+SEAM_MERGE_FRAC = 0.08  # key poses closer than this across a loop's seam are one pose
+
+
+def _one_per_pose(fractions: list[float], tol: float = SEAM_MERGE_FRAC) -> list[float]:
+    """Key pose times of a loop, each pose once. A loop's first and last frame are the same
+    pose: the walk tutorial's digest lists the hold at its seam at 0.0 and at 0.935 of the
+    cycle, and a take keyed on frame 0 and on its last frame lists it at 0 and 1. Counted
+    twice, one take key has to be near both, and the two offsets differ by the gap."""
+    folded = sorted(f % 1.0 for f in fractions)
+    groups: list[list[float]] = []
+    for f in folded:
+        if groups and f - groups[-1][-1] < tol:
+            groups[-1].append(f)
+        else:
+            groups.append([f])
+    if len(groups) > 1 and groups[0][0] + 1.0 - groups[-1][-1] < tol:
+        groups[0] = [f - 1.0 for f in groups.pop()] + groups[0]
+    return sorted(round((sum(g) / len(g)) % 1.0, 4) for g in groups)
+
+
 def _roll(values: list[Any], shift: int) -> list[Any]:
     return values[shift:] + values[:shift] if shift else values
 
@@ -697,7 +717,8 @@ def compare(
             (take["frames"][1] - take["frames"][0]) if "frames" in take else (td * 30.0)
         )
         if cyclic:
-            tk = [(t - shift / bins) % 1.0 for t in tk]
+            rk = _one_per_pose(rk)
+            tk = [(t - shift / bins) % 1.0 for t in _one_per_pose(tk)]
 
         def gap(r: float, t: float) -> float:
             d = abs(r - t)
