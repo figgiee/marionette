@@ -72,6 +72,16 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   ball, mid-clip, stayed within 0.45 cm. A cubic spline through the keys with zero speed
   at both ends reproduces that take to 0.1 cm and is now a test: it predicts under 0.7 cm
   with the new keys at 24 to 64 frames. The posing guide says the same for any loop.
+- Benchmark: a walk's timing is judged against its stride. When the task marks the
+  tutorial's left heel strike, the match lines the take's left heel strike up on it, as
+  the stills already are, instead of searching for the shift that fits the motion curves
+  best. A walk's two steps are mirror images, so the search fit about as well at two
+  shifts and picked whichever hid a timing difference: live, E17 and E18 matched at 0.84
+  after the search and at -0.47 and -0.53 with their heel strikes lined up. The tutorial's
+  slow moments come 4 to 7 frames after each heel strike, ours on it. The search's result
+  is kept in `curve_search`. Key poses of a loop are counted once per pose (the
+  tutorial's seam hold was listed at 0.0 and 0.935 of the cycle, ours at 0 and 1), and the
+  yardstick is recomputed from the saved digests with the next pass lined up by its cut.
 - Benchmark: the sliding-feet hard check of a walk in place reads the heel and the ball
   as the digest does, with the floor speed measured under a flat foot. It still read the
   ankles with its own estimate: live, on a walk whose heel rode the floor within 0.12 cm

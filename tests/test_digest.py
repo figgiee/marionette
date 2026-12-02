@@ -422,3 +422,20 @@ def test_compare_takes_a_known_shift_for_a_loop():
     assert dg.compare(ref, take, cyclic=True, shift_frac=0.8)["phase_shift_frac"] == 0.8
     held = dg.compare(ref, take, cyclic=True, shift_frac=0.8)
     assert held["motion_curve_correlation"] > 0.99
+
+
+def test_a_loops_seam_pose_counts_once():
+    # Live: the walk tutorial lists its seam hold at 0.0 and 0.935 of the cycle, a take keyed
+    # on frames 0 and 32 lists its contact at 0 and 1; one take key was near both, and the
+    # two offsets differed by the gap (3.6 and 5.7 frames).
+    assert dg._one_per_pose([0.0, 0.561, 0.935]) == [0.5610, 0.9675]
+    assert dg._one_per_pose([0.0, 0.531, 1.0]) == [0.0, 0.531]
+    ref = {"duration_s": 1.0, "hold_times_s": [0.0, 0.561, 0.935], "motion_energy": [1.0, 2.0] * 8}
+    take = {
+        "duration_s": 1.0,
+        "frames": [0, 32],
+        "key_pose_candidates": [0, 17, 32],
+        "body_speed_cm_s": [1.0, 2.0] * 8,
+    }
+    found = dg.compare(ref, take, cyclic=True, shift_frac=0.0)
+    assert len(found["key_pose_offsets_frames"]) == 2

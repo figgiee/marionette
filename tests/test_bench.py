@@ -775,3 +775,23 @@ def test_the_match_is_held_to_what_the_tutorial_manages_against_itself():
     assert low["checks"]["motion_curve_corr_0.62"] is True
     far = bench.against_the_yardstick(dict(match, key_pose_max_offset_frames=4.5), own)
     assert far["checks"]["key_poses_within_4_frames"] is False
+
+
+def test_the_yardstick_is_the_next_pass_lined_up_by_its_cut(tmp_path, monkeypatch):
+    monkeypatch.setattr(bench, "refs_dir", lambda task: tmp_path)
+    curve = [math.sin(6.283 * i / 40) ** 2 + 0.1 * (i % 7) for i in range(40)]
+    first = {"duration_s": 1.0, "motion_energy": curve, "hold_times_s": [0.0, 0.5, 0.95]}
+    (tmp_path / "first.json").write_text(json.dumps(first))
+    (tmp_path / "result_next_pass").mkdir()
+    (tmp_path / "result_next_pass" / "digest.json").write_text(
+        json.dumps(dict(first, hold_times_s=[0.0, 0.45, 1.0]))
+    )
+    own = bench.yardstick({"id": "t"}, {"digest_json": str(tmp_path / "first.json")})
+    assert own["phase_shift_frac"] == 0.0 and own["motion_curve_correlation"] > 0.99
+    # seam poses counted once: 0.95 and 0.0 / 1.0, and the middle pose 0.05 of the loop off
+    assert len(own["key_pose_offsets_frames"]) == 2
+    stored = {"motion_curve_correlation": 0.5}
+    assert (
+        bench.yardstick({"id": "t"}, {"digest_json": "", "tutorial_against_itself": stored})
+        == stored
+    )
