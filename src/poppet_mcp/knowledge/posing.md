@@ -116,13 +116,17 @@ What the arm and hand need, from four takes that changed only the upper body:
   like a tray" and lost two points.
 - Carry the lag in the timing, not in a held bend: upper arm peaks a frame after the
   opposite foot lands, the elbow closes about 3 frames later, the wrist trails 2 more.
-- **Relax the fingers** (`pose_fingers(side, frames, preset="relaxed")`, a little tighter on
-  the forward swing). The rest pose's splayed fingers read as paddles in every still.
+- **Relax the fingers** with `pose_fingers`, a little tighter on the forward swing. The
+  rest pose's splayed fingers read as paddles in every still.
 - Chest yaw against the pelvis has to be 15 to 19° (pelvis 5°) to show at all, and it shows
   from the front far more than in a three-quarter view.
-- Arm and torso keys shift the centre of mass, and the physics pass then moves the stance
-  feet (3 to 4 cm on one take). Mark the contact and settle frames as priority frames
-  before the pass and check the slip again after it.
+- **Keep the swinging hand clear of the thigh** (upper arm about 8° out from the body).
+  A hand that brushes the leg is pushed away by collision cleaning in the physics pass
+  (15 cm on one take), and the balance correction for that reaches the stance feet: the
+  slip went from 0 to 1.5 cm. With the hand clear, the same legs slip 0 again. Mark the
+  contact and settle frames as priority frames before the pass and check the slip after it.
+- Fingers on Cascy: `pose_fingers(side, frames, curl=[20, 25, 15], thumb=[12, 8, 5])`, about
+  7° tighter on the forward swing and 7° more open on the back swing.
 
 Still true from our own takes: the support leg is straight at passing, so the pelvis is at
 rest height there (a bob that only goes down from standing is a permanent crouch); the
