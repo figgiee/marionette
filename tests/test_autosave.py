@@ -55,10 +55,72 @@ def test_autosave_can_be_switched_off(stub):
     assert [c.args[0] for c in conn.request.call_args_list] == ["pose_keys_set"]
 
 
+class Tabs:
+    """A stand-in Cascadeur that crashes the way 2026.2.3 does when the visible tab is removed."""
+
+    def __init__(self, tabs, visible):
+        self.tabs = list(tabs)  # [name, path]
+        self.visible = visible
+        self.codes = []
+
+    def request(self, command, params):
+        import json
+        import re
+
+        code = params.get("code", "")
+        self.codes.append(code)
+        named = re.search(r"\.name\(\) == '([^']*)'", code)
+        if "remove_application_scene" in code:
+            name = named.group(1)
+            done = name != self.visible and any(t[0] == name for t in self.tabs)
+            if done:
+                self.tabs = [t for t in self.tabs if t[0] != name]
+            return {"stdout": json.dumps({"closed": done, "visible": self.visible})}
+        if "set_current_scene" in code:
+            self.visible = named.group(1)
+            return {"repr": "None", "stdout": ""}
+        if ".save(" in code:
+            return {"repr": "[]", "stdout": ""}
+        return {"stdout": json.dumps({"visible": self.visible, "tabs": self.tabs})}
+
+
+@pytest.fixture
+def tabs(monkeypatch):
+    from poppet_mcp import server as srv
+
+    fake = Tabs(
+        [["mine", ""], ["walk-v01.casc", "/w/walk-v01.casc"], ["T1.casc", "/r/T1.casc"]], "T1.casc"
+    )
+    monkeypatch.setattr(srv, "_connection", lambda: fake)
+    return fake, srv
+
+
 @pytest.mark.autosave
-def test_close_spare_tabs_saves_before_closing(stub):
-    conn, srv = stub
-    srv.close_spare_tabs()
-    codes = [c.args[1]["code"] for c in conn.request.call_args_list]
-    assert ".save(" in codes[0]
-    assert "remove_application_scene" in codes[1]
+def test_close_spare_tabs_saves_first_and_keeps_the_visible_tab(tabs):
+    fake, srv = tabs
+    out = srv.close_spare_tabs()
+    assert ".save(" in fake.codes[0]
+    assert out["closed"] == ["mine", "walk-v01.casc"] and out["kept"] == "T1.casc"
+    assert [t[0] for t in fake.tabs] == ["T1.casc"]
+    # One removal per call.
+    assert all(c.count("remove_application_scene") <= 1 for c in fake.codes)
+
+
+def test_close_tab_shows_another_tab_before_closing_the_visible_one(tabs):
+    fake, srv = tabs
+    out = srv.close_tab(path="/r/T1.casc", show="mine")
+    assert out == {"closed": True, "tab": "T1.casc", "visible": "mine"}
+    switch = next(i for i, c in enumerate(fake.codes) if "set_current_scene" in c)
+    remove = next(i for i, c in enumerate(fake.codes) if "remove_application_scene" in c)
+    assert switch < remove  # two separate calls, the switch first
+
+
+def test_close_tab_leaves_the_only_tab_open(monkeypatch):
+    from poppet_mcp import server as srv
+
+    fake = Tabs([["only", ""]], "only")
+    monkeypatch.setattr(srv, "_connection", lambda: fake)
+    out = srv.close_tab(name="only")
+    assert out["closed"] is False and "only tab" in out["why"]
+    assert not any("remove_application_scene" in c for c in fake.codes)
+    assert srv.close_tab(name="gone")["why"] == "no such tab is open"

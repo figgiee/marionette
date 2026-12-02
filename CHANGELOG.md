@@ -55,6 +55,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 - Signing in to Cascadeur is optional. `cascadeur_preflight` is `ready` when signed out and
   says, under `warnings`, that only Animation Unbaking and video mocap need a sign-in. The
   guides and `unbake_take` say the same.
+- `close_spare_tabs` removes one tab per call and never the visible one. Removing the tab
+  that is on screen from a script crashed Cascadeur 2026.2.3 twice (access violation in
+  `Qt6Core.dll`). `server.close_tab` shows another tab first and leaves the only tab open.
 - `set_pose_keys` and `block_poses` grow the clip before keying a frame past its end. On a
   1-frame scene they used to fail with "the modify callback failed".
 - The API search reads the most recently installed Cascadeur when two versions sit side
