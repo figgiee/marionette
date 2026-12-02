@@ -85,6 +85,10 @@ range is the size of the official tutorial's walk.
   gives `floor_cm_per_frame`).
 - Offsets sell it: let the chest twist peak a frame or two after the hips, and the hand a
   frame or two after the chest, instead of everything hitting its extreme on one frame.
+  In the official tutorial's walk the slow moments come 4 to 7 frames after each heel
+  strike (32-frame cycle): the arms are still swinging out at the contact and reach the
+  end of their swing around the down pose. Its forward hand stays near hip height with the
+  elbow bent about 30 degrees; a forearm held level reads as stiff.
 
 ## A loop has to close before the last physics pass
 

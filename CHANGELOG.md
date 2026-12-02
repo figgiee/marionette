@@ -59,6 +59,12 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   belt's line scored 1.97 cm or 0.68 cm depending on a 0.02 cm difference at a height
   threshold, while the ball of the foot skated about 7 cm under them unmeasured. The
   recorded Bezier take that read 3 cm at the ankle reads 5.7 cm at the ball.
+- `block_walk_cycle`'s arms drag behind the legs: they reach the end of their swing four
+  frames after the heel strike at 32 frames (was on it), after the chest's twist, as the
+  tutorial's do (its slow moments come 4 to 7 frames after each heel strike). The forward
+  swing is smaller (upper arm 25 degrees forward, 35 back, was 35 both ways) and the elbow
+  bends 30 degrees at the front (was 48, which held the forearm level), from the tutorial's
+  stills.
 - `block_walk_cycle` without `rest_file` sizes the walk from a shipped rest when the open
   rig's bone lengths match it (Cascy, UE5 Quinn), and refuses a rig that is not standing at
   frame 0. Frame 0 of a scene that already has the walk is its contact pose; a second run

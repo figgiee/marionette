@@ -37,7 +37,22 @@ CYCLE = 48  # the recipe's own length in frames; other lengths stretch it
 TUTORIAL_FRAMES = 32
 HALF_STRIDE = 28.0 / CASCY_LEG_CM  # of the leg: ankles 62 cm apart on Cascy, feet 26 cm wide
 FOOT_X = 13.0 / 9.6  # of the hip's half width: wider than the hips, narrower than rest
-ABDUCTION_DEG = 8.0  # upper arm out from the body: a hand that brushes the thigh moves the feet
+ABDUCTION_DEG = 8.0
+# The arms reach the end of their swing this long after the heel strike (recipe frames;
+# 4 at the tutorial's 32). Live, the tutorial's slow moments come 4 to 7 frames after each
+# heel strike and ours came on it: its arms drag behind the legs. They also drag behind
+# the chest, whose twist peaks at the settle key (2).
+ARM_LAG = 6.0
+# Upper arm, degrees from hanging: forward at the front of the swing, back at the back.
+# Read off the tutorial's stills (2026-12-02): the forward hand a little ahead of the hip
+# at about hip height, the back hand a quarter of a leg behind it.
+ARM_FORWARD_DEG, ARM_BACK_DEG = 25.0, 35.0
+# Elbow bend at the back and at the front of the swing: about 20 and 30 in those stills.
+# The hand-run takes bent it 48 at the front, which held the forearm level.
+ELBOW_BACK_DEG, ELBOW_FRONT_DEG = (
+    20.0,
+    30.0,
+)  # upper arm out from the body: a hand that brushes the thigh moves the feet
 
 # Time in the recipe's frames, one row per key of the first step (left foot in front).
 # pelvis: sideways sway toward the stance foot, height above the contact height, yaw, roll.
@@ -159,16 +174,21 @@ def arm_chain(
     """Wrist position, elbow direction and wrist trail at recipe time ``u``.
 
     The arm hangs from ``shoulder`` (the ``arm_MainPoint`` of this pose, so the hand goes
-    where the twisting chest carries it). The right arm is furthest forward one frame after
-    the left foot's contact; the left arm half a cycle later. The elbow closes three frames
-    after the upper arm turns and the wrist trails, so the arm never moves as one piece; at
-    the back the arm is almost straight and the hand ends well behind the hip.
+    where the twisting chest carries it). The right arm is furthest forward ``ARM_LAG``
+    after the left foot's contact, after the chest's twist; the left arm half a cycle later.
+    The elbow closes three frames after the upper arm turns and the wrist trails, so the arm
+    never moves as one piece; at the back the arm is almost straight and the hand ends well
+    behind the hip.
     """
     tt = u if side == "r" else u + CYCLE / 2
     w = 2 * math.pi / CYCLE
-    c = math.cos(w * (tt - 1))
-    upper = math.radians(35 * swing * c)  # +35 forward, -35 back
-    lower = upper + math.radians(29 + 19 * math.cos(w * (tt - 4)))  # elbow 10 back, 48 front
+    c = math.cos(w * (tt - ARM_LAG))
+    mid, half = (ARM_FORWARD_DEG - ARM_BACK_DEG) / 2, (ARM_FORWARD_DEG + ARM_BACK_DEG) / 2
+    upper = math.radians(swing * (mid + half * c))
+    # The elbow closes three frames after the upper arm turns.
+    bend = (ELBOW_FRONT_DEG + ELBOW_BACK_DEG) / 2
+    bend += (ELBOW_FRONT_DEG - ELBOW_BACK_DEG) / 2 * math.cos(w * (tt - ARM_LAG - 3))
+    lower = upper + math.radians(bend)
     out = math.radians(ABDUCTION_DEG + 6 * max(0.0, c))
     sign = -1 if side == "r" else 1
     sx, sy, sz = shoulder
@@ -183,14 +203,14 @@ def arm_chain(
     return {
         "hand": [round(v, 2) for v in hand],
         "elbow": [round(sign * (0.08 + 0.45 * max(0.0, c)), 3), -0.2, -1.0],
-        "wrist": round(12 * math.sin(w * (tt - 3)), 2),
+        "wrist": round(12 * math.sin(w * (tt - ARM_LAG - 2)), 2),
     }
 
 
 def finger_curl(u: float, side: str) -> dict[str, list[float]]:
     """A relaxed hand that closes a little as it swings forward (degrees per segment)."""
     tt = u if side == "r" else u + CYCLE / 2
-    c = math.cos(2 * math.pi * (tt - 1) / CYCLE)
+    c = math.cos(2 * math.pi * (tt - ARM_LAG) / CYCLE)
     base = [round(20 + 7 * c, 1), round(25 + 7 * c, 1), round(15 + 5 * c, 1)]
     return {
         "index": [round(x - 3, 1) for x in base],

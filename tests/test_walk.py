@@ -246,7 +246,11 @@ def test_the_leading_hip_and_the_leading_shoulder_go_forward():
     plan = walk.walk_cycle(rig.r0, solve=solve)
     contact = solve(_keys(plan)[0])  # left foot in front, right hand in front
     assert contact["foot_MainPoint_l"][2] > contact["foot_MainPoint_r"][2] + 50
-    assert contact["hand_MainPoint_r"][2] > contact["hand_MainPoint_l"][2] + 50
+    # the arms drag behind the legs: at the contact they are still swinging out (40 cm apart
+    # along the walk) and reach the ends of their swing four frames later (55 cm apart)
+    assert contact["hand_MainPoint_r"][2] > contact["hand_MainPoint_l"][2] + 40
+    later = solve(_keys(plan)[min(f for f in _keys(plan) if f >= 4)])
+    assert later["hand_MainPoint_r"][2] > later["hand_MainPoint_l"][2] + 50
     assert contact["thigh_MainPoint_l"][2] > contact["thigh_MainPoint_r"][2] + 1.5
     assert contact["arm_MainPoint_r"][2] > contact["arm_MainPoint_l"][2] + 4
     # the head still faces where the walk goes: the neck and head undo the turn below them
@@ -289,8 +293,8 @@ def test_fingers_close_as_the_hand_comes_forward():
     at = {(f["frame"], f["side"]): f["per_finger"] for f in plan["fingers"]}
     assert len(at) == 38
     # frame 0: the right hand is in front, the left behind; half a cycle later they swap
-    assert at[(0, "r")]["middle"] == [26.9, 31.9, 20.0]
-    assert at[(0, "l")]["middle"] == [13.1, 18.1, 10.0]
+    assert at[(0, "r")]["middle"] == [24.9, 29.9, 18.5]  # still closing: it peaks at frame 4
+    assert at[(0, "l")]["middle"] == [15.1, 20.1, 11.5]
     assert at[(24, "l")] == at[(0, "r")] and at[(48, "r")] == at[(0, "r")]
     assert at[(0, "r")]["thumb"] == [12.0, 8.0, 5.0]
 
@@ -374,7 +378,7 @@ def test_block_walk_cycle_reads_cascys_fingers(monkeypatch):
     monkeypatch.setattr(pt, "_call", rec)
     out = rt.block_walk_cycle(rest_file="ue5_quinn", contacts=False)
     keys = next(p for c, p in rec.calls if c == "local_rotation_keys_set")["keys"]["0"]
-    assert "f_index1_Box_r" in keys and keys["f_middle2_Box_r"][2] == 31.9
+    assert "f_index1_Box_r" in keys and keys["f_middle2_Box_r"][2] == 29.9
     assert out["fingers"]["measured_from"] == "cascy"
 
 
