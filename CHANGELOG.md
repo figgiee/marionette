@@ -50,6 +50,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   guides and `unbake_take` say the same.
 - `set_pose_keys` and `block_poses` grow the clip before keying a frame past its end. On a
   1-frame scene they used to fail with "the modify callback failed".
+- The API search reads the most recently installed Cascadeur when two versions sit side
+  by side (2026.2 under `%LOCALAPPDATA%`, 2026.3 under `Program Files`). It used to read the
+  first one found, which was the old one. `CASCADEUR_DIR` still pins it.
 - A failed scene edit now returns Cascadeur's actual error and, for pose keys, the point
   and frame being written, instead of pointing at Cascadeur's event log.
 - `physics_pass` defaults to the full pass (`autophysics_on`, `autophysics_snap`,
