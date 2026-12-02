@@ -90,10 +90,14 @@ than a key on every pose. What goes between them depends on whether the feet tra
 - Never use motion generation (`View.Inbetweening_RunMotionGeneration`) on keys you want
   kept or on a loop: it moves the keys 10 to 30 cm.
 
-What made the walk read, in the order it helped: a hip bob of 5 to 6 cm (down after
-contact, highest at passing), 13 degrees of forward lean split over stomach and chest with
-the head carried forward and level, hands 27 to 30 cm out from the centre line so they
-clear the thighs, elbows pointing back, and the stance foot on an even glide.
+What made the walk read, in the order it helped: a hip bob of 5 to 8 cm whose top is
+straight-leg height (at passing the support leg is straight, so the pelvis sits at the
+rest pose's height; a bob that only goes down from there is a walk in a permanent crouch),
+a swing ankle that lifts about 15 cm, 13 degrees of forward lean split over stomach and
+chest with the head carried forward and level, hands 27 to 30 cm out from the centre line
+so they clear the thighs, elbows pointing back, and the stance foot on an even glide.
+`digest_take(in_place=True)` reports the worst slip against that glide: about 3 cm for
+even Bezier keys, 13 to 21 cm for a foot that is held and snapped.
 
 ## Then look
 
