@@ -50,13 +50,15 @@ body and then put planted limbs back, use the actions. To change one layer only,
 layer editor from a script (`execute_csc_code`), inside one scene edit:
 
 ```python
-FK = csc.layers.layer.IkFk.FK          # also .IK and .GR
+FK = csc.layers.layer.IkFk.FK  # also .IK and .GR
+
 
 def to_fk(section):
     section.key.common.ik_fk = FK
     section.interval.common.ik_fk = FK
 
-model.layers_editor().change_section(frame, layer_id, to_fk)   # once per key frame
+
+model.layers_editor().change_section(frame, layer_id, to_fk)  # once per key frame
 ```
 
 Read a key's type back with `layers_viewer.layer(layer_id).key(frame).common.ik_fk`, and
