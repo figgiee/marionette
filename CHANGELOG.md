@@ -21,6 +21,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   belt's line scored 1.97 cm or 0.68 cm depending on a 0.02 cm difference at a height
   threshold, while the ball of the foot skated about 7 cm under them unmeasured. The
   recorded Bezier take that read 3 cm at the ankle reads 5.7 cm at the ball.
+- Benchmark: `reference_match_video` sets the take's render beside the tutorial's video
+  as two videos (motion in the picture against motion in the picture), lined up the same
+  way. The match reads the take's body speed against the tutorial's picture motion; the
+  two are kept side by side until live takes show which follows the tutorial.
 - Benchmark: a walk's timing is judged against its stride. When the task marks the
   tutorial's left heel strike, the match lines the take's left heel strike up on it, as
   the stills already are, instead of searching for the shift that fits the motion curves
