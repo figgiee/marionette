@@ -1,13 +1,14 @@
-"""Toolsets: show the model a small core set of tools and let it turn on the rest.
+"""Toolsets: the tools grouped by job, served as one list that never changes mid-session.
 
-86 tools at once is too many: the model skims, picks the wrong one and misses the
-workflow. Like the GitHub MCP server's dynamic toolsets, marionette-mcp starts with the
-``core`` set plus two discovery tools, ``list_toolsets`` and ``enable_toolset``. Turning a
-set on adds its tools to the live server and notifies the client that the tool list changed.
+The server lists every tool from the start. Clients with tool search (Claude Code) load
+the names up front and fetch a tool's definition only when the model needs it, so hiding
+tools saves nothing there and costs a round trip. MCP 2026-07-28 also expects
+``tools/list`` to be the same for every connection, which rules out turning sets on per
+session. ``list_toolsets`` stays as a map of the groups.
 
 ``MARIONETTE_TOOLSETS`` (the older ``CASCADEUR_MCP_TOOLSETS`` and ``POPPET_TOOLSETS`` still
-work) chooses what is on at start: a comma-separated list of set names, or ``all`` for every
-tool. Default: ``core``.
+work) narrows the list for a client without tool search: a comma-separated list of set
+names, fixed when the server starts. ``core`` is always included. Default: ``all``.
 """
 
 from __future__ import annotations
@@ -17,13 +18,11 @@ import sys
 from dataclasses import dataclass
 from typing import Any
 
-from mcp.server.fastmcp import Context
-
 from marionette_mcp.server import mcp
 
 ENV = "MARIONETTE_TOOLSETS"
 ENV_ALIAS = "POPPET_TOOLSETS"
-DEFAULT = "core"
+DEFAULT = "all"
 
 
 @dataclass(frozen=True)
@@ -71,7 +70,6 @@ TOOLSETS: dict[str, Toolset] = {
             "search_cascadeur_api",
             "get_cascadeur_api",
             "list_toolsets",
-            "enable_toolset",
         ),
     ),
     "blocking": Toolset(
@@ -168,8 +166,7 @@ TOOLSETS: dict[str, Toolset] = {
     ),
 }
 
-_hidden: dict[str, Any] = {}
-_enabled: set[str] = set()
+_served: set[str] = set(TOOLSETS)
 
 
 def owner_of(tool_name: str) -> str | None:
@@ -198,18 +195,21 @@ def _tool_registry() -> dict[str, Any]:
 
 
 def apply_toolsets(names: set[str]) -> list[str]:
-    """Hide every tool outside ``names``; return the hidden tool names."""
-    _enabled.clear()
-    _enabled.update(names)
+    """Serve only the sets in ``names``; return the tool names left out.
+
+    Call it once, before the server starts: the list must not change during a session.
+    """
+    _served.clear()
+    _served.update(names)
     keep = {t for n in names for t in TOOLSETS[n].tools}
     registry = _tool_registry()
-    hidden = []
+    dropped = []
     for tool_name in list(registry):
-        # A tool no set claims stays visible, so a new tool is never lost by accident.
+        # A tool no set claims stays served, so a new tool is never lost by accident.
         if tool_name not in keep and owner_of(tool_name) is not None:
-            _hidden[tool_name] = registry.pop(tool_name)
-            hidden.append(tool_name)
-    return hidden
+            registry.pop(tool_name)
+            dropped.append(tool_name)
+    return dropped
 
 
 def configure_from_env() -> None:
@@ -222,57 +222,39 @@ def configure_from_env() -> None:
         )
     if names != set(TOOLSETS):
         apply_toolsets(names)
-    else:
-        _enabled.update(TOOLSETS)
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations={
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": False,
+    }
+)
 def list_toolsets() -> dict:
-    """The tool sets of marionette-mcp, which are on, and the tools in each.
+    """Map of marionette-mcp's tools grouped by job, and which groups this server serves.
 
-    Only ``core`` is on at first. Turn another set on with ``enable_toolset(name)`` when a
-    task needs it (for example ``physics`` for per-point fulcrum and AutoPhysics settings,
-    ``takes`` to retime or mirror a whole take, ``blocking`` for exact whole-body placement).
+    Every group is served unless the server was started with ``MARIONETTE_TOOLSETS`` set to
+    a narrower list. For example: ``physics`` for per-point fulcrum and AutoPhysics
+    settings, ``takes`` to retime or mirror a whole take, ``blocking`` for exact whole-body
+    placement, ``unreal`` for the Unreal round trip.
     """
-    enabled = _enabled or set(TOOLSETS)
-    return {
+    result: dict[str, Any] = {
         "toolsets": [
             {
                 "name": name,
-                "enabled": name in enabled,
+                "served": name in _served,
                 "description": ts.description,
                 "tools": list(ts.tools),
             }
             for name, ts in TOOLSETS.items()
         ]
     }
-
-
-@mcp.tool()
-async def enable_toolset(name: str, ctx: Context) -> dict:
-    """Turn on a tool set (see ``list_toolsets``) so its tools appear. ``all`` turns on every set.
-
-    The client is told the tool list changed. If its tools don't appear, the client ignores
-    that notice: restart the server with ``MARIONETTE_TOOLSETS=all``.
-    """
-    wanted = list(TOOLSETS) if name.strip().lower() == "all" else [name.strip().lower()]
-    unknown = [n for n in wanted if n not in TOOLSETS]
-    if unknown:
-        return {"error": f"Unknown toolset {name!r}.", "toolsets": list(TOOLSETS)}
-    registry = _tool_registry()
-    added = []
-    for set_name in wanted:
-        for tool_name in TOOLSETS[set_name].tools:
-            tool = _hidden.pop(tool_name, None)
-            if tool is not None:
-                registry[tool_name] = tool
-                added.append(tool_name)
-        _enabled.add(set_name)
-    notified = False
-    if added:
-        try:
-            await ctx.session.send_tool_list_changed()
-            notified = True
-        except Exception:  # pragma: no cover - depends on the client session
-            notified = False
-    return {"enabled": wanted, "added_tools": added, "client_notified": notified}
+    missing = [name for name in TOOLSETS if name not in _served]
+    if missing:
+        result["note"] = (
+            f"Not served by this server: {', '.join(missing)}. Restart it with "
+            f"{ENV}=all (or add the set names) to use those tools."
+        )
+    return result
