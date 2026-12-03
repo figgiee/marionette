@@ -17,6 +17,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Multimedia :: Graphics :: 3D Modeling",
 ]
 dependencies = [
@@ -25,6 +26,8 @@ dependencies = [
     "pydantic>=2.0.0",
     "numpy>=1.24",
     "pillow>=10",
+    # .casc members are Zstandard-compressed; Python 3.14 reads them without this.
+    "zstandard>=0.22; python_version < '3.14'",
 ]
 
 [project.optional-dependencies]
@@ -38,6 +41,7 @@ dev = [
 cascadeur-mcp = "poppet_mcp.server:main"
 cascadeur-bootstrap = "poppet_mcp.bootstrap_cli:main"
 cascadeur-autostart = "poppet_mcp.autostart_cli:main"
+cascadeur-bench = "poppet_mcp.bench.cli:main"
 # Legacy aliases (the project shipped as poppet-mcp before the rename).
 poppet-mcp = "poppet_mcp.server:main"
 poppet-bootstrap = "poppet_mcp.bootstrap_cli:main"

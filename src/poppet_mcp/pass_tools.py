@@ -146,6 +146,10 @@ def take_audit(
     - ``held_jumps``: STEP sections longer than a frame: the pose holds, then snaps.
     - ``last_frame_keyed``: an unkeyed last frame loops to the first pose.
 
+    Pass ``weapon_joint=None`` when the character holds no weapon: some rigs (the Cascy
+    sample) have a ``weapon_r`` joint with nothing in it, and the blade check then reports
+    a sword that is not there.
+
     It cannot judge weight or timing: render with ``review_sheet`` and look.
     """
     timing = pt._scall("scene_timing")
@@ -182,7 +186,14 @@ def take_audit(
                 "kind": "floor",
                 "object": p,
                 "frames": runs,
-                "why": f"{p} goes below the floor ([first, last, deepest cm])",
+                "why": f"{p} goes below the floor ([first, last, deepest cm])"
+                + (
+                    f". This is a sword {blade_length_cm:g} cm long imagined along "
+                    f"{weapon}: if the character holds no weapon, run "
+                    "take_audit(weapon_joint=None)"
+                    if p == "blade"
+                    else ""
+                ),
             }
         )
 

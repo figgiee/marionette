@@ -114,17 +114,36 @@ def _dispatch_legacy(message, scene):
         }
 
 
+def _norm_path(path):
+    return str(path or "").replace("\\", "/").lower()
+
+
 def _view_scene_by_name(name):
-    """View scene of the open tab named ``name`` (exact, else unique prefix); no tab switch."""
+    """View scene of the open tab ``name``: a tab name (exact, else unique prefix) or the
+    scene file's full path. No tab switch.
+
+    Two open files of the same name in different folders can only be told apart by path.
+    """
     import csc
 
     views = list(csc.app.get_application().get_scene_manager().scenes())
     names = [v.name() for v in views]
-    matches = [v for v in views if v.name() == name] or [
-        v for v in views if v.name().startswith(name)
-    ]
-    if len(matches) != 1:
-        raise ValueError(f"scene {name!r} matched {len(matches)} open scenes; open: {names}")
+    matches = []
+    if "/" in name or "\\" in name:
+        matches = [v for v in views if _norm_path(v.get_path_name()) == _norm_path(name)]
+    matches = (
+        matches
+        or [v for v in views if v.name() == name]
+        or [v for v in views if v.name().startswith(name)]
+    )
+    if len(matches) > 1:
+        paths = [v.get_path_name() or v.name() for v in matches]
+        raise ValueError(
+            f"scene {name!r} matched {len(matches)} open scenes. Pass the file's full path to "
+            f"pick one: {paths}"
+        )
+    if not matches:
+        raise ValueError(f"scene {name!r} matched 0 open scenes; open: {names}")
     return matches[0]
 
 
@@ -191,15 +210,36 @@ def _checked_modify(scene, title, callback, *, session=False, update=False):
     ``session`` selects the ``*_with_session`` variants; ``update`` selects the
     ``*_update*`` variants (both may be set).
     """
+    import functools
+
+    caught = {}
+
+    @functools.wraps(callback)  # keeps the callback's signature visible to introspection
+    def guarded(*args):
+        # Cascadeur swallows the callback's exception, so keep it to report it ourselves.
+        try:
+            return callback(*args)
+        except Exception as exc:
+            import traceback
+
+            tb = traceback.extract_tb(exc.__traceback__)
+            caught["error"] = f"{type(exc).__name__}: {exc}"
+            caught["line"] = tb[-1].lineno if tb else None
+            raise
+
     if session and update:
-        ok = scene.modify_update_with_session(title, callback)
+        ok = scene.modify_update_with_session(title, guarded)
     elif session:
-        ok = scene.modify_with_session(title, callback)
+        ok = scene.modify_with_session(title, guarded)
     elif update:
-        ok = scene.modify_update(title, callback)
+        ok = scene.modify_update(title, guarded)
     else:
-        ok = scene.modify(title, callback)
+        ok = scene.modify(title, guarded)
     if ok is False:
+        if caught:
+            raise RuntimeError(
+                f"Cascadeur rejected {title!r}: {caught['error']} (runtime line {caught['line']})"
+            )
         raise RuntimeError(
             f"Cascadeur rejected {title!r}: the modify callback failed "
             "(traceback is in Cascadeur's event log)"
@@ -300,12 +340,15 @@ def _d_scene_info(params, scene):
     try:
         view_scene = csc.app.get_application().current_scene()
         # the resolved full tab name, so a pin by prefix is stored unambiguously
-        info["scene_name"] = (
-            _view_scene_by_name(params["scene_name"]).name()
-            if params.get("scene_name")
-            else view_scene.name()
+        target = (
+            _view_scene_by_name(params["scene_name"]) if params.get("scene_name") else view_scene
         )
+        info["scene_name"] = target.name()
+        # The file this reply is about. With a scene pinned it is the pinned one, which is
+        # not always the tab on screen: ``current_tab`` and ``current_tab_path`` are that.
+        info["scene_path"] = target.get_path_name()
         info["current_tab"] = view_scene.name()
+        info["current_tab_path"] = view_scene.get_path_name()
     except Exception as e:
         info["scene_name_error"] = str(e)
 
@@ -687,6 +730,7 @@ def _d_telemetry_read(params, scene):
 
     telemetry = {}
     missing = []
+    spaces = {}
 
     def mod(model, update, scene_updater):
         for label, oid in resolved:
@@ -700,6 +744,13 @@ def _d_telemetry_read(params, scene):
                 continue
             pos_attr = node.node_deep(pos_node_name)
             rot_attr = node.node_deep(rot_node_name)
+            spaces[label] = "local" if use_local else "world"
+            if use_local and pos_attr is None and rot_attr is None:
+                # Point controllers (hand_MainPoint_r, ...) have no local channel: an
+                # empty answer reads as "nothing moved", so fall back to world values.
+                pos_attr = node.node_deep("Position")
+                rot_attr = node.node_deep("Rotation")
+                spaces[label] = "world"
             per_frame = {}
             for f in frames:
                 entry = {}
@@ -745,6 +796,7 @@ def _d_telemetry_read(params, scene):
         "frames": frames,
         "missing": missing,
         "node_names": [pos_node_name, rot_node_name],
+        "spaces": spaces,
     }
 
 
@@ -2183,12 +2235,24 @@ _HANDLERS = {
 # ---------------------------------------------------------------------------
 
 
+def _cascadeur_version():
+    """The running Cascadeur's version, e.g. ``2026.3.0`` (stub: csc.SystemVariables)."""
+    try:
+        import csc
+
+        return str(csc.SystemVariables.git_version())
+    except Exception:
+        return None
+
+
 def _d_ping(params, scene):
     """Cheap identity/liveness probe: proves the runtime is loaded and on-thread."""
     return {
         "pong": True,
         "runtime_version": RUNTIME_VERSION,
         "python": sys.version.split()[0],
+        "cascadeur_version": _cascadeur_version(),
+        "executable": sys.executable,
         "has_scene": scene is not None,
     }
 
@@ -2305,6 +2369,30 @@ def _d_pose_keys_set(params, scene):
     if reset and not frames_total:
         raise ValueError("reset needs frames (the clip length)")
     written = {"frames": 0, "values": 0}
+    at = {}
+
+    # A key past the end of the clip: grow the clip first. Writing a value there fails
+    # ("cannot set value on frame 5 ... last frame in animation is 0", found live
+    # 2026-12-02 on the 1-frame Cascy sample), and the layer edit that grows it must
+    # not share a modify_update with value writes (see _d_keyframe_set).
+    last_key = max(int(f) for f in keys)
+    # reset: the clip becomes ``length`` frames, 0..length-1, and never shorter than the
+    # last key. Found live 2026-12-02: reset_frames=48 with a key on frame 48 failed in
+    # run_update ("flat_map::at key not found"), and reset_frames=49 left a 50-frame clip
+    # with an unkeyed frame 49 that then had to be removed layer by layer. Keying needs one
+    # spare frame after the last key inside the same edit, so the spare frame is added
+    # here and trimmed in a second edit below.
+    length = max(int(frames_total), last_key + 1) if reset else None
+    if not reset and last_key > _animation_range(scene)[1]:
+
+        def extend(model, update, sc, session):
+            le = model.layers_editor()
+            for lid in list(scene.layers_viewer().all_layer_ids()):
+                if not lid.is_null():
+                    le.set_fixed_interpolation_or_key_if_need(lid, last_key, True)
+
+        _checked_modify(scene, "cascadeur-mcp: extend clip for pose keys", extend, session=True)
+        written["extended_to_frame"] = last_key
 
     def mod(model, update, updater):
         lv = scene.layers_viewer()
@@ -2322,7 +2410,7 @@ def _d_pose_keys_set(params, scene):
             empty = csc.layers.layer.Section()
             for lid in lv.all_layer_ids():
                 if not lid.is_null():
-                    le.set_section(empty, int(frames_total), lid)
+                    le.set_section(empty, length, lid)
             model.fit_animation_size_by_layers()
             updater.generate_update()
         layer_ids = [lid for lid in lv.all_layer_ids() if not lid.is_null()]
@@ -2330,21 +2418,50 @@ def _d_pose_keys_set(params, scene):
             f = int(fs)
             ids = set()
             for name, p in keys[fs].items():
+                at.update(step=f"keying {name!r} at frame {f}")
                 node = update.get_object_by_id(objs[name]).root_group().node_deep("Position")
+                if node is None:
+                    raise ValueError(f"{name!r} has no Position channel; key a point controller")
                 node.set_value(np.asarray(p, dtype=float), f)
                 ids.add(node.data_id())
                 written["values"] += 1
+            at.update(step=f"setting a key on every layer at frame {f}")
             for lid in layer_ids:
                 le.set_fixed_interpolation_or_key_if_need(lid, f, True)
+            at.update(step=f"fixing interpolation at frame {f}")
             model.set_fixed_interpolation_if_need(ids, f)
+            at.update(step=f"updating the rig at frame {f}")
             updater.run_update(ids, f)
             written["frames"] += 1
         if interp is not None:
+            at.update(step=f"setting {str(interp_name).upper()} interpolation")
             _apply_interpolation(scene, le, [int(f) for f in keys], interp)
             written["interpolation"] = str(interp_name).upper()
+        at.update(step="normalising sections")
         le.normalize_sections(scene)
 
-    _checked_modify(scene, params.get("title") or "cascadeur-mcp pose keys", mod, update=True)
+    try:
+        _checked_modify(scene, params.get("title") or "cascadeur-mcp pose keys", mod, update=True)
+    except RuntimeError as exc:
+        where = f" while {at['step']}" if at else ""
+        raise RuntimeError(f"{exc}{where}. Nothing was keyed; the scene is unchanged.") from exc
+    if reset:
+
+        def trim(model, update, sc, session):
+            le = model.layers_editor()
+            for lid in list(scene.layers_viewer().all_layer_ids()):
+                if lid.is_null():
+                    continue
+                if length - 1 > last_key:
+                    le.set_fixed_interpolation_or_key_if_need(lid, length - 1, True)
+                le.unset_section(length, lid)
+
+        try:
+            _checked_modify(scene, "cascadeur-mcp: trim clip after pose keys", trim, session=True)
+        except RuntimeError as exc:
+            written["trim_failed"] = str(exc)
+        written["clip_frames"] = _animation_range(scene)[1] + 1
+        written["last_frame"] = length - 1
     return written
 
 
@@ -2659,8 +2776,9 @@ def _d_dialogs_list(params, scene):
     for title, qw in _quick_windows():
         if title.endswith("- Cascadeur") or not title:
             continue
-        texts = [b.property("text") for b in _quick_buttons(qw.contentItem(), [])]
-        out.append({"title": title, "buttons": texts})
+        labels = [b.property("text") for b in _quick_buttons(qw.contentItem(), [])]
+        text, buttons = _dialog_text_and_buttons(title, [], labels)
+        out.append({"title": title, "buttons": buttons, "text": text})
     return {"dialogs": out}
 
 
@@ -3177,3 +3295,732 @@ def _d_local_rotations_get(params, scene):
 
 
 _HANDLERS["local_rotations_get"] = _d_local_rotations_get
+
+
+# ============================================================================
+# AutoPosing drag: synthetic mouse events inside Cascadeur's own window
+# ============================================================================
+#
+# AutoPosing's controllers cannot be moved through the Python API (checked live on
+# 2026.2.3: they can be found and selected, nothing moves them). What does work is what a
+# person does: press on the controller in the viewport and drag. These handlers build that
+# drag from Qt mouse events delivered to Cascadeur's own main window, from inside the
+# process. The operating system's cursor and keyboard are never touched.
+#
+# Found live 2026-12-02:
+# - The controller must be selected first (a click), then dragged in a later event turn.
+#   A press-and-drag in one go selects it and moves nothing.
+# - A drag edits the key on the current frame. On a frame without a key it does nothing,
+#   and it never creates a key.
+# - The viewport's perspective camera has a 30 degree vertical field of view.
+# - Each step needs its own turn of the event loop, so the drag is a chain of timers and
+#   the caller polls for the result.
+# - Cascadeur does not have to be the active window; it has to be on screen.
+# - The click takes whichever controller is under it. From the front the pelvis is covered
+#   by direction_controller_pelvis, so the camera is chosen where the point stands clear.
+
+_DRAG_FOV_DEG = 30.0
+
+
+def _drag_project(world, cam_pos, cam_target, rect, fov_deg=_DRAG_FOV_DEG):
+    """World point (cm) to window pixels for a camera at ``cam_pos`` looking at ``cam_target``.
+
+    ``rect`` is the viewport's ``(x, y, width, height)`` in window pixels. Returns ``None``
+    for a point behind the camera.
+    """
+    import math
+
+    import numpy as np
+
+    pos = np.asarray(cam_pos, dtype=float).reshape(3)
+    fwd = np.asarray(cam_target, dtype=float).reshape(3) - pos
+    fwd = fwd / np.linalg.norm(fwd)
+    right = np.cross(fwd, np.array([0.0, 1.0, 0.0]))
+    right = right / np.linalg.norm(right)
+    up = np.cross(right, fwd)
+    d = np.asarray(world, dtype=float).reshape(3) - pos
+    cx, cy, cz = float(d @ right), float(d @ up), float(d @ fwd)
+    if cz <= 1e-6:
+        return None
+    x0, y0, w, h = rect
+    t = math.tan(math.radians(fov_deg) / 2)
+    nx, ny = cx / (cz * t * (w / h)), cy / (cz * t)
+    return (x0 + (nx + 1) / 2 * w, y0 + (1 - ny) / 2 * h)
+
+
+def _drag_camera_for(start, target, body=None, distance=380.0, fov_deg=_DRAG_FOV_DEG):
+    """A camera that sees the move from ``start`` to ``target`` flat on, as ``(position, target)``.
+
+    A viewport drag moves a controller in the camera's own plane, so the camera looks
+    across the move: level, at right angles to it, from the side of the body the point is
+    on (``body`` is the pelvis) so the body does not sit between camera and controller.
+    """
+    import math
+
+    import numpy as np
+
+    start = np.asarray(start, dtype=float).reshape(3)
+    target = np.asarray(target, dtype=float).reshape(3)
+    move = target - start
+    up = np.array([0.0, 1.0, 0.0])
+    look = np.cross(move, up)  # level, and at right angles to the move
+    outward = None
+    if body is not None:
+        outward = start - np.asarray(body, dtype=float).reshape(3)
+        outward[1] = 0.0
+        if np.linalg.norm(outward) < 1.0:
+            outward = None
+    if np.linalg.norm(look) < 1e-6:
+        # Straight up or down: any level view works. Look in from the point's own side,
+        # or from the front (the character faces +Z).
+        look = -outward if outward is not None else np.array([0.0, 0.0, -1.0])
+    look = look / np.linalg.norm(look)
+    if outward is not None and float(look @ outward) > 0:
+        look = -look  # put the camera on the point's side of the body
+    mid = (start + target) / 2
+    # Far enough that the whole move sits in the middle 60% of the view's height.
+    half = float(np.linalg.norm(move)) / 2 + 15.0
+    need = half / (0.6 * math.tan(math.radians(fov_deg) / 2))
+    dist = max(float(distance), need)
+    return (mid - look * dist).tolist(), mid.tolist()
+
+
+# Another controller this close to the click on screen may take it. Live: a controller
+# right on top (under 5 px) took the click every time, and so did the pelvis direction
+# controller from 10.6 px; 12 px from pelvis_AdditionalPoint was enough 3 times out of 3.
+_DRAG_CLEAR_PX = 16.0
+# The drag camera's distance, cm. Closer spreads neighbouring controllers apart on screen
+# (about 7 px per cm at 300 in a 1133 px high viewport).
+_DRAG_DISTANCES = (300.0, 200.0)
+# Between two clicks, ms. A real double-click selects more than the point (3 controllers
+# for a hand). Clicks made with QTest do not form one (measured live at 300 to 1200 ms:
+# one controller each time), so this gap is a margin, not a proven need. It stays because
+# every live result since (one controller on every click, 11 points) was taken with it.
+_DRAG_CLICK_GAP_MS = 1000
+
+
+def _drag_pick_camera(
+    start,
+    target,
+    others,
+    rect,
+    body=None,
+    distances=_DRAG_DISTANCES,
+    fov_deg=_DRAG_FOV_DEG,
+    avoid_looks=(),
+):
+    """The camera to drag from: the move in view, and no other controller under the click.
+
+    ``others`` maps the names of the other controllers to their world positions. From a
+    camera where one of them projects onto the dragged point, the click takes that one
+    instead (seen live: ``direction_controller_pelvis`` covers the pelvis from the front,
+    and a raised hand is covered by its own direction point from some sides). So this
+    looks from all around, level and from a little above, from two distances, and keeps
+    the view with the most of the move in its plane among those where the point stands
+    clear. A view that sees the move end-on is no use however clear it is (the drag would
+    be a few pixels long), so a covered view is scored on both.
+
+    ``avoid_looks`` are view directions already tried: views within 40 degrees of one are
+    left out.
+
+    Returns ``position``, ``target``, ``look``, ``clearance_px`` (distance on screen to the
+    nearest other controller), ``nearest`` (its name), ``in_plane`` (1.0 = the move is seen
+    flat on) and ``clear``. ``None`` when every view has been ruled out.
+    """
+    import math
+
+    import numpy as np
+
+    start = np.asarray(start, dtype=float).reshape(3)
+    target = np.asarray(target, dtype=float).reshape(3)
+    move = target - start
+    length = float(np.linalg.norm(move))
+    mid = (start + target) / 2
+    need = (length / 2 + 15.0) / (0.6 * math.tan(math.radians(fov_deg) / 2))
+    outward = None
+    if body is not None:
+        outward = start - np.asarray(body, dtype=float).reshape(3)
+        outward[1] = 0.0
+        outward = None if np.linalg.norm(outward) < 1.0 else outward / np.linalg.norm(outward)
+
+    first_pos, first_target = _drag_camera_for(start, target, body, distances[0], fov_deg)
+    first = np.asarray(first_target, dtype=float) - np.asarray(first_pos, dtype=float)
+    looks = [first / np.linalg.norm(first)]  # the flat-on view goes first and wins ties
+    for pitch in (0.0, 20.0, 40.0):
+        for yaw in range(0, 360, 15):
+            a, e = math.radians(yaw), math.radians(pitch)
+            looks.append(
+                np.array([math.sin(a) * math.cos(e), -math.sin(e), math.cos(a) * math.cos(e)])
+            )
+
+    def margin(px):
+        return min(
+            px[0] - rect[0], rect[0] + rect[2] - px[0], px[1] - rect[1], rect[1] + rect[3] - px[1]
+        )
+
+    tried = [np.asarray(v, dtype=float) / np.linalg.norm(v) for v in avoid_looks]
+    best = None
+    for near, distance in enumerate(distances):
+        dist = max(float(distance), need)
+        for order, look in enumerate(looks):
+            if any(float(look @ t) > math.cos(math.radians(40.0)) for t in tried):
+                continue
+            pos = mid - look * dist
+            if pos[1] < 5.0:
+                continue  # under the floor
+            a = _drag_project(start, pos, mid, rect, fov_deg)
+            b = _drag_project(target, pos, mid, rect, fov_deg)
+            if a is None or b is None or margin(a) < 40 or margin(b) < 40:
+                continue
+            clearance, nearest = float("inf"), None
+            for other, where in others.items():
+                px = _drag_project(where, pos, mid, rect, fov_deg)
+                if px is None:
+                    continue
+                d = math.hypot(px[0] - a[0], px[1] - a[1])
+                if d < clearance:
+                    clearance, nearest = d, other
+            in_plane = 1.0
+            if length > 1e-6:
+                in_plane = float(np.linalg.norm(move - (move @ look) * look)) / length
+            clear = clearance >= _DRAG_CLEAR_PX
+            side = 0.05 if outward is not None and float(look @ outward) < 0 else 0.0
+            if clear and in_plane >= 0.5:
+                # Flattest view first; a level view and the farther camera win ties.
+                score = 1.0 + in_plane + side - 0.02 * abs(float(look[1])) - 0.001 * near
+            else:
+                # Covered, or end-on: both waste the drag, so both count.
+                score = min(clearance / _DRAG_CLEAR_PX, 1.0) * in_plane
+            if best is None or score > best[0] + 1e-9:
+                best = (
+                    score,
+                    {
+                        "position": pos.tolist(),
+                        "target": mid.tolist(),
+                        "look": look.tolist(),
+                        "clearance_px": None if nearest is None else round(clearance, 1),
+                        "nearest": nearest,
+                        "in_plane": round(in_plane, 3),
+                        "clear": clear,
+                        "view": order,
+                        "distance": round(dist, 1),
+                    },
+                )
+    if best is None:
+        if tried:
+            return None
+        return {
+            "position": first_pos,
+            "target": first_target,
+            "look": looks[0].tolist(),
+            "clearance_px": None,
+            "nearest": None,
+            "in_plane": 1.0,
+            "clear": True,
+            "view": 0,
+        }
+    return best[1]
+
+
+def _drag_other_controllers(scene, objs, name, frame):
+    """World positions of the controllers a click could land on instead of ``name``."""
+    mv = scene.model_viewer()
+    out = {}
+    for other, oid in objs.items():
+        if other == name or "<->" in other:
+            continue
+        try:
+            kind = mv.get_object_type_name(oid)
+        except Exception:
+            kind = None
+        named = any(w in other for w in ("MainPoint", "DirectionPoint", "AdditionalPoint"))
+        if kind not in ("Point", "Limb Direction") and not named and "controller" not in other:
+            continue
+        try:
+            out[other] = _global_position(scene, oid, frame)
+        except Exception:
+            continue
+    return out
+
+
+def _drag_main_window():
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtQuick import QQuickWindow
+
+    for w in QGuiApplication.instance().topLevelWindows():
+        if isinstance(w, QQuickWindow) and w.isVisible() and w.objectName() == "MainWindow":
+            return w
+    raise RuntimeError("Cascadeur's main window was not found")
+
+
+def _drag_viewport_rect(win):
+    """Window rect ``(x, y, w, h)`` of the visible 3D viewport."""
+    from PySide6 import QtCore
+
+    best = []
+
+    def walk(item):
+        if item.metaObject().className() == "view::ViewportItem" and item.isVisible():
+            r = item.mapRectToScene(QtCore.QRectF(0, 0, item.width(), item.height()))
+            best.append((r.x(), r.y(), r.width(), r.height()))
+        for child in item.childItems():
+            walk(child)
+
+    walk(win.contentItem())
+    if not best:
+        raise RuntimeError("the 3D viewport was not found in Cascadeur's window")
+    return best[-1]
+
+
+def _drag_selection(scene):
+    """The selection as ``[(kind, id, tool name)]``; AutoPosing controllers are tool objects."""
+    import csc
+
+    out = []
+    for i in scene.selector().selected().ids:
+        kind = type(i).__name__
+        try:
+            tool = csc.domain.get_tool_name(scene, i) if kind == "Tool_object_id" else None
+        except Exception:
+            tool = None
+        out.append((kind, str(i), tool))
+    return out
+
+
+def _drag_item_texts(item, found, depth=0):
+    """Every piece of text shown in a QML item tree (labels and buttons alike)."""
+    try:
+        text = item.property("text")
+    except Exception:
+        text = None
+    if isinstance(text, str) and text.strip() and text.strip() not in found:
+        found.append(text.strip())
+    if depth < 40:
+        for child in item.childItems():
+            _drag_item_texts(child, found, depth + 1)
+    return found
+
+
+def _dialog_text_and_buttons(title, texts, buttons):
+    """Split what a dialog shows into its message and the buttons that answer it.
+
+    Cascadeur's message box keeps its question in an item whose class name has "Button"
+    in it, so the question came back as the first button (seen live with the AutoPosing
+    lock prompt). A button label is a few words on one line: anything with a line break,
+    a question mark at the end, or more than 40 characters is the message. The title is
+    left out of the message; a checkbox label ("Don't ask again") stays in it.
+    """
+
+    def is_message(label):
+        label = str(label or "").strip()
+        return "\n" in label or label.endswith("?") or len(label) > 40
+
+    message = [" ".join(str(b).split()) for b in buttons if is_message(b)]
+    real = [b for b in buttons if not is_message(b)]
+    for t in texts:
+        t = " ".join(str(t).split())
+        if t not in real and t not in message and t != title:
+            message.append(t)
+    return message, real
+
+
+def _drag_blocking_dialog(win):
+    """The modal Cascadeur dialog that is open, if any: ``title``, ``text`` and ``buttons``.
+
+    While one is open Qt delivers no mouse event to the main window, so a click selects
+    nothing and a drag does nothing (seen live with the AutoPosing "Adjust AutoPosing lock
+    state to preserve current pose?" prompt).
+    """
+    from PySide6.QtGui import QGuiApplication
+
+    modal = QGuiApplication.modalWindow()
+    if modal is None or modal == win:
+        return None
+    out = {"title": modal.title(), "text": [], "buttons": []}
+    for title, qw in _quick_windows(modal.title()):
+        try:
+            buttons = [b.property("text") for b in _quick_buttons(qw.contentItem(), [])]
+            texts = _drag_item_texts(qw.contentItem(), [])
+            out["text"], out["buttons"] = _dialog_text_and_buttons(modal.title(), texts, buttons)
+        except Exception:
+            pass
+        break
+    return out
+
+
+def _drag_answer_dialog(title, button):
+    """Press ``button`` in the open dialog titled ``title``; how many were pressed."""
+    from PySide6.QtCore import QMetaObject
+
+    pressed = 0
+    for _, qw in _quick_windows(title):
+        for b in _quick_buttons(qw.contentItem(), []):
+            if b.property("text") == button:
+                QMetaObject.invokeMethod(b, "clicked")
+                pressed += 1
+                break
+    return pressed
+
+
+def _d_autoposing_select(params, scene):
+    """Select one AutoPosing controller by its id (``tool_id``), as a click on it would."""
+    import csc
+
+    wanted = str(params.get("tool_id"))
+    tid = csc.domain.Tool_object_id(wanted)
+    scene.modify_with_session(
+        "select AutoPosing controller",
+        lambda model, update, sc, session: session.take_selector().select({tid}, tid),
+    )
+    selected = [i for _, i, _ in _drag_selection(scene)]
+    return {"tool_id": wanted, "selected": selected, "ok": selected == [wanted]}
+
+
+def _drag_window_state(win):
+    from PySide6.QtGui import QGuiApplication
+
+    visibility = str(win.visibility()).split(".")[-1]
+    return {
+        "dialog": _drag_blocking_dialog(win),
+        "active": bool(win.isActive()),
+        "exposed": bool(win.isExposed()),
+        "minimized": visibility == "Minimized",
+        "visibility": visibility,
+        "application_state": str(QGuiApplication.applicationState()).split(".")[-1],
+    }
+
+
+def _drag_state():
+    import builtins
+
+    return getattr(builtins, "_poppet_drag", None)
+
+
+def _drag_known_ids():
+    """Point name to ``{"tool": controller id, "object": rig object id}``, learned by clicks.
+
+    The rig object id ties an entry to one rig: another character's point of the same name
+    is a different object and is looked up afresh.
+    """
+    import builtins
+
+    if not hasattr(builtins, "_poppet_drag_ids"):
+        builtins._poppet_drag_ids = {}
+    return builtins._poppet_drag_ids
+
+
+def _drag_known_id(name, object_id):
+    entry = _drag_known_ids().get(name)
+    return entry["tool"] if entry and entry.get("object") == object_id else None
+
+
+def _d_autoposing_drag_start(params, scene):
+    """Start a drag of one AutoPosing controller on the visible tab; poll the status after.
+
+    Params: ``point`` (rig point name), ``target`` (world ``[x, y, z]``), ``steps``,
+    ``set_camera`` (default true: pick the view, and put the camera back after),
+    ``require_active`` (default false), ``tool_id`` (the point's own controller id when
+    the caller has read it from the scene file), ``on_prompt`` (``"Yes"`` or ``"No"``).
+
+    The first press on a frame whose pose is not what AutoPosing would predict opens
+    Cascadeur's prompt "Adjust AutoPosing lock state to preserve current pose?", and while
+    it is open no mouse event reaches the viewport. ``on_prompt`` is the answer given:
+    ``"Yes"`` locks the posed points on this frame so the pose is kept, ``"No"`` lets the
+    body snap to the prediction. Then the drag starts over. The reply says what was asked
+    and answered (``prompt``).
+
+    Cascadeur does not have to be the active window: checked live on 2026.2.3, a drag on a
+    keyed frame re-posed the body 4 times out of 4 while another app had the keyboard. The
+    window does have to be on screen (not minimised), with no modal dialog open, and the
+    frame has to be a key: a drag on a frame without a key selects the controller and then
+    does nothing.
+
+    Before any button goes down, the click must have selected exactly one AutoPosing
+    controller, and the point's own when that is known (``tool_id``, or learned from an
+    earlier drag that moved the point). Otherwise the drag is tried again from another
+    view, up to three views, with a pause between clicks. A selection of several
+    controllers is never dragged: it carries all of them along as a block (an earlier
+    version of this handler ended up with the pelvis's whole chain, 35 controllers,
+    selected and lifted the body off the floor; what selected them was never pinned down).
+    """
+    import builtins
+    import time
+    from collections import deque
+
+    import csc
+    import numpy as np
+    from PySide6.QtCore import QPoint, Qt, QTimer
+    from PySide6.QtTest import QTest
+
+    running = _drag_state()
+    if running and not running.get("done"):
+        raise RuntimeError("a drag is already running; poll autoposing_drag_status first")
+    name = params.get("point")
+    objs = _objects_by_name(scene)
+    if name not in objs:
+        raise ValueError(f"unknown point {name!r}")
+    frame = int(scene.get_current_frame())
+    start = np.asarray(_global_position(scene, objs[name], frame), dtype=float)
+    target = np.asarray(params.get("target"), dtype=float).reshape(3)
+    steps = max(4, int(params.get("steps") or 20))
+    own_camera = bool(params.get("set_camera", True))
+    object_id = _id_str(objs[name])
+    if params.get("tool_id"):
+        _drag_known_ids()[name] = {"tool": str(params["tool_id"]), "object": object_id}
+    on_prompt = params.get("on_prompt") or "Yes"
+
+    win = _drag_main_window()
+    window = _drag_window_state(win)
+    if window["minimized"] or not window["exposed"]:
+        return {"started": False, "why": "hidden", "window": window}
+    if window["dialog"]:
+        return {"started": False, "why": "dialog", "window": window}
+    if params.get("require_active", False) and not window["active"]:
+        return {"started": False, "why": "inactive", "window": window}
+
+    view = csc.app.get_application().current_scene()
+    dvp = view.active_viewport().domain_viewport()
+    dvp.set_mode_visualizers(csc.view.ViewportMode.AutoPosing)
+    cs = dvp.camera_struct()
+    old_cam = (
+        np.asarray(cs.position, dtype=float).copy(),
+        np.asarray(cs.target, dtype=float).copy(),
+    )
+    rect = _drag_viewport_rect(win)
+    others = _drag_other_controllers(scene, objs, name, frame)
+    body = None
+    for pelvis in ("pelvis_MainPoint", "pelvis"):
+        if pelvis in objs:
+            body = _global_position(scene, objs[pelvis], frame)
+            break
+
+    state = {
+        "done": False,
+        "error": None,
+        "point": name,
+        "frame": frame,
+        "start": start.tolist(),
+        "target": target.tolist(),
+        "window": window,
+        "views_tried": 0,
+        "known_controller": _drag_known_id(name, object_id),
+        "learned": None,
+        "log": [],
+    }
+    builtins._poppet_drag = state
+    queue = deque()
+    button = {"down": False, "at": None}
+    drag_looks = []
+
+    def look_through(cam):
+        now = dvp.camera_struct()
+        now.position = np.asarray(cam["position"], dtype=float)
+        now.target = np.asarray(cam["target"], dtype=float)
+        dvp.set_camera_struct(now)
+
+    def pixel(world, cam):
+        p = _drag_project(world, cam["position"], cam["target"], rect)
+        ok = (
+            p is not None
+            and rect[0] + 8 <= p[0] <= rect[0] + rect[2] - 8
+            and rect[1] + 8 <= p[1] <= rect[1] + rect[3] - 8
+        )
+        return QPoint(round(p[0]), round(p[1])) if ok else None
+
+    def selected_ids():
+        sel = _drag_selection(scene)
+        state["selected"] = sel
+        return [i for kind, i, tool in sel if kind == "Tool_object_id" and tool == "AutoPosing"]
+
+    def finish(error=None):
+        state["error"] = error
+        if button["down"]:  # never leave Cascadeur thinking a button is held
+            try:
+                QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, button["at"])
+            except Exception:
+                pass
+            button["down"] = False
+        try:
+            state["end"] = _global_position(scene, objs[name], frame)
+            went = float(np.linalg.norm(np.asarray(state["end"]) - start))
+            asked = float(np.linalg.norm(target - start))
+            ids = [i for _, i, tool in state.get("selected") or [] if tool == "AutoPosing"]
+            # One controller was selected and the point went most of the way: it is the
+            # point's own. Remember it, so a later click on a neighbour is caught.
+            if error is None and len(ids) == 1 and went >= max(1.0, 0.5 * asked):
+                if _drag_known_id(name, object_id) is None:
+                    _drag_known_ids()[name] = {"tool": ids[0], "object": object_id}
+                    state["learned"] = ids[0]
+        except Exception as exc:
+            state["log"].append(f"could not read the point back: {exc}")
+        if own_camera:
+            try:
+                back = dvp.camera_struct()
+                back.position, back.target = old_cam
+                dvp.set_camera_struct(back)
+            except Exception as exc:  # the result matters more than the camera
+                state["log"].append(f"camera not restored: {exc}")
+        state["window_after"] = _drag_window_state(win)
+        state["done"] = True
+
+    def answer_prompt(dialog):
+        """Answer Cascadeur's lock prompt and start over; ``False`` when it cannot be."""
+        words = " ".join(dialog.get("text") or [])
+        if state.get("prompt") or dialog.get("title") != "AutoPosing":
+            finish(f"a Cascadeur dialog is open: {dialog.get('title')!r} {words}".strip())
+            return False
+        if on_prompt not in (dialog.get("buttons") or []) or not _drag_answer_dialog(
+            dialog["title"], on_prompt
+        ):
+            finish(f"could not answer the AutoPosing prompt with {on_prompt!r}: {words}")
+            return False
+        # The question alone: the rest of the dialog's text is its "Don't ask again" box.
+        question = (dialog.get("text") or [words])[0]
+        state["prompt"] = {
+            "text": question,
+            "buttons": dialog.get("buttons"),
+            "answered": on_prompt,
+        }
+        queue.clear()
+        drag_looks.clear()
+        queue.append((start_over, _DRAG_CLICK_GAP_MS))
+        return True
+
+    def start_over():
+        if button["down"]:
+            QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, button["at"])
+            button["down"] = False
+        # "No" lets the body snap to the prediction, so the point may have moved.
+        start[:] = np.asarray(_global_position(scene, objs[name], frame), dtype=float)
+        state["start"] = start.tolist()
+        others.clear()
+        others.update(_drag_other_controllers(scene, objs, name, frame))
+        plan()
+
+    def run():
+        dialog = _drag_blocking_dialog(win)
+        if dialog is not None:
+            if answer_prompt(dialog):
+                QTimer.singleShot(300, run)
+            return
+        if not queue:
+            finish()
+            return
+        step, wait = queue.popleft()
+        try:
+            step()
+        except Exception as exc:
+            finish(f"{type(exc).__name__}: {exc}")
+            return
+        QTimer.singleShot(wait, run)
+
+    # --- the drag -----------------------------------------------------------------------
+    def drag_from_next_view():
+        if own_camera:
+            cam = _drag_pick_camera(start, target, others, rect, body, avoid_looks=drag_looks)
+        else:
+            cam = {"position": old_cam[0].tolist(), "target": old_cam[1].tolist()}
+            cam["look"] = (
+                (old_cam[1] - old_cam[0]) / np.linalg.norm(old_cam[1] - old_cam[0])
+            ).tolist()
+        pa = pixel(start, cam) if cam else None
+        pb = pixel(target, cam) if cam else None
+        if pa is None or pb is None:
+            if drag_looks:
+                raise RuntimeError(state.get("wrong") or "no other view shows the move")
+            raise RuntimeError("the move does not fit in the viewport from this camera")
+        drag_looks.append(cam["look"])
+        state["views_tried"] = len(drag_looks)
+        state["camera"] = {"position": list(cam["position"]), "target": list(cam["target"])}
+        state["clearance_px"] = cam.get("clearance_px")
+        state["nearest_controller"] = cam.get("nearest")
+        state["clear"] = cam.get("clear", True)
+        state["camera_distance"] = cam.get("distance")
+        state["in_plane"] = cam.get("in_plane")
+        state["start_px"], state["end_px"] = [pa.x(), pa.y()], [pb.x(), pb.y()]
+        if own_camera:
+            look_through(cam)
+
+        def check():
+            ids = selected_ids()
+            own = _drag_known_id(name, object_id)
+            if len(ids) == 1 and own in (None, ids[0]):
+                press_and_drag(pa, pb)
+                return
+            if not ids:
+                state["wrong"] = "the click did not select an AutoPosing controller"
+            elif len(ids) > 1:
+                state["wrong"] = (
+                    f"the click selected {len(ids)} controllers at once (a chain); "
+                    "nothing was dragged"
+                )
+            else:
+                names = {e["tool"]: n for n, e in _drag_known_ids().items()}
+                state["wrong"] = (
+                    f"the click landed on another controller ({names.get(ids[0], ids[0][:8])}), "
+                    f"not {name}; nothing was dragged"
+                )
+            if not own_camera or len(drag_looks) >= 3:
+                raise RuntimeError(f"{state['wrong']} (tried {len(drag_looks)} view(s))")
+            # Keep the clicks apart (see _DRAG_CLICK_GAP_MS).
+            queue.appendleft((drag_from_next_view, 150))
+            queue.appendleft((lambda: None, _DRAG_CLICK_GAP_MS))
+
+        def click():
+            QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, pa)
+            builtins._poppet_drag_clicked = time.monotonic()
+
+        queue.appendleft((check, 0))
+        queue.appendleft((click, 150))
+
+    def press_and_drag(pa, pb):
+        def press():
+            QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, pa)
+            button["down"], button["at"] = True, pb
+
+        def release():
+            QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, pb)
+            button["down"] = False
+
+        moves = [(lambda: QTest.mouseMove(win, pa), 30), (press, 80)]
+        for i in range(1, steps + 1):
+            t = i / steps
+            p = QPoint(round(pa.x() + (pb.x() - pa.x()) * t), round(pa.y() + (pb.y() - pa.y()) * t))
+            moves.append((lambda p=p: QTest.mouseMove(win, p), 25))
+        moves.append((release, 300))
+        queue.extendleft(reversed(moves))
+
+    def plan():
+        # Keep this click apart from the last one (an earlier pass of the same move, say):
+        # see _DRAG_CLICK_GAP_MS.
+        since = (time.monotonic() - getattr(builtins, "_poppet_drag_clicked", 0.0)) * 1000.0
+        if since < _DRAG_CLICK_GAP_MS:
+            queue.append((lambda: None, int(_DRAG_CLICK_GAP_MS - since)))
+        queue.append((drag_from_next_view, 150))  # 150 ms: let the viewport take the camera
+
+    plan()
+    QTimer.singleShot(0, run)
+    return {"started": True, "known_controller": _drag_known_id(name, object_id)}
+
+
+def _d_autoposing_drag_status(params, scene):
+    """The running or last drag: ``done``, ``error``, where the point started and ended."""
+    state = _drag_state()
+    if state is None:
+        return {"done": True, "error": "no drag has been started"}
+    return {k: v for k, v in state.items()}
+
+
+def _d_window_state(params, scene):
+    """Cascadeur's window state. A drag needs it on screen, not active or in front."""
+    return _drag_window_state(_drag_main_window())
+
+
+_HANDLERS.update(
+    {
+        "autoposing_drag_start": _d_autoposing_drag_start,
+        "autoposing_select": _d_autoposing_select,
+        "autoposing_drag_status": _d_autoposing_drag_status,
+        "window_state": _d_window_state,
+    }
+)

@@ -215,7 +215,16 @@ def test_physics_pass_reports_an_action_cascadeur_does_not_know(fake, monkeypatc
     monkeypatch.setattr(pt, "_call", cascadeur)
     result = pt.physics_pass(["pelvis_MainPoint"], 0, 4, timeout_sec=2)
     assert result["counts_as_physics_pass"] is False
-    assert set(result["steps_not_run"]) == {"autophysics_snap", "collision_cleaning"}
+    assert set(result["steps_not_run"]) == {
+        "autophysics_on",
+        "autophysics_snap",
+        "collision_cleaning",
+    }
+    # An unknown toggle is not toggled a second time.
+    switches = [
+        c for c in fake.calls if c[0] == "call_action" and "Switch" in c[1].get("action_id", "")
+    ]
+    assert len(switches) <= 1
 
 
 def test_physics_pass_rejects_unknown_step(fake):
@@ -255,7 +264,7 @@ class _PreflightConn:
         return {"pong": True, "has_scene": True}
 
 
-def test_preflight_warns_about_expired_login_without_blocking(monkeypatch, tmp_path):
+def test_preflight_is_ready_signed_out_and_warns(monkeypatch, tmp_path):
     log = tmp_path / "cascadeur_log.log"
     log.write_text(
         "2026-12-02 Program version: 2026.2.3 abc\nok\n[auth] invalid or expired JSON Web Token\n"
@@ -263,9 +272,9 @@ def test_preflight_warns_about_expired_login_without_blocking(monkeypatch, tmp_p
     monkeypatch.setattr(pt, "CASCADEUR_LOG", log)
     monkeypatch.setattr(pt, "_connection", lambda: _PreflightConn())
     report = pt.cascadeur_preflight()
-    assert report["ready"] is True
-    assert report["problems"] == []
-    assert any("login" in w for w in report["warnings"])
+    assert report["ready"] is True and report["problems"] == []
+    assert report["signed_in"] is False
+    assert any("unbake_take" in w for w in report["warnings"])
     assert report["cascadeur_version"] == "2026.2.3"
 
 
@@ -534,5 +543,308 @@ def test_physics_pass_without_autophysics_on_is_not_a_full_pass(fake, monkeypatc
         return original(command, **params)
 
     monkeypatch.setattr(pt, "_call", cascadeur)
-    result = pt.physics_pass(["pelvis_MainPoint"], 0, 4, timeout_sec=2)
+    result = pt.physics_pass(
+        ["pelvis_MainPoint"], 0, 4, steps=["autophysics_snap", "collision_cleaning"], timeout_sec=2
+    )
     assert result["counts_as_physics_pass"] is False
+
+
+def _physics_log(fake, monkeypatch, tmp_path, script):
+    """A fake Cascadeur whose log answers each action with the next line ``script`` gives."""
+    log = tmp_path / "cascadeur_log.log"
+    log.write_text("")
+    monkeypatch.setattr(pt, "CASCADEUR_LOG", log)
+    original = fake.__call__
+    actions = []
+
+    def cascadeur(command, **params):
+        if command == "call_action":
+            actions.append(params["action_id"])
+            with log.open("a") as f:
+                f.write(script(params["action_id"], actions))
+            fake.calls.append((command, params))
+            return {"ok": True}
+        if command == "dialog_answer":
+            return {"pressed": 1}
+        if command == "dialogs_list":
+            return {"dialogs": []}
+        if command == "keys_report":
+            return {"key_frames": [0, 4]}
+        if command == "scene_timing":
+            return {"frames": 5}
+        return original(command, **params)
+
+    monkeypatch.setattr(pt, "_call", cascadeur)
+    return actions
+
+
+SWITCH = "AutoPhysicsTool.Switch Auto Physics"
+SNAP = "AutoPhysicsTool.Snap to Auto Physics"
+
+
+def test_default_physics_pass_is_a_full_pass(fake, monkeypatch, tmp_path):
+    def script(action, actions):
+        return {
+            SWITCH: "Autophysics core finished\n",
+            SNAP: "Command: Snap to autophysics\n",
+            "View.FixCollisions": "Collision cleaning completed from 0 to 4 frames\n",
+        }[action]
+
+    _physics_log(fake, monkeypatch, tmp_path, script)
+    result = pt.physics_pass(["pelvis_MainPoint"], 0, 4, timeout_sec=3)
+    assert [e["step"] for e in result["steps"]] == [
+        "autophysics_on",
+        "autophysics_snap",
+        "collision_cleaning",
+    ]
+    assert result["steps"][0]["toggles"] == 1
+    assert result["counts_as_physics_pass"] is True
+
+
+def test_autophysics_already_on_is_toggled_back_on(fake, monkeypatch, tmp_path):
+    def script(action, actions):
+        if action == SWITCH:
+            # The first toggle switches it off (no solve), the second back on.
+            return "" if actions.count(SWITCH) == 1 else "Autophysics core finished\n"
+        return {
+            SNAP: "Command: Snap to autophysics\n",
+            "View.FixCollisions": "Collision cleaning completed from 0 to 4 frames\n",
+        }[action]
+
+    actions = _physics_log(fake, monkeypatch, tmp_path, script)
+    result = pt.physics_pass(["pelvis_MainPoint"], 0, 4, timeout_sec=1)
+    on = result["steps"][0]
+    assert on["toggles"] == 2 and on["solver_finished"] is True and on["ran"] is True
+    assert "already on" in on["note"]
+    assert actions.count(SWITCH) == 2
+    assert result["counts_as_physics_pass"] is True
+
+
+def test_snap_with_autophysics_off_switches_it_on_and_snaps_again(fake, monkeypatch, tmp_path):
+    def script(action, actions):
+        if action == SNAP:
+            if SWITCH not in actions:
+                return "[Error] No working Autophysics\n"
+            return "Command: Snap to autophysics\n"
+        return {
+            SWITCH: "Autophysics core finished\n",
+            "View.FixCollisions": "Collision cleaning completed from 0 to 4 frames\n",
+        }[action]
+
+    actions = _physics_log(fake, monkeypatch, tmp_path, script)
+    result = pt.physics_pass(
+        ["pelvis_MainPoint"], 0, 4, steps=["autophysics_snap", "collision_cleaning"], timeout_sec=3
+    )
+    snap = result["steps"][0]
+    assert "No working Autophysics" in snap["recovered"]
+    assert snap["ran"] is True
+    assert actions == [SNAP, SWITCH, SNAP, "View.FixCollisions"]
+    assert result["counts_as_physics_pass"] is True
+
+
+def test_add_box_obstacle_reports_an_unregistered_collision_action(fake, tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    log = tmp_path / "cascadeur_log.log"
+    log.write_text("")
+    monkeypatch.setattr(pt, "CASCADEUR_LOG", log)
+    original = fake.__call__
+
+    def cascadeur(command, **params):
+        if command == "call_action":
+            with log.open("a") as f:
+                f.write("Action manager does not contain id: " + params["action_id"] + "\n")
+        return original(command, **params)
+
+    monkeypatch.setattr(pt, "_call", cascadeur)
+    result = pt.add_box_obstacle([-80, 0, 0], [80, 88, 45], name="Vault Box")
+    assert result["kinematic_collision"].startswith("not added")
+
+
+def test_ledger_key_follows_the_pinned_tab(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from poppet_mcp import pass_ledger
+    from poppet_mcp import server as srv
+
+    conn = MagicMock(name="conn")
+    conn.request = MagicMock(return_value={"repr": "'C:\\\\Temp\\\\take.casc'"})
+    monkeypatch.setattr(srv, "_connection", lambda: conn)
+    monkeypatch.setattr(pt, "_target_scene", "take.casc")
+    monkeypatch.setattr(pass_ledger, "enabled", lambda: True)
+    assert pt.scene_key() == "C:/Temp/take.casc"
+    code = conn.request.call_args.args[1]["code"]
+    assert "_name = 'take.casc'" in code and "get_path_name" in code
+    assert srv.current_scene_name("take.casc") == pt.scene_key()
+
+
+def test_preflight_warns_when_an_older_cascadeur_is_running(monkeypatch, tmp_path):
+    monkeypatch.setattr(pt, "CASCADEUR_LOG", tmp_path / "none.log")
+
+    class Conn:
+        url = "http://127.0.0.1:8766"
+        version = "2026.2.3"
+
+        def health(self):
+            return {"ok": True}
+
+        def request(self, command, params):
+            return {"pong": True, "has_scene": True, "cascadeur_version": self.version}
+
+    conn = Conn()
+    monkeypatch.setattr(pt, "_connection", lambda: conn)
+    report = pt.cascadeur_preflight()
+    assert report["ready"] is True and report["cascadeur_version"] == "2026.2.3"
+    assert any("2026.2.3 is running" in w and "2026.3" in w for w in report["warnings"])
+    conn.version = "2026.3.0"
+    assert not any("is running" in w for w in pt.cascadeur_preflight()["warnings"])
+
+
+def test_version_tuple_reads_cascadeurs_forms():
+    assert pt.version_tuple("2026.2.3.0.16863") == (2026, 2, 3, 0, 16863)
+    assert pt.version_tuple("v2026.3") == (2026, 3)
+    assert pt.version_tuple("dev") is None and pt.version_tuple(None) is None
+
+
+def test_cascys_rest_pose_ships():
+    # Captured live from the untouched Cascy sample, so a scene that already has keys on
+    # frame 0 can still be posed: block_poses(rest_file="cascy").
+    rig, source = pt._rig(rest_file="cascy")
+    assert source == "file:cascy" and rig.naming == "cascadeur"
+    assert round(rig.ankle_height, 2) == 11.72 and round(rig.hip_height, 2) == 95.63
+    pose = rig.solve(rig.rest_pose())
+    assert pose["foot_MainPoint_l"] == [19.607, 11.72, -7.912]
+
+
+def test_lint_reads_a_walk_in_place_against_its_glide():
+    # Live: a sealed agent blocked a walk on the spot, lint_take said its planted feet slide
+    # 42 cm (the treadmill glide itself), and it had to work out that the check was wrong.
+    from poppet_mcp.motion_checks import lint_tracks
+
+    frames = list(range(19))
+    glide = [[13.0, 11.7 + (2.8 if f in (0, 18) else 0.0), 28.0 - 42.0 * f / 18] for f in frames]
+    tracks = {"pelvis_MainPoint": [[0.0, 94.0, 0.0]] * 19, "foot_MainPoint_l": glide}
+    args = (frames, {"foot_MainPoint_l": [[0, 18]]}, "pelvis_MainPoint", 1.0889)
+    standing = [p for p in lint_tracks(tracks, *args) if "why" in p]
+    assert standing[0]["drift_cm"] == 42.0 and "in_place=True" in standing[0]["why"]
+    assert not [p for p in lint_tracks(tracks, *args, in_place=True) if "why" in p]
+    # a foot that is held and then snapped back does stray from the glide
+    held = [[13.0, 11.7, 28.0 if f < 12 else 28.0 - 42.0 * (f - 11) / 7] for f in frames]
+    tracks["foot_MainPoint_l"] = held
+    slips = [p for p in lint_tracks(tracks, *args, in_place=True) if "why" in p]
+    assert slips and slips[0]["drift_cm"] > 20 and "steady glide" in slips[0]["why"]
+
+
+def test_lint_in_place_measures_an_ankle_contact_at_its_heel():
+    # Live at the tutorial's pace: ankles keyed exactly on the glide, yet the heel skated
+    # while the foot rolled flat. The ankle is never what touches the floor.
+    from poppet_mcp.motion_checks import heel_stand_ins, lint_tracks
+
+    frames = list(range(13))
+    heel = [[13.0, 2.4, 20.0 - 4.0 * f] for f in frames]  # rides the floor at one speed
+    # The ankle travels over the heel as the foot rolls flat: 5 cm behind it at the strike.
+    ankle = [[13.0, 11.7, 23.0 - 5.0 * max(0, 3 - f) / 3 - 4.0 * f] for f in frames]
+    tracks = {
+        "pelvis_MainPoint": [[0.0, 94.0, 0.0]] * 13,
+        "foot_MainPoint_l": ankle,
+        "foot_Self0Point_l": heel,
+    }
+    contacts = {"foot_MainPoint_l": [[0, 12]], "toe_MainPoint_l": [[3, 12]]}
+    heels = heel_stand_ins(contacts, set(tracks))
+    assert heels == {"foot_MainPoint_l": "foot_Self0Point_l"}
+    assert heel_stand_ins(contacts, {"foot_MainPoint_l"}) == {}  # a rig without heel points
+    args = (frames, contacts, "pelvis_MainPoint", 1.0889)
+    at_ankle = [p for p in lint_tracks(tracks, *args, in_place=True) if "why" in p]
+    assert at_ankle and at_ankle[0]["drift_cm"] > 2
+    assert not [
+        p for p in lint_tracks(tracks, *args, in_place=True, measured_at=heels) if "why" in p
+    ]
+    # and a heel that skates is named as such
+    tracks["foot_Self0Point_l"] = [
+        [13.0, 2.4, 20.0 - 4.0 * f - (3.0 if f < 3 else 0)] for f in frames
+    ]
+    skate = [p for p in lint_tracks(tracks, *args, in_place=True, measured_at=heels) if "why" in p]
+    assert skate and "measured at its heel, foot_Self0Point_l" in skate[0]["why"]
+    # standing still is still checked on the point that was named
+    assert lint_tracks(tracks, *args, measured_at=heels)[0]["point"] == "foot_MainPoint_l"
+
+
+def test_lint_take_reads_the_clip_and_the_contacts_from_the_scene(monkeypatch):
+    # A sealed agent called lint_take with the contacts block_walk_cycle had just set; with
+    # no arguments it now reads them back.
+    from poppet_mcp import motion_checks as mc
+
+    calls = []
+
+    def fake(command, **params):
+        calls.append((command, params))
+        return {
+            "scene_timing": {"frames": 33, "gravity_per_frame": 1.0889},
+            "objects_list": {
+                "objects": [{"name": n} for n in ("foot_MainPoint_l", "toe_MainPoint_l")]
+            },
+            "fulcrum_spans_get": {"spans": {"foot_MainPoint_l": [[0, 12]], "toe_MainPoint_l": []}},
+        }[command]
+
+    def sample(names, a, b, step):
+        return {n: [[0.0, 94.0 if "pelvis" in n else 10.0, 0.0]] * (b - a + 1) for n in names}
+
+    monkeypatch.setattr(mc, "_scall", fake)
+    monkeypatch.setattr(mc, "_sample", sample)
+    out = mc.lint_take()
+    assert out["contacts_read_from_scene"] == {"foot_MainPoint_l": [[0, 12]]}
+    assert out["clip_frames"] == 33 and out["passed"]
+    assert ("fulcrum_spans_get", {"points": ["foot_MainPoint_l", "toe_MainPoint_l"]}) in calls
+
+    monkeypatch.setattr(
+        mc,
+        "_scall",
+        lambda command, **p: {"fulcrum_spans_get": {"spans": {"foot_MainPoint_l": []}}}.get(
+            command, fake(command, **p)
+        ),
+    )
+    with pytest.raises(ValueError, match="setup_contacts"):
+        mc.lint_take()
+
+
+def test_lint_take_tells_a_walk_on_the_spot_from_one_that_travels(monkeypatch):
+    # Live E19/E20 (2026-12-02): lint_take() with no arguments read in_place as False and
+    # flagged the treadmill glide of every planted foot as 42 to 75 cm of sliding.
+    from poppet_mcp import motion_checks as mc
+
+    spans = {"foot_MainPoint_l": [[0, 17]], "foot_MainPoint_r": [[15, 32]]}
+
+    def track(name, f, on_the_spot):
+        if "pelvis" in name:
+            return [0.0, 94.0, 0.0 if on_the_spot else 4.3 * f]
+        if "Self0" in name:  # the heel, 3 cm behind the ankle
+            return track(name.replace("Self0Point", "MainPoint"), f, on_the_spot)[:2] + [
+                track(name.replace("Self0Point", "MainPoint"), f, on_the_spot)[2] - 3.0
+            ]
+        a, b = spans[name.replace("Self0Point", "MainPoint")][0]
+        g = min(max(f, a), b) - a
+        start = 30.0 if name.endswith("_l") else 25.0
+        if on_the_spot:
+            return [10.0, 10.0, start - 4.3 * g]  # glides back with the floor
+        return [10.0, 10.0, start + (0 if name.endswith("_l") else 70.0)]  # held still
+
+    for on_the_spot in (True, False):
+        names = ["foot_MainPoint_l", "foot_MainPoint_r", "foot_Self0Point_l", "foot_Self0Point_r"]
+
+        def fake(command, **params):
+            return {
+                "scene_timing": {"frames": 33, "gravity_per_frame": 1.0889},
+                "objects_list": {"objects": [{"name": n} for n in names]},
+                "fulcrum_spans_get": {"spans": spans},
+            }[command]
+
+        def sample(objs, a, b, step, on_the_spot=on_the_spot):
+            return {n: [track(n, f, on_the_spot) for f in range(a, b + 1)] for n in objs}
+
+        monkeypatch.setattr(mc, "_scall", fake)
+        monkeypatch.setattr(mc, "_sample", sample)
+        out = mc.lint_take()
+        assert out["in_place_detected"] is on_the_spot
+        assert out["passed"], out["problems"]
+        if on_the_spot:  # said outright, the old reading still applies
+            assert not mc.lint_take(in_place=False)["passed"]
+        assert "in_place_detected" not in mc.lint_take(in_place=on_the_spot)

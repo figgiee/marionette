@@ -141,8 +141,9 @@ def _visible_tab_only(tool: str) -> None:
     """These tools run in-app code on the visible tab; refuse when another scene is pinned."""
     pinned = pt._target_scene
     if pinned:
-        tab = _call("scene_info").get("current_tab") or ""
-        if not tab.startswith(pinned):
+        info = _call("scene_info")
+        tab = info.get("current_tab") or ""
+        if not pt.pin_is_visible(info):
             raise RuntimeError(
                 f"{tool} acts on the visible tab {tab!r}, but {pinned!r} is pinned with use_scene. "
                 "Switch to that tab or call use_scene(None)."
@@ -436,6 +437,10 @@ def unbake_take(
     feet, weapon) bends away from its neighbours by more than the threshold. Cascadeur
     never adds keys inside short spans, so without this a fast swing is cut straight and
     the hands can miss the original path by tens of centimetres at the hit frame.
+
+    Needs a Cascadeur sign-in: Animation Unbaking calls Cascadeur's account server, and
+    signed out it does nothing (``cascadeur_preflight`` says ``signed_in``). Signed out,
+    keep the baked take, or thin it by hand: keep the key poses and delete the rest.
 
     Acts on the visible tab. Run it on a saved copy: it replaces the take's keys. The
     reply gives keys before and after, the kept key frames, the interpolation counts,

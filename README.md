@@ -7,7 +7,7 @@
 [![Version 1.1.1](https://img.shields.io/badge/version-1.1.1-green.svg)](CHANGELOG.md)
 
 Model Context Protocol server for [Cascadeur](https://cascadeur.com/) **2026.2.3+**.
-cascadeur-mcp gives Claude (or any MCP client) **45 typed tools** for character animation —
+cascadeur-mcp gives Claude (or any MCP client) **94 typed tools**, grouped into toolsets, for character animation —
 scene/rig inspection, sparse keyframes, AutoPosing, AutoPhysics, telemetry, layers,
 scene I/O, FBX, viewport capture, escape hatches — and drives Cascadeur through the
 **built-in MCP script server that ships with Cascadeur 2026.2**.
@@ -96,6 +96,67 @@ whenever Cascadeur launches. Restart Cascadeur once after installing; after that
 console step is needed. Remove it with `uvx cascadeur-autostart --uninstall`.
 The core integration stays install-free — the add-on is purely optional convenience.
 
+## The brain: guide, API search and toolsets
+
+The tools are the hands; these give the model the knowledge to use them well.
+
+- **Server instructions.** Every client gets a short onboarding manual in the MCP
+  handshake: what AutoPosing, AutoPhysics and the cleanup tools do, the order to work in,
+  and the rules that keep motion from looking stiff.
+- **`cascadeur_guide(topic)`** and the `cascadeur://guide/{topic}` resources: short
+  explainers for `workflow`, `reference`, `autoposing`, `contacts` (fulcrums), `autophysics`,
+  `collision`, `ik_fk`, `timing`, `api` and `troubleshooting`, each tied to the tools that
+  act on it. Source: [`src/poppet_mcp/knowledge/`](src/poppet_mcp/knowledge/).
+- **`search_cascadeur_api(query)` → `get_cascadeur_api(name)`**: search the `.pyi` stubs
+  Cascadeur 2026.2+ ships in `resources/scripts/stubs`, and Nekki's bundled Python for real
+  usage, then read exact signatures. Reads the install on this PC, so it always matches
+  your Cascadeur version; Cascadeur does not need to be running.
+- **Reference digests.** `digest_video` turns a reference video or image folder into one
+  numbered sheet of the whole clip plus a timing chart (holds, fastest moments);
+  `digest_take` does the same for motion in the scene (supports per frame, airborne spans,
+  key pose candidates, centre of mass curve, root travel); `compare_digests` scores a take
+  against a reference. The model reads the whole move at once and plans it before keying.
+- **Toolsets.** The model starts with the ~35 `core` tools (the animation loop) instead
+  of all 94. `list_toolsets` shows the rest (`blocking`, `physics`, `takes`, `layers`,
+  `selection`, `scene`, `review`, `unreal`, `raw`) and `enable_toolset(name)` turns a set
+  on mid-session. Set `CASCADEUR_MCP_TOOLSETS=all` to get every tool from the start.
+
+## The tutorial benchmark
+
+`cascadeur-bench` measures what matters: can the AI, through this server, get the
+result a person gets by following Cascadeur's own tutorials? Each task in
+[`src/poppet_mcp/bench/tasks/`](src/poppet_mcp/bench/tasks/) is one official tutorial.
+The tutorial's finished animation is the bar.
+
+```text
+cascadeur-bench list                  # tasks, and what is still TODO in each
+cascadeur-bench prepare walk_cycle    # download the tutorial, cut + digest its clips
+cascadeur-bench run walk_cycle        # headless Claude animates a copy of the scene, then score
+cascadeur-bench judge walk_cycle --run-dir <run>   # vision review against the rubric
+```
+
+`cascadeur-bench parity` runs smaller checks, one capability at a time, each taken from a
+tutorial step a person does by hand (T1 reach, T2 crouch, T3 grounded physics, T4 jump
+arc, T5 two-pose in-between, T6 penetration cleaning, T7 unbaking, T8 video mocap). Each
+has a pass bar in centimetres and runs on its own copy of the Cascy sample; `--only T3 T4`
+picks some. Results go to `parity.json` in the run folder. T7 and T8 need a Cascadeur
+sign-in, which is optional, so signed out they are skipped and don't count.
+
+A run is scored on four things:
+
+- **Hard checks:** no floor penetration, no sliding feet, no held STEP jumps, no pops, a
+  full physics pass, and a closed loop for cycles.
+- **The reference match:** `compare_digests` against the tutorial's result (timing,
+  supports, key poses, CoM range).
+- **A side-by-side sheet:** the tutorial's frames on top, the AI's below.
+- **What the agent did:** its tool calls, the guides it read, its errors and its cost.
+
+Everything lands in `%LOCALAPPDATA%\poppet\bench\runs\<date>\<task>-<time>\` (`report.md`,
+`scores.json`, `side_by_side.png`, `transcript.jsonl`). `POPPET_BENCH_DIR` moves it: point it
+under `%TEMP%` when the shell is sandboxed, because Cascadeur must be able to open the run's
+scene, and a sandbox can hide files written under `%LOCALAPPDATA%`. Needs Cascadeur open, `ffmpeg`, the
+`claude` CLI, and `yt-dlp` for `prepare`.
+
 ## Architecture
 
 ```
@@ -122,12 +183,14 @@ an upgraded cascadeur-mcp re-bootstraps automatically instead of using stale han
 | `POPPET_URL` | auto-discovered, else `http://127.0.0.1:8765` | Script server base URL. |
 | `POPPET_TIMEOUT` | `35` | Seconds the MCP server waits for a tool response (must stay above Cascadeur's ~30 s cap). |
 | `POPPET_SERVER_PORT` | `8765` | Preferred port the **bootstrap** tries first; it walks upward if taken. |
+| `CASCADEUR_MCP_TOOLSETS` | `core` | Toolsets on at start, comma-separated, or `all` for every tool (alias `POPPET_TOOLSETS`). |
+| `CASCADEUR_DIR` | auto-detected | The Cascadeur install whose stubs and scripts `search_cascadeur_api` reads. |
 
 The `POPPET_*` env names and the `poppet-mcp` / `poppet-bootstrap` console scripts
 are kept as compatibility aliases (the project shipped as *poppet* before this
 release); the Python package is still `poppet_mcp`.
 
-## Tools (46)
+## Tools
 
 `run_autophysics` requests the native **Snap to Auto Physics** action. It returns
 `status="requested"`, `completion_verified=false` and `converged=null`; inspect

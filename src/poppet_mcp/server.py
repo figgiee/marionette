@@ -12,6 +12,8 @@ it as a private module. See ``docs/architecture.md`` for the full story.
 Environment:
   POPPET_URL      default http://127.0.0.1:8765
   POPPET_TIMEOUT  default 35 seconds (the script server caps a call at ~30s)
+  CASCADEUR_MCP_TOOLSETS  default "core"; comma-separated toolsets or "all"
+  CASCADEUR_DIR   the Cascadeur install, for search_cascadeur_api (auto-detected)
 """
 
 from __future__ import annotations
@@ -25,9 +27,10 @@ from pydantic import Field
 
 from poppet_mcp import __version__, pass_ledger
 from poppet_mcp.cascadeur_connection import CascadeurConnection
+from poppet_mcp.instructions import INSTRUCTIONS
 from poppet_mcp.runtime import runtime_version
 
-mcp = FastMCP("cascadeur-mcp")
+mcp = FastMCP("cascadeur-mcp", instructions=INSTRUCTIONS)
 # Report the real package version in the MCP handshake when the SDK allows it.
 try:  # pragma: no cover - depends on the installed MCP SDK internals
     mcp._mcp_server.version = __version__
@@ -77,6 +80,12 @@ READ_ONLY_COMMANDS = frozenset(
         "frame_set",
         "viewport_set",
         "dialog_answer",
+        # The drag runs on timers after its start command returns: an autosave must not
+        # land in the middle of it. drag_controller saves when the drag is over.
+        "autoposing_drag_start",
+        "autoposing_drag_status",
+        "window_state",
+        "autoposing_select",
     }
 )
 
@@ -90,8 +99,25 @@ _saved = []
 for _i, _s in enumerate(_sm.scenes()):
     _p = _s.get_path_name() or ''
     if not _p.lower().endswith('.casc'):
-        os.makedirs(_dir, exist_ok=True)
-        _p = os.path.join(_dir, time.strftime('untitled-%Y%m%d-%H%M%S') + '-' + str(_i) + '.casc')
+        try:
+            # An empty tab nobody has saved (Cascadeur's start scene) has nothing to lose:
+            # saving it would only rename the user's tab and leave a file behind.
+            if not len(_s.domain_scene().model_viewer().get_objects()):
+                continue
+        except Exception:
+            pass
+        # One folder per day, and the tab's own name in the file name, so an autosave can
+        # be found again: poppet-autosave/2026-12-02/unsaved-scene-1-0005.casc
+        _tab = ''.join(c.lower() if c.isalnum() else '-' for c in (_s.name() or 'scene'))
+        _tab = '-'.join(w for w in _tab.split('-') if w) or 'scene'
+        _day = os.path.join(_dir, time.strftime('%Y-%m-%d'))
+        os.makedirs(_day, exist_ok=True)
+        _base = 'unsaved-' + _tab + time.strftime('-%H%M')
+        _p = os.path.join(_day, _base + '.casc')
+        _n = 2
+        while os.path.exists(_p):
+            _p = os.path.join(_day, _base + '-' + str(_n) + '.casc')
+            _n += 1
     elif os.path.exists(_p) and not os.access(_p, os.W_OK):
         # A read-only base scene or a stock sample: never overwrite it, and never leave
         # Cascadeur's half-written temp copy next to it.
@@ -104,18 +130,105 @@ for _i, _s in enumerate(_sm.scenes()):
 result = _saved
 """
 
-_CLOSE_TABS_CODE = """
+_TABS_CODE = """
+import csc, json
+_app = csc.app.get_application()
+_cur = _app.current_scene()
+print(json.dumps({
+    'visible': _cur.name() if _cur is not None else None,
+    'tabs': [[_s.name(), _s.get_path_name() or ''] for _s in _app.get_scene_manager().scenes()],
+}))
+"""
+
+_SHOW_TAB_CODE = """
 import csc
 _sm = csc.app.get_application().get_scene_manager()
-_cur = csc.app.get_application().current_scene()
-_keep = _cur.name() if _cur is not None else None
-_closed = []
-for _s in list(_sm.scenes()):
-    if _s.name() != _keep:
-        _closed.append(_s.name())
-        _sm.remove_application_scene(_s)
-result = (_closed, _keep)
+for _s in _sm.scenes():
+    if _s.name() == {name!r}:
+        _sm.set_current_scene(_s)
+        break
 """
+
+# remove_application_scene crashed Cascadeur 2026.2.3 three times in one night (access
+# violation in Qt6Core.dll), for the visible tab and for a hidden one. So tabs are closed
+# from a script only when POPPET_CLOSE_TABS=1, one per call, and never the visible one.
+_CLOSE_ONE_TAB_CODE = """
+import csc, json
+_app = csc.app.get_application()
+_sm = _app.get_scene_manager()
+_cur = _app.current_scene()
+_visible = _cur.name() if _cur is not None else None
+_done = False
+if _visible != {name!r}:
+    for _s in list(_sm.scenes()):
+        if _s.name() == {name!r}:
+            _sm.remove_application_scene(_s)
+            _done = True
+            break
+print(json.dumps({{'closed': _done, 'visible': _visible}}))
+"""
+
+ONLY_TAB = (
+    "it is the only tab, and closing the tab that is on screen from a script crashes Cascadeur"
+)
+CLOSING_OFF = (
+    "closing tabs from a script is off because it crashed Cascadeur 2026.2.3. Close spare "
+    "tabs by hand, or set POPPET_CLOSE_TABS=1 to let scripts close them"
+)
+
+
+def tab_closing_enabled() -> bool:
+    return os.environ.get("POPPET_CLOSE_TABS", "0") in ("1", "true", "on")
+
+
+def _exec_json(code: str) -> dict:
+    """Run ``code`` in Cascadeur and read the one JSON line it prints."""
+    import json
+
+    out = _connection().request("exec_csc", {"code": code})
+    text = (out.get("stdout") or "").strip() if isinstance(out, dict) else ""
+    try:
+        return json.loads(text.splitlines()[-1]) if text else {}
+    except ValueError:
+        return {}
+
+
+def open_tabs() -> dict:
+    """``{"visible": name, "tabs": [[name, path], ...]}`` for the open scenes."""
+    got = _exec_json(_TABS_CODE)
+    return {"visible": got.get("visible"), "tabs": [list(t) for t in got.get("tabs") or []]}
+
+
+def close_tab(name: str | None = None, path: str | None = None, show: str | None = None) -> dict:
+    """Close one tab, found by name or by file, without ever removing the visible tab.
+
+    When the tab is the one on screen, another tab is shown first (``show`` when it is open,
+    else the first other tab) and the removal runs as a separate call. The only open tab
+    is left alone.
+    """
+    if not tab_closing_enabled():
+        return {"closed": False, "why": CLOSING_OFF}
+    state = open_tabs()
+    want = os.path.normcase(os.path.abspath(path)) if path else None
+    target = None
+    for tab, tab_path in state["tabs"]:
+        same_file = bool(want and tab_path) and os.path.normcase(os.path.abspath(tab_path)) == want
+        if tab == name or same_file:
+            target = tab
+            break
+    if target is None:
+        return {"closed": False, "why": "no such tab is open"}
+    if state["visible"] == target:
+        others = [tab for tab, _ in state["tabs"] if tab != target]
+        if not others:
+            return {"closed": False, "tab": target, "why": ONLY_TAB}
+        shown = show if show in others else others[0]
+        _connection().request("exec_csc", {"code": _SHOW_TAB_CODE.format(name=shown)})
+    done = _exec_json(_CLOSE_ONE_TAB_CODE.format(name=target))
+    result = {"closed": bool(done.get("closed")), "tab": target, "visible": done.get("visible")}
+    if not result["closed"]:
+        result["why"] = "it is still the visible tab, so it was left open"
+    return result
 
 
 def _autosave_folder() -> str:
@@ -145,11 +258,14 @@ def _call(command: str, **params: Any) -> Any:
 
     Any command that can change a scene is followed by an autosave of every open
     scene (``POPPET_AUTOSAVE=0`` turns it off), so Cascadeur can be closed at any
-    time without a save prompt.
+    time without a save prompt. A tool that sends several commands in a row passes
+    ``_save=False`` on all but the last (each save writes every open tab), and saves
+    once itself when it is done.
     """
     ledger_edit = params.pop("_ledger_edit", True)
+    save = params.pop("_save", True)
     result = _connection().request(command, params)
-    if command not in READ_ONLY_COMMANDS and autosave_enabled():
+    if save and command not in READ_ONLY_COMMANDS and autosave_enabled():
         _autosave()
     if ledger_edit and pass_ledger.enabled() and command in pass_ledger.EDIT_COMMANDS:
         try:
@@ -166,11 +282,17 @@ def _key_from_repr(out: Any) -> str | None:
     return None
 
 
-def current_scene_name() -> str | None:
-    """The pass ledger's key for the visible tab: its file path, or its name when unsaved.
+def current_scene_name(scene_name: str | None = None) -> str | None:
+    """The pass ledger's key for a tab: its file path, or its name when unsaved.
 
-    A path keeps two files of the same name in different folders apart.
+    ``scene_name`` picks an open tab by name (exact, else unique prefix, as ``use_scene``
+    does); ``None`` means the visible tab. Every ledger read and write goes through here,
+    so a step recorded against a pinned tab and an edit recorded against the same tab
+    while it is visible land on one key. A path keeps two files of the same name in
+    different folders apart.
     """
+    if scene_name:
+        return ledger_key(scene_name)
     key = _key_from_repr(_connection().request("exec_csc", {"code": _SCENE_KEY_CODE}))
     if key:
         return key
@@ -178,13 +300,18 @@ def current_scene_name() -> str | None:
     return info.get("scene_name") if isinstance(info, dict) else None
 
 
+def pinned_scene() -> str | None:
+    """The tab ``use_scene`` pinned, if any (it lives in pipeline_tools, which imports this)."""
+    return pipeline_tools._target_scene
+
+
 def ledger_key(scene_name: str | None = None) -> str | None:
     """The pass ledger's key for the tab named ``scene_name``, or for the visible tab.
 
     Every ledger entry must use the same key for the same scene. A tab pinned with
-    ``use_scene`` is known by its tab name, while the export gate looks the visible tab
-    up by its file path; resolving the name to the path here keeps both on one entry
-    (on 2026-12-03 they split, and a finished pass could never be exported).
+    ``use_scene`` is known by its tab name or file path, while the export gate looks the
+    visible tab up by its file path; resolving the name to the path here keeps both on one
+    entry (on 2026-12-03 they split, and a finished pass could never be exported).
     """
     if not scene_name:
         return current_scene_name()
@@ -201,14 +328,18 @@ _cur = csc.app.get_application().current_scene()
 result = (_cur.get_path_name() or _cur.name()) if _cur is not None else None
 """
 
-# An exact tab name first, then a unique prefix: the in-app scene lookup accepts both.
+# A tab by its file path, else its exact name, else a unique prefix of its name.
 _SCENE_PATH_CODE = """
 import csc
-_all = list(csc.app.get_application().get_scene_manager().scenes())
-_hit = [s for s in _all if s.name() == {name!r}]
-if not _hit:
-    _hit = [s for s in _all if s.name().startswith({name!r})]
-result = (_hit[0].get_path_name() or _hit[0].name()) if len(_hit) == 1 else None
+_name = {name!r}
+_views = list(csc.app.get_application().get_scene_manager().scenes())
+_p = _name.replace(chr(92), "/").lower()
+_m = (
+    [v for v in _views if (v.get_path_name() or "").replace(chr(92), "/").lower() == _p]
+    or [v for v in _views if v.name() == _name]
+    or [v for v in _views if v.name().startswith(_name)]
+)
+result = (_m[0].get_path_name() or _m[0].name()) if len(_m) == 1 else None
 """
 
 
@@ -314,8 +445,14 @@ def sample_motion(
 
 @mcp.tool()
 def get_scene_info() -> dict:
-    """Get scene summary: name, frame range, current frame, object and layer counts."""
-    return _call("scene_info")
+    """Get scene summary: name, frame range, current frame, object and layer counts.
+
+    With a scene pinned by ``use_scene`` the summary is of the pinned scene
+    (``scene_name``, ``scene_path``); ``current_tab`` and ``current_tab_path`` are the tab
+    on screen, which can be another one.
+    """
+    pin = pinned_scene()
+    return _call("scene_info", scene_name=pin) if pin else _call("scene_info")
 
 
 @mcp.tool()
@@ -379,6 +516,7 @@ def execute_csc_code(code: str) -> dict:
     """Execute Python in Cascadeur's embedded interpreter (typed escape hatch).
 
     Runs through cascadeur-mcp's in-app runtime, so ``csc`` and ``scene`` are available.
+    Nothing else is imported for you: ``import json``, ``math`` and the rest yourself.
     Returns ``repr`` (the expression value, or a ``result`` variable your statements
     set) and ``stdout`` (everything printed, last 20 000 characters). Errors come
     back with the in-app traceback. Prefer ``run_script``
@@ -484,13 +622,15 @@ def bake_range(layer_id: str, frame_start: int, frame_end: int) -> dict:
 
 
 @mcp.tool()
-def read_telemetry(controller_ids: list[str], frames: list[int]) -> dict:
-    """Read position + rotation (Euler) of controllers at specific frames.
+def read_telemetry(controller_ids: list[str], frames: list[int], local: bool = True) -> dict:
+    """Read position + rotation of controllers at specific frames.
 
     The feedback half of the AutoPosing/AutoPhysics loop: read what the solver
-    produced, then correct drift or timing.
+    produced, then correct drift or timing. ``local`` reads parent-relative values;
+    point controllers have no local channel, so they fall back to world values and
+    ``spaces`` says which each object used. Units: cm.
     """
-    return _call("telemetry_read", controller_ids=controller_ids, frames=frames)
+    return _call("telemetry_read", controller_ids=controller_ids, frames=frames, local=local)
 
 
 @mcp.tool()
@@ -539,10 +679,12 @@ def list_object_attributes(object_name: str) -> dict:
 
 @mcp.tool()
 def run_autoposing() -> dict:
-    """Run AutoPosing on the current frame.
+    """Run the AutoPosing action on the current frame.
 
-    Resolves natural joint rotations from the active control points. Near-instant
-    per frame: set sparse milestone hips/hands/feet, then autopose.
+    Warning (checked live on 2026.2.3): this does not re-pose the body after
+    ``set_controller_position``. AutoPosing's controllers are tool objects the script API
+    cannot move, so a moved hand only bends its elbow and the rest stays put. Read
+    ``cascadeur_guide("autoposing")`` for the routes that do move the whole body.
     """
     return _call("autopose_run")
 
@@ -599,13 +741,13 @@ def export_fbx(path: str, skip_pass_reason: str | None = None) -> dict:
 
 @mcp.tool()
 def pass_status() -> dict:
-    """Which steps of the full Cascadeur pass are missing for the visible scene.
+    """Which steps of the full Cascadeur pass are missing (pinned scene, else the visible tab).
 
     Every take, and every edit of an existing or library clip, needs contacts
     (setup_contacts), AutoPhysics with collision cleaning (physics_pass) and a passing
     take_audit, each run after the last edit. The export tools refuse until then.
     """
-    return pass_ledger.status(current_scene_name())
+    return pass_ledger.status(current_scene_name(pinned_scene()))
 
 
 # ----------------------------------------------------------------------------
@@ -613,9 +755,70 @@ def pass_status() -> dict:
 # ----------------------------------------------------------------------------
 
 
+def _scene_identity() -> tuple[str | None, str | None]:
+    """The visible scene's ledger key and tab name. Never raises: a save must not fail on it."""
+    try:
+        info = _connection().request("scene_info", {})
+        tab = info.get("scene_name") if isinstance(info, dict) else None
+        return current_scene_name(), tab
+    except Exception:  # pragma: no cover - needs a live Cascadeur
+        return None, None
+
+
+def _follow_save_as(before_key: str | None, before_tab: str | None, path: str) -> dict | None:
+    """After a save under a new name, move the pin and the pass record to the new tab.
+
+    Found live 2026-12-02: a model saved its working scene as ``blocking-v01.casc`` halfway
+    through. The pin still named the old tab ("matched 0 open scenes") and the physics
+    pass was recorded under the new file while the contacts sat under the old one, so the
+    take read as never having had a full pass.
+    """
+    from pathlib import Path
+
+    new_key = str(path).replace("\\", "/")
+    new_tab = Path(path).name
+    if not before_key or before_key == new_key:
+        return None
+    moved: dict[str, Any] = {"from": before_tab or before_key, "to": new_tab}
+    try:
+        moved["pass_record_moved"] = pass_ledger.rename(before_key, new_key)
+        pin = pipeline_tools._target_scene
+        if before_tab and pin == before_tab:
+            pipeline_tools._target_scene = new_tab
+            moved["pin_moved"] = True
+        elif pin and pin.replace("\\", "/").lower() == before_key.lower():
+            pipeline_tools._target_scene = new_key  # pinned by path: follow the file
+            moved["pin_moved"] = True
+    except Exception as exc:  # pragma: no cover - bookkeeping must never fail a save
+        print(f"poppet save-as bookkeeping failed: {exc}", file=sys.stderr)
+    return moved
+
+
 @mcp.tool()
-def save_scene(path: str) -> dict:
-    """Save the current scene to a ``.casc`` file.
+def save_scene(
+    path: str | None = None,
+    project: str | None = None,
+    take: str | None = None,
+    new_version: bool = False,
+) -> dict:
+    """Save the current scene, filed under a name that says what it is.
+
+    Give ``project`` (the job: character and move, e.g. ``"cascy-walk-cycle"``) and
+    ``take`` (what this file is: ``"blocking"``, ``"after-physics"``). The scene goes to
+    ``Documents/Cascadeur/poppet-projects/<project>/<take>-v01.casc``. Saving the same take
+    again replaces its latest version; ``new_version=True`` starts ``-v02``, ``-v03``...
+    Start a new version before a risky step (physics, a re-block), so the old one is the
+    way back. Names that say nothing (``scene``, ``test``, ``untitled``) are refused.
+    The reply's ``put_files_here`` gives the matching folders for this take's renders,
+    exports and reference digests; use them instead of loose temp folders.
+
+    ``path`` saves to an exact file instead (for a location the user named). With nothing
+    given, a scene that already has a file is saved in place.
+
+    Saving under a new name renames the tab. The ``use_scene`` pin and the scene's pass
+    record (contacts, physics, audit) move to the new name with it; ``renamed_tab`` in the
+    reply says so. When a task tells you to work in one given file, call ``save_scene()``
+    with no arguments so that file keeps its name.
 
     Cascadeur writes large scenes asynchronously, so this tool waits briefly for
     the file to hit disk before returning ``exists``/``size_bytes``.
@@ -623,7 +826,42 @@ def save_scene(path: str) -> dict:
     import time
     from pathlib import Path
 
+    from poppet_mcp import naming
+
+    note = None
+    in_place = not (path or project or take)
+    if project or take:
+        if path:
+            raise ValueError("give either path, or project and take, not both")
+        if not (project and take):
+            raise ValueError("project and take go together: the job, and what this file is")
+        path = str(naming.take_path(project, take, new_version))
+    elif path:
+        note = naming.name_note(path)
+    else:
+        current = current_scene_name()
+        if not current or not current.lower().endswith(".casc"):
+            raise ValueError(
+                "this scene has no file yet: call save_scene(project=..., take=...) to file it"
+            )
+        path = current
+
+    before_key, before_tab = (None, None) if in_place else _scene_identity()
     result = _call("save_scene", path=path)
+    if isinstance(result, dict) and not in_place:
+        moved = _follow_save_as(before_key, before_tab, path)
+        if moved:
+            result["renamed_tab"] = moved
+    if note and isinstance(result, dict):
+        result["name_note"] = note
+    if project and isinstance(result, dict):
+        # Where this take's other files belong, so renders and exports sit next to it.
+        saved = Path(path)
+        result["put_files_here"] = {
+            "renders": str(saved.parent / "renders" / saved.stem),
+            "exports": str(saved.parent / "exports" / (saved.stem + ".fbx")),
+            "reference": str(saved.parent / "reference"),
+        }
     target = result.get("path") if isinstance(result, dict) else None
     if target and not result.get("exists"):
         deadline = time.monotonic() + 10.0
@@ -648,7 +886,14 @@ def load_scene(path: str) -> dict:
     """
     switched = _connection().request("exec_csc", {"code": _SWITCH_TAB_CODE.format(path=path)})
     if isinstance(switched, dict) and "'switched': True" in str(switched.get("repr")):
-        return {"path": path, "loaded": True, "method": "switched to the open tab"}
+        return {
+            "path": path,
+            "loaded": True,
+            "method": "switched to the open tab",
+            "note": "This file was already open, so nothing was read from disk: the tab "
+            "holds the scene as it was last left, edits, locks and all. For a clean "
+            "start, load a copy under a new file name",
+        }
     return _call("load_scene", path=path)
 
 
@@ -670,15 +915,34 @@ result = {{'switched': _hit is not None}}
 
 @mcp.tool()
 def close_spare_tabs() -> dict:
-    """Save every open scene, then close every tab except the visible one.
+    """Save every open scene, then list the spare tabs (and close them when that is on).
 
     Run it at the end of a step. Each ``load_scene`` opens a new tab and every tab
     holds memory; nine forgotten tabs held about 14 GB. Nothing is lost: all scenes
     are saved to their own files first.
+
+    Closing a tab from a script crashed Cascadeur 2026.2.3, so by default this only
+    saves and reports ``spare`` tabs for the user to close by hand. With
+    ``POPPET_CLOSE_TABS=1`` it closes them, one per call, and never the visible tab.
     """
     saved = _autosave()
-    out = _connection().request("exec_csc", {"code": _CLOSE_TABS_CODE})
-    return {"saved": saved, "closed_and_kept": out.get("repr") if isinstance(out, dict) else out}
+    state = open_tabs()
+    spare = [tab for tab, _path in state["tabs"] if tab != state["visible"]]
+    if not tab_closing_enabled():
+        return {
+            "saved": saved,
+            "closed": [],
+            "kept": state["visible"],
+            "spare": spare,
+            "note": CLOSING_OFF,
+        }
+    closed = [tab for tab in spare if close_tab(name=tab).get("closed")]
+    return {
+        "saved": saved,
+        "closed": closed,
+        "kept": state["visible"],
+        "spare": [tab for tab in spare if tab not in closed],
+    }
 
 
 @mcp.tool()
@@ -868,11 +1132,30 @@ def csc_schema() -> str:
 # ----------------------------------------------------------------------------
 
 
-# Pipeline tools register themselves on ``mcp`` at import time.
-from poppet_mcp import pipeline_tools  # noqa: E402,F401
+# Pipeline tools, the knowledge layer and the toolset switches register themselves on
+# ``mcp`` at import time.
+from poppet_mcp import knowledge, pipeline_tools, toolsets  # noqa: E402,F401
+
+
+def _advertise_tool_list_changes() -> None:
+    """Declare ``tools.listChanged`` so clients refresh after ``enable_toolset``."""
+    from mcp.server.lowlevel.server import NotificationOptions
+
+    lowlevel = mcp._mcp_server
+    original = lowlevel.create_initialization_options
+
+    def create_initialization_options(notification_options=None, experimental_capabilities=None):
+        return original(
+            notification_options or NotificationOptions(tools_changed=True),
+            experimental_capabilities,
+        )
+
+    lowlevel.create_initialization_options = create_initialization_options
 
 
 def main() -> None:
+    toolsets.configure_from_env()
+    _advertise_tool_list_changes()
     mcp.run()
 
 

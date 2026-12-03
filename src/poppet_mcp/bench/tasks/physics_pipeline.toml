@@ -1,0 +1,31 @@
+# Physics Pipeline | Everything You Need to Know about AutoPhysics in Cascadeur (25:54,
+# Cascadeur 2025.1+). Blocking from an imported reference video, AutoPosing, auto and
+# manual interpolation, IK/FK, extra keys, then every AutoPhysics corrector, secondary
+# motion and the final snap. Watched 2026-12-02 with digest_video: the move is an acrobatic
+# aerial kick on samples/Cascy.casc, timeline 0-90 at 30 fps.
+id = "physics_pipeline"
+title = "Physics pipeline: from a reference video to AutoPhysics"
+tutorial = "https://cascadeur.com/tutor/physicspipeline2025"
+video = "https://www.youtube.com/watch?v=QPPIxzbH1o8"  # confirmed: "Physics Pipeline | Everything You Need to Know about AutoPhysics in Cascadeur"
+level = 2
+scene = "samples/Cascy.casc"
+frames = [0, 90]
+camera = "three_quarter"  # the final playback is seen from the front three-quarter
+brief = """
+An acrobatic aerial kick from a fighting stance. Cascy starts low and wide, winds up by
+turning the shoulders and dropping her weight onto the lead leg, then throws herself into
+the air sideways: the body goes horizontal and upside down at the top (around frame 49)
+with the legs whipping over in a scissor kick, and she lands on the far leg, sinks into a
+deep crouch to absorb it, and rises back into the stance. The airborne phase must follow a
+real ballistic arc, take-off and landing feet must plant without sliding, and the
+whole body should carry the spin's momentum rather than the legs moving on their own.
+"""
+
+[reference]
+# Times in the tutorial video, in seconds.
+source_range_s = [994.6, 997.5]  # the reference footage of the kick (a performer in a red shirt, gym), one full loop
+result_range_s = [1530.4, 1533.4]  # the finished animation, one full loop of the 0-90 timeline after the final snap
+loops = true  # one loop of the playback; the comparison lines up the phase
+
+[checks]
+planted_slide_cm = 1.0

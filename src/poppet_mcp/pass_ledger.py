@@ -93,6 +93,22 @@ def mark(scene: str | None, step: str, detail: Any = None) -> None:
     _save(data)
 
 
+def rename(old: str | None, new: str | None) -> bool:
+    """Carry a scene's record to its new key after a save-as; the newer step wins on a clash."""
+    if not old or not new or old == new or not enabled():
+        return False
+    data = _load()
+    entry = data.pop(old, None)
+    if not entry:
+        return False
+    kept = data.setdefault(new, {})
+    for step, rec in entry.items():
+        if step not in kept or kept[step].get("at", 0.0) < rec.get("at", 0.0):
+            kept[step] = rec
+    _save(data)
+    return True
+
+
 def status(scene: str | None) -> dict[str, Any]:
     """What is missing for ``scene``: each required step must be newer than the last edit."""
     entry = _load().get(scene or "", {})
