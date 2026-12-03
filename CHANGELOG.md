@@ -16,6 +16,15 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   `%LOCALAPPDATA%` state folders. `marionette-autostart --install` removes the old
   `poppet_autostart` handler so Cascadeur never runs two bootstraps. Saves go to
   `Documents/Cascadeur/marionette-projects`.
+- **One fixed tool list.** The server serves every tool from the start (`MARIONETTE_TOOLSETS`
+  now defaults to `all`) and no longer changes its list during a session: `enable_toolset`
+  is removed and the server stops advertising `tools.listChanged`. Measured on this
+  release, the full list is 98 tools and about 87 KB of schema against 38 KB for `core`,
+  but Claude Code's tool search loads only the names up front, so the `core` default hid
+  tools without saving context there. MCP 2026-07-28 also expects `tools/list` to be the
+  same on every connection. `list_toolsets` stays as a read-only map with a `served` flag
+  per set. A client without tool search can still narrow the list with
+  `MARIONETTE_TOOLSETS=<sets>`, fixed when the server starts.
 
 ### Added
 

@@ -12,7 +12,7 @@ it as a private module. See ``docs/architecture.md`` for the full story.
 Environment:
   MARIONETTE_URL      default http://127.0.0.1:8765
   MARIONETTE_TIMEOUT  default 35 seconds (the script server caps a call at ~30s)
-  MARIONETTE_TOOLSETS  default "core"; comma-separated toolsets or "all"
+  MARIONETTE_TOOLSETS  default "all"; a comma-separated list narrows the tools, fixed at start
   CASCADEUR_DIR   the Cascadeur install, for search_cascadeur_api (auto-detected)
 """
 
@@ -1132,30 +1132,15 @@ def csc_schema() -> str:
 # ----------------------------------------------------------------------------
 
 
-# Pipeline tools, the knowledge layer and the toolset switches register themselves on
-# ``mcp`` at import time.
+# Pipeline tools, the knowledge layer and the toolset map register themselves on ``mcp``
+# at import time.
 from marionette_mcp import knowledge, pipeline_tools, toolsets  # noqa: E402,F401
 
 
-def _advertise_tool_list_changes() -> None:
-    """Declare ``tools.listChanged`` so clients refresh after ``enable_toolset``."""
-    from mcp.server.lowlevel.server import NotificationOptions
-
-    lowlevel = mcp._mcp_server
-    original = lowlevel.create_initialization_options
-
-    def create_initialization_options(notification_options=None, experimental_capabilities=None):
-        return original(
-            notification_options or NotificationOptions(tools_changed=True),
-            experimental_capabilities,
-        )
-
-    lowlevel.create_initialization_options = create_initialization_options
-
-
 def main() -> None:
+    # The tool list is fixed here, before the first client connects, and never changes
+    # during a session, so the server does not advertise ``tools.listChanged``.
     toolsets.configure_from_env()
-    _advertise_tool_list_changes()
     mcp.run()
 
 

@@ -116,10 +116,12 @@ The tools are the hands; these give the model the knowledge to use them well.
   `digest_take` does the same for motion in the scene (supports per frame, airborne spans,
   key pose candidates, centre of mass curve, root travel); `compare_digests` scores a take
   against a reference. The model reads the whole move at once and plans it before keying.
-- **Toolsets.** The model starts with the ~35 `core` tools (the animation loop) instead
-  of all 94. `list_toolsets` shows the rest (`blocking`, `physics`, `takes`, `layers`,
-  `selection`, `scene`, `review`, `unreal`, `raw`) and `enable_toolset(name)` turns a set
-  on mid-session. Set `MARIONETTE_TOOLSETS=all` to get every tool from the start.
+- **Toolsets.** Every tool is served from the start, as one list that does not change
+  during a session. Clients with tool search, such as Claude Code, load a tool's definition
+  only when the model needs it. `list_toolsets` maps the tools by job (`core`, `blocking`,
+  `physics`, `takes`, `layers`, `selection`, `scene`, `review`, `unreal`, `raw`). For a
+  client without tool search, `MARIONETTE_TOOLSETS=physics,takes` serves `core` plus those
+  sets, fixed when the server starts.
 
 ## The tutorial benchmark
 
@@ -183,7 +185,7 @@ an upgraded marionette-mcp re-bootstraps automatically instead of using stale ha
 | `MARIONETTE_URL` | auto-discovered, else `http://127.0.0.1:8765` | Script server base URL. |
 | `MARIONETTE_TIMEOUT` | `35` | Seconds the MCP server waits for a tool response (must stay above Cascadeur's ~30 s cap). |
 | `MARIONETTE_SERVER_PORT` | `8765` | Preferred port the **bootstrap** tries first; it walks upward if taken. |
-| `MARIONETTE_TOOLSETS` | `core` | Toolsets on at start, comma-separated, or `all` for every tool (alias `MARIONETTE_TOOLSETS`). |
+| `MARIONETTE_TOOLSETS` | `all` | Toolsets to serve, comma-separated (`core` is always included), fixed at start. Aliases `POPPET_TOOLSETS`, `CASCADEUR_MCP_TOOLSETS`. |
 | `CASCADEUR_DIR` | auto-detected | The Cascadeur install whose stubs and scripts `search_cascadeur_api` reads. |
 
 The `MARIONETTE_*` env names and the `marionette-mcp` / `marionette-bootstrap` console scripts

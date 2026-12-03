@@ -45,7 +45,7 @@ get_cascadeur_api; never guess method names.
 
 Units: centimetres, Y up, the character faces +Z at rest, its left is +X.
 
-Only a core set of tools is shown at first. list_toolsets shows the rest (blocking,
-physics, takes, layers, selection, scene, review, unreal, raw); enable_toolset(name)
-turns a set on.
+Every tool is available from the start; your client may load a tool's definition only
+when you need it. list_toolsets maps them by job (core, blocking, physics, takes, layers,
+selection, scene, review, unreal, raw).
 """

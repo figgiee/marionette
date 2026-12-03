@@ -44,11 +44,19 @@ def test_the_old_module_name_and_settings_still_work():
     assert "retime_take" in tools and "cascadeur_preflight" in tools
 
 
-def test_default_serves_core_and_discovery_tools():
+def test_default_serves_every_tool_as_one_fixed_list():
     tools = _served_tools(None)
-    for name in ("cascadeur_preflight", "physics_pass", "cascadeur_guide", "enable_toolset"):
+    for name in ("cascadeur_preflight", "physics_pass", "cascadeur_guide", "list_toolsets"):
         assert name in tools
-    assert "retime_take" not in tools and "block_poses" not in tools
+    assert "retime_take" in tools and "block_poses" in tools
+    assert "enable_toolset" not in tools
     init = _served_tools.init
     assert "AutoPosing" in (init.instructions or "")
-    assert init.capabilities.tools.listChanged is True
+    assert "enable_toolset" not in (init.instructions or "")
+    assert not init.capabilities.tools.listChanged
+
+
+def test_a_narrowed_server_keeps_core():
+    tools = _served_tools("physics")
+    assert "set_point_physics" in tools and "cascadeur_preflight" in tools
+    assert "retime_take" not in tools
