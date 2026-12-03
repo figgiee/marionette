@@ -64,6 +64,9 @@ def read_guide(topic: str) -> str:
         "block_poses": "posing",
         "walk": "posing",
         "collisions": "collision",
+        "mocap": "reference",
+        "video": "reference",
+        "references": "reference",
     }
     name = aliases.get(name, name)
     path = KNOWLEDGE_DIR / f"{name}.md"

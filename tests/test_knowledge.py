@@ -12,6 +12,7 @@ from poppet_mcp.instructions import INSTRUCTIONS
 
 TOPICS = {
     "workflow",
+    "reference",
     "autoposing",
     "posing",
     "contacts",

@@ -60,7 +60,13 @@ _rig_cache: dict[str, Rig] = {}
 # to it without switching tabs, and commands that act on the visible tab (native
 # actions, selection, viewport, renders) refuse to run when another tab is open.
 _target_scene: str | None = None
-UI_BOUND = {"call_action", "viewport_set", "viewport_screenshot", "selection_set"}
+UI_BOUND = {
+    "call_action",
+    "viewport_set",
+    "viewport_screenshot",
+    "selection_set",
+    "autoposing_drag_start",
+}
 
 
 def is_path(name: str | None) -> bool:
@@ -346,6 +352,352 @@ def set_interpolation(frames: list[int], interpolation: str = "BEZIER") -> dict:
     before the physics pass so AutoPhysics works on smooth motion.
     """
     return _scall("interpolation_set", frames=frames, interpolation=interpolation)
+
+
+WINDOW_HIDDEN = (
+    "Cascadeur's window is minimised or not on screen, so there is no viewport to drag in. "
+    "Nothing was changed. Ask the user to restore the window (it can sit behind other "
+    "windows; it does not have to be in front), or pose this frame with block_poses instead"
+)
+
+
+NO_CONTROLLER_IDS = (
+    "Nothing was dragged: {why}. drag_controller reads each point's own controller id from "
+    "the scene's saved file, so that a click that lands on a neighbouring controller is "
+    "caught before anything moves. Save the scene once with save_scene(project=..., "
+    "take=...) and call drag_controller again"
+)
+
+
+def _dialog_in_the_way(dialog: dict) -> str:
+    text = " ".join(dialog.get("text") or [])
+    return (
+        f"A Cascadeur dialog is open and blocks the viewport: {dialog.get('title')!r}"
+        + (f" says: {text}" if text else "")
+        + f". Buttons: {dialog.get('buttons')}. Nothing was changed. Answer it with "
+        "answer_dialog(title, button), then call drag_controller again"
+    )
+
+
+def window_state() -> dict:
+    """Cascadeur's window: ``active``, ``exposed``, ``minimized``, and an open ``dialog``."""
+    return _call("window_state")
+
+
+def _autoposing_table(fresh: bool = True) -> tuple[dict[str, dict] | None, str | None]:
+    """The working scene's AutoPosing points by name, from its saved file, else ``(None, why)``.
+
+    Each entry: ``tool`` (the controller's id) and ``locked`` (frames it is locked on).
+    Cascadeur's API cannot report either, so the scene's file is read. ``fresh`` saves the
+    scene first, which lock state needs (it changes with every drag); the controller ids
+    never change, so ``fresh=False`` reads the file as it is and works with autosave off.
+    """
+    from poppet_mcp import autoposing_file, server
+
+    path = ledger_key(_target_scene)
+    if not path or not path.lower().endswith(".casc") or not os.path.isfile(path):
+        return None, "the scene is not saved to a .casc file yet (save_scene first)"
+    if fresh:
+        if not server.autosave_enabled():
+            return None, "autosave is off (POPPET_AUTOSAVE=0), so the file may be behind the scene"
+        server._autosave()
+    try:
+        points = autoposing_file.autoposing_points(path)
+    except Exception as exc:
+        return None, f"could not read AutoPosing state from {path}: {exc}"
+    return autoposing_file.by_name(points, _scall("objects_list")["objects"]), None
+
+
+@mcp.tool()
+def autoposing_locks(frame: int | None = None) -> dict:
+    """Which AutoPosing points are locked on ``frame`` (default: the current frame).
+
+    A locked point stays where it is when another controller is dragged; an unlocked one
+    is re-posed by the neural net. Out of the box only the two ankles are locked. A drag
+    locks the point it dragged on that frame. Read from the scene's saved file (the scene
+    is saved first), because Cascadeur's API cannot report locks.
+    """
+    if frame is None:
+        frame = int(_scall("scene_info").get("current_frame", 0))
+    table, why = _autoposing_table()
+    if table is None:
+        return {"frame": int(frame), "locked": None, "why": why}
+    return {
+        "frame": int(frame),
+        "locked": sorted(n for n, e in table.items() if int(frame) in e["locked"]),
+        "unlocked": sorted(n for n, e in table.items() if int(frame) not in e["locked"]),
+    }
+
+
+@mcp.tool()
+def lock_controllers(points: list[str], frame: int | None = None, locked: bool = True) -> dict:
+    """Lock (or unlock) AutoPosing points on ``frame`` so they stay put while others are dragged.
+
+    Use it before ``drag_controller`` to hold part of a pose: lock ``hand_MainPoint_l`` and
+    a drag of the right hand becomes a one-arm reach instead of both arms rising.
+
+    Every lock change makes Cascadeur re-predict the points that are still unlocked on
+    that frame, so the pose can shift (``moved_cm`` in the reply says by how much): lock
+    everything you want kept before you look at the pose. The frame gets a key first.
+    Only points whose state differs are toggled, and the result is read back from the file.
+    """
+    from poppet_mcp.digest import is_main_point
+
+    if frame is not None:
+        _scall("frame_set", frame=int(frame), _save=False)
+    frame = int(_scall("scene_info").get("current_frame", frame or 0))
+    _scall("keys_add", frames=[frame], _ledger_edit=False, _save=False)
+    table, why = _autoposing_table()  # saves the scene, key included
+    if table is None:
+        return {"frame": frame, "changed": [], "why": why}
+    unknown = [p for p in points if p not in table]
+    if unknown:
+        raise ValueError(f"not AutoPosing points: {unknown}; AutoPosing points: {sorted(table)}")
+    todo = [p for p in points if (frame in table[p]["locked"]) != bool(locked)]
+    watch = [n for n in table if is_main_point(n)]
+    before = {n: v[0] for n, v in _sample(watch, frame, frame, 1).items()} if todo else {}
+    failed: dict[str, str] = {}
+    if todo:
+        _scall("viewport_set", mode="AutoPosing", _save=False)
+    for name in todo:
+        picked = _scall("autoposing_select", tool_id=table[name]["tool"])
+        if not picked.get("ok"):
+            failed[name] = "its controller could not be selected"
+            continue
+        _scall("call_action", action_id="AutoPosingTool.SwitchLock", _save=False)
+        time.sleep(0.3)
+    result: dict[str, Any] = {"frame": frame, "asked": "locked" if locked else "unlocked"}
+    if todo:
+        table, why = _autoposing_table()
+        if table is None:
+            return {**result, "changed": [], "why": why}
+        for name in todo:
+            if name not in failed and (frame in table[name]["locked"]) != bool(locked):
+                failed[name] = "the lock did not change"
+        after = {n: v[0] for n, v in _sample(watch, frame, frame, 1).items()}
+        moved = {n: round(math.dist(after[n], before[n]), 2) for n in watch}
+        result["moved_cm"] = {n: d for n, d in sorted(moved.items(), key=lambda kv: -kv[1]) if d}
+    result["changed"] = [p for p in todo if p not in failed]
+    result["already"] = [p for p in points if p not in todo]
+    result["failed"] = failed
+    result["locked_now"] = sorted(n for n, e in table.items() if frame in e["locked"])
+    return result
+
+
+@mcp.tool()
+def drag_controller(
+    point: str,
+    to: list[float] | None = None,
+    delta: list[float] | None = None,
+    frame: int | None = None,
+    tolerance_cm: float = 1.5,
+    passes: int = 3,
+    hold: list[str] | None = None,
+    keep_pose: bool = True,
+) -> dict:
+    """Drag one AutoPosing controller the way an animator does, so the whole body follows.
+
+    This is how to pose with AutoPosing from here: name a main point (``hand_MainPoint_r``,
+    ``pelvis_MainPoint``, ``foot_MainPoint_l``, ``head_MainPoint``...) and where it should
+    go, either ``to`` (world ``[x, y, z]`` in cm) or ``delta`` (an offset from where it is).
+    Cascadeur's neural net then re-poses the rest of the body: reach up and the shoulder,
+    chest and spine go with the hand while the feet stay planted. That is what
+    ``set_controller_position`` cannot do (it moves the one point and bends one joint).
+
+    The drag is made of mouse events sent to Cascadeur's own window from inside
+    Cascadeur. The real cursor and keyboard are not used.
+
+    - It works on the visible tab, on ``frame`` (default: the current frame). The frame gets
+      a key first, because a drag only edits a keyed frame. The scene must be saved to a
+      file (``save_scene``): the point's own controller id is read from it.
+    - The camera turns to a view where the point stands clear of other controllers and the
+      move is seen flat on, and is put back afterwards. Nothing is dragged unless the
+      click selected exactly the point's own controller (read from the saved scene file);
+      a click that lands on a neighbour is tried again from another view.
+    - The reply says how far each main point moved (``moved_cm``), whether the body
+      followed (``body_followed``) and how far the point ended from the goal (``error_cm``).
+      A long move is made in up to ``passes`` drags.
+    - Cascadeur can be behind other windows while this runs; the user keeps working in
+      whatever app is in front. Only a minimised window stops it (``dragged: false``).
+    - What stays put: locked points. Out of the box only the ankles are locked, so a drag
+      of one hand lets the net move the other hand too. ``hold`` lists points to lock on
+      this frame first (``hold=["hand_MainPoint_l"]`` makes it a one-arm reach). The
+      dragged point is locked where it lands, so a pose builds up drag by drag. A point
+      that stops short lists the locked points holding it back (``locked_on_frame``).
+    - On a frame that already holds a pose AutoPosing would not predict (keys from
+      ``block_poses`` or mocap), Cascadeur asks whether to keep it. ``keep_pose=True``
+      answers yes: the posed points are locked and only the dragged point and the spine
+      adapt. ``keep_pose=False`` lets the body snap to the net's own pose first. The reply
+      shows the question and the answer under ``prompt``.
+
+    Pose a body with a few drags, biggest first: pelvis, then feet and hands, then the head.
+    Look at a render after, and ``undo`` a drag that went wrong.
+    """
+    from poppet_mcp import server
+    from poppet_mcp.digest import is_main_point
+
+    if (to is None) == (delta is None):
+        raise ValueError("give exactly one of to=[x, y, z] or delta=[dx, dy, dz]")
+    if frame is not None:
+        _scall("frame_set", frame=int(frame), _save=False)
+    frame = int(_scall("scene_info").get("current_frame", frame or 0))
+    state = window_state()
+    if state.get("minimized") or not state.get("exposed", True):
+        return {"dragged": False, "why": WINDOW_HIDDEN, "window": state}
+    if state.get("dialog"):
+        return {"dragged": False, "why": _dialog_in_the_way(state["dialog"]), "window": state}
+
+    names = [o["name"] for o in _scall("objects_list")["objects"] if o.get("name")]
+    if point not in names:
+        raise ValueError(
+            f"unknown point {point!r}; main points: {[n for n in names if is_main_point(n)]}"
+        )
+    # The point's own controller id comes from the scene's file. Without it a click that
+    # lands on a neighbour cannot be told apart (live: a chest drag took the pelvis's
+    # controller and "reached" by lifting the whole body), so nothing is dragged blind.
+    table, no_table = _autoposing_table(fresh=False)
+    if table is None:
+        return {"dragged": False, "why": NO_CONTROLLER_IDS.format(why=no_table)}
+    own = table.get(point, {}).get("tool")
+    if not own:
+        return {
+            "dragged": False,
+            "why": f"{point} has no AutoPosing controller in this scene. AutoPosing points: "
+            f"{sorted(table)}",
+        }
+    watch = [n for n in names if is_main_point(n)] or [point]
+    if point not in watch:
+        watch.append(point)
+    _scall("keys_add", frames=[frame], _ledger_edit=False, _save=False)
+    before = {n: v[0] for n, v in _sample(watch, frame, frame, 1).items()}
+    goal = list(to) if to is not None else [a + b for a, b in zip(before[point], delta)]
+    held = None
+    if hold:
+        held = lock_controllers([p for p in hold if p != point], frame)
+        if held.get("why") or held.get("failed"):
+            why = held.get("why") or f"could not lock {held['failed']}"
+            return {"dragged": False, "why": f"hold: {why}", "held": held}
+    answer = "Yes" if keep_pose else "No"
+
+    drags: list[dict[str, Any]] = []
+    prompt = None
+    error = math.dist(before[point], goal)
+    for _ in range(max(1, int(passes))):
+        if error <= tolerance_cm:
+            break
+        started = _scall(
+            "autoposing_drag_start", point=point, target=goal, tool_id=own, on_prompt=answer
+        )
+        if not started.get("started"):
+            why = started.get("why")
+            if why == "hidden":
+                why = WINDOW_HIDDEN
+            elif why == "dialog":
+                why = _dialog_in_the_way((started.get("window") or {}).get("dialog") or {})
+            drags.append({"started": False, "why": why})
+            break
+        deadline = time.monotonic() + 15.0
+        status: dict[str, Any] = {}
+        while time.monotonic() < deadline:
+            time.sleep(0.15)
+            status = _call("autoposing_drag_status")
+            if status.get("done"):
+                break
+        prompt = status.get("prompt") or prompt
+        now = _sample([point], frame, frame, 1)[point][0]
+        moved = math.dist(now, before[point]) if not drags else math.dist(now, drags[-1]["at"])
+        error = math.dist(now, goal)
+        drags.append(
+            {
+                "started": True,
+                "at": now,
+                "moved_cm": round(moved, 2),
+                "error_cm": round(error, 2),
+                "selected": status.get("selected"),
+                "clearance_px": status.get("clearance_px"),
+                "nearest_controller": status.get("nearest_controller"),
+                "in_plane": status.get("in_plane"),
+                "camera_distance": status.get("camera_distance"),
+                "views_tried": status.get("views_tried"),
+                "problem": status.get("error") or (None if status.get("done") else "timed out"),
+            }
+        )
+        if status.get("error") or not status.get("done"):
+            break
+        if moved < 0.2:
+            crowded = ""
+            if status.get("clear") is False:
+                crowded = (
+                    f", or the click landed on {status.get('nearest_controller')}, which was "
+                    f"{status.get('clearance_px')} px from {point} on screen"
+                )
+            drags[-1]["problem"] = (
+                "a controller was selected but the point did not move: AutoPosing may be at "
+                "its limit for this point with the feet where they are (move the pelvis "
+                f"first, or ask for less){crowded}"
+            )
+            break  # a drag that did nothing will not do better the second time
+
+    after = {n: v[0] for n, v in _sample(watch, frame, frame, 1).items()}
+    moved_cm = {n: round(math.dist(after[n], before[n]), 2) for n in watch}
+    others = {n: d for n, d in moved_cm.items() if n != point}
+    dragged = moved_cm[point] >= 0.2
+    result: dict[str, Any] = {
+        "dragged": dragged,
+        "point": point,
+        "frame": frame,
+        "goal": [round(x, 2) for x in goal],
+        "at": [round(x, 2) for x in after[point]],
+        "error_cm": round(math.dist(after[point], goal), 2),
+        "reached": math.dist(after[point], goal) <= tolerance_cm,
+        "moved_cm": dict(sorted(moved_cm.items(), key=lambda kv: -kv[1])),
+        "body_followed": sum(1 for d in others.values() if d >= 0.5) >= 2,
+        "controller": own,
+        "drags": drags,
+    }
+    if prompt:
+        result["prompt"] = prompt
+    if held:
+        result["held"] = held.get("locked_now")
+    if dragged and pass_ledger.enabled():
+        pass_ledger.mark(scene_key(), "edited", "drag_controller")
+    saved = False
+    if not result["reached"]:
+        # A point that stops short is usually held back by locked neighbours: say which.
+        now, _ = _autoposing_table()
+        saved = now is not None
+        locked = sorted(n for n, e in (now or {}).items() if frame in e["locked"] and n != point)
+        if locked:
+            result["locked_on_frame"] = locked
+            result["stopped_short"] = (
+                f"{point} ended {result['error_cm']} cm from the goal. Locked points do not "
+                "give, and every dragged point is locked where it lands: a point between "
+                "two locked ones (a forearm with its hand locked, the chest with pelvis and "
+                "feet locked) has almost no room. Unlock what should give with "
+                "lock_controllers([...], locked=False), or move the pelvis first"
+            )
+    if not drags:
+        # No pass ran: the point was within tolerance before anything was pressed.
+        result["why"] = (
+            f"{point} is already {result['error_cm']} cm from the goal, inside tolerance_cm="
+            f"{tolerance_cm:g}, so nothing was dragged. Pass a smaller tolerance_cm to move it"
+        )
+    elif not dragged:
+        problems = [
+            d.get("problem") or d.get("why") for d in drags if d.get("problem") or d.get("why")
+        ]
+        result["why"] = (
+            problems[-1]
+            if problems
+            else (
+                "the controller was selected but did not move. A drag only edits a keyed frame: "
+                "check that this frame has a key on the point's layer, and look at a render to "
+                "see whether another controller sits in front of this one from the drag camera"
+            )
+        )
+    if (dragged or prompt or held) and not saved and server.autosave_enabled():
+        server._autosave()
+    return result
 
 
 @mcp.tool()
@@ -923,6 +1275,10 @@ CAMERA_PRESETS = {
     "side_left": (520.0, 15.0, 0.0),
     "side_right": (-520.0, 15.0, 0.0),
     "three_quarter": (330.0, 65.0, 270.0),
+    "three_quarter_right": (-330.0, 65.0, 270.0),  # the same view from the other side
+    # Looking down about 22 degrees, like the walk tutorial's final playback (the plain one
+    # sits at chest height: the judge saw the rows from different heights).
+    "three_quarter_right_high": (-330.0, 175.0, 270.0),
     "front": (0.0, 15.0, 520.0),
     "back": (0.0, 40.0, -520.0),
     # The ARPG demo's game camera: pitch -60 degrees, 2000 cm away, 60 degree horizontal
@@ -1056,11 +1412,11 @@ def render_frames(
     ``fps`` (use the scene's frame rate for real-time playback).
 
     Camera: either an explicit ``camera_position``/``camera_target``, or a
-    ``camera_preset`` (``side_left``, ``side_right``, ``three_quarter``, ``front``,
-    ``back``, ``game_topdown``, ``third_person``) placed relative to ``follow_point``. The
-    camera stays fixed at the
-    first frame's framing unless ``track_camera`` is set. Fixed framing is the
-    honest review shot: the body travels through the frame and feet stay visible.
+    ``camera_preset`` (``side_left``, ``side_right``, ``three_quarter``,
+    ``three_quarter_right``, ``three_quarter_right_high``, ``front``, ``back``,
+    ``game_topdown``, ``third_person``) placed relative to ``follow_point``. The camera
+    stays fixed at the first frame's framing unless ``track_camera`` is set. Fixed framing
+    is the honest review shot: the body travels through the frame and feet stay visible.
 
     ``contact_sheet_every`` > 0 also writes ``sheet.png`` from every Nth frame.
     """
@@ -1171,6 +1527,7 @@ def render_frames(
 
 # Measurement and lint tools build on the helpers above.
 from poppet_mcp import (  # noqa: E402,F401
+    digest,
     motion_checks,
     pass_tools,
     rig_tools,

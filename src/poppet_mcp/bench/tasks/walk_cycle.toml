@@ -1,0 +1,76 @@
+# Creating a Walk Cycle in Cascadeur [UPDATED] (official tutorial, 16:09; Cascadeur 2024.3).
+# Watched 2026-12-02 with digest_video. The tutorial blocks Cascy's steps with AutoPosing
+# controllers on 4-frame keys (16 frames per step), then runs AutoPhysics, and ends with
+# the finished walk looping on a 0-96 timeline (three cycles of 32 frames at 30 fps).
+# The cycle length was first taken as 48 frames. Corrected 2026-12-02 from three readings:
+# the editor at 918 s selects frames 32-64 with the caption "The poses in keys 32 and 64 are
+# identical!", its time readout shows 0:00:02:04 at frame 64 (30 fps), the final playback
+# repeats every 1.056 s over 27 s, and stills at 30 a second show a heel strike every 15 to
+# 16 frames. Every walk made before that correction was 1.5 times slower than the tutorial.
+id = "walk_cycle"
+title = "Walk cycle"
+tutorial = "https://cascadeur.com/learn/tutorials"
+video = "https://www.youtube.com/watch?v=ymiWPjIhaqA"  # confirmed: "Creating a Walk Cycle in Cascadeur [UPDATED]"
+level = 1
+scene = "samples/Cascy.casc"
+frames = [0, 32]  # one cycle: two steps of 16 frames at 30 fps (the tutorial's final timeline 0-96 holds three)
+# The final playback is seen from the front three-quarter, walking in place. Read on the
+# judge pages of five takes: "three_quarter" showed the AI row mirrored against the
+# tutorial, so the task uses the view from the other side. The tutorial's camera also looks
+# down about 20-25 degrees (read on the E19 pages, 2026-12-02), so it is the high one; takes
+# rendered before that were seen from chest height.
+camera = "three_quarter_right_high"
+brief = """
+Make Cascy walk in place, as the tutorial does: one full walk cycle, a left step and a right
+step of 16 frames each, that loops cleanly with the last frame matching the first. The body
+stays over the same spot, and each planted foot glides straight back at one steady speed,
+like on a treadmill; a planted foot must not slip against that steady glide. A relaxed,
+natural adult walk: heel strike, weight settling onto the front foot, passing pose with the
+body at its highest, push-off from the toes, arms swinging opposite to the legs in loose
+arcs, a little hip and shoulder counter-rotation, the head steady.
+"""
+
+[reference]
+# Times in the tutorial video, in seconds.
+# The clean playback fades in from the editor at about 941 s; a cut from 941.2 s still
+# showed the UI in its first third. 942.0 s is past the fade.
+result_range_s = [942.0, 968.9]  # the finished walk looping uninterrupted, grey render, no UI
+source_range_s = ""  # the tutorial animates from poses, not from a reference clip
+loops = true  # prepare cuts one cycle from the start; the comparison lines up the phase
+# One cycle as the video plays it, measured over the 27 s of playback: 1% faster than the
+# 32 frames at 30 fps (1.067 s) on the tutorial's timeline, because it is a screen recording.
+loop_s = 1.056
+# Where in that one cycle (0 to 1) the character's own left heel strikes the floor. With it
+# the judge's pages pair the take with the tutorial stride for stride; without it the pairing
+# is a rough guess from the motion curves. Read 2026-12-02 off stills of the cut at 30 a
+# second: the camera sees the character's right-front side, so the near leg is its right.
+# At frames 0 and 30 the front thigh is drawn over the back one (right leg in front); at
+# frame 14 the back thigh is drawn over (left leg in front). The left foot is still in the
+# air at frames 9-10 and flat at 11 (the tutorial lands it nearly flat), so first touch is
+# 10.5 of 31.7 frames; the right foot lands 16 frames later. Good to one still (0.30-0.35).
+# (An earlier value, 0.209, was read off the 1.63 s cut that held three steps.)
+# Re-measured on every 60 fps source frame (2026-12-02; the picture is 30 fps): the left
+# foot first touches at 0.347 of the loop and is flat at 0.363, the same in the next pass.
+# The tutorial's foot does not strike heel first: it comes down toes low and touches with
+# the ball or the whole sole. Its stance is long: each heel stays down until 0.56 of the
+# loop after its own landing (after the other foot has landed) and the toe leaves at 0.72,
+# so both feet are on the floor for about 0.2 of the loop after each landing. Its slowest
+# moments fall in that double support, 4 to 7 frames after each landing.
+left_heel_strike_frac = 0.33
+
+# The size of the tutorial's walk on Cascy, in cm. Measured 2026-12-02 from silhouettes of
+# the 24 reference stills against renders of our own takes in the task camera, as ratios of
+# figure height, calibrated on one take and checked on three others of known size: stride
+# and hip bob came out within 3% and 14%. Stride is good to about 10%, hip bob to about
+# 0.6 cm (it is the head top's travel). Swing lift is left out: the same method was 73-105%
+# off on the check takes, because the glide moves the feet in depth.
+# The tutorial's walk is small: our first takes had a longer stride (73 cm) and three times
+# the bob (7.7 cm), and still read as stiffer. Size is not what makes it read.
+[reference.gait]
+stride_cm = 62
+hip_bob_cm = 2.6
+
+[checks]
+in_place = true  # planted feet glide back steadily; only slipping against that glide counts
+planted_slide_cm = 1.0
+loop_tolerance_cm = 1.0
