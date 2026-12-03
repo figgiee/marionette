@@ -6,23 +6,25 @@ script server (**Scripts → MCP → Start script server**).
 
 Install flavours:
 
-- **uvx** — `uvx marionette-mcp` (needs [uv](https://docs.astral.sh/uv/), no pre-install).
-- **pip** — `pip install marionette-mcp`, then command `marionette-mcp` (or
-  `python -m marionette_mcp.server`).
+- **uv tool** (recommended): `uv tool install git+https://github.com/figgiee/marionette`
+  puts `marionette-mcp` on your PATH. The snippets below assume this.
+- **uvx, no install**: use `"command": "uvx"` with
+  `"args": ["--from", "git+https://github.com/figgiee/marionette", "marionette-mcp"]`.
+- **pip in a checkout**: `pip install -e .`, then `marionette-mcp` (or
+  `python -m marionette_mcp.server`) from that environment.
 
-The snippets below use uvx; replace `"command": "uvx"` / `"args": ["marionette-mcp"]`
-with `"command": "marionette-mcp"` for a pip install.
+marionette-mcp is not on PyPI yet, so `uvx marionette-mcp` on its own does not work.
 
 ## Claude Code (CLI)
 
 ```bash
-claude mcp add marionette-mcp -- uvx marionette-mcp
+claude mcp add marionette -- marionette-mcp
 ```
 
 Local dev checkout:
 
 ```bash
-claude mcp add marionette-mcp -- C:/Users/you/marionette-mcp/.venv/Scripts/python.exe -m marionette_mcp.server
+claude mcp add marionette -- C:/Users/you/marionette-mcp/.venv/Scripts/python.exe -m marionette_mcp.server
 ```
 
 ## Claude Desktop
@@ -33,7 +35,7 @@ macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`):
 ```json
 {
   "mcpServers": {
-    "marionette-mcp": { "command": "uvx", "args": ["marionette-mcp"] }
+    "marionette": { "command": "marionette-mcp" }
   }
 }
 ```
@@ -45,7 +47,7 @@ macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`):
 ```json
 {
   "mcpServers": {
-    "marionette-mcp": { "command": "uvx", "args": ["marionette-mcp"] }
+    "marionette": { "command": "marionette-mcp" }
   }
 }
 ```
@@ -57,7 +59,7 @@ macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`):
 ```json
 {
   "mcpServers": {
-    "marionette-mcp": { "command": "uvx", "args": ["marionette-mcp"] }
+    "marionette": { "command": "marionette-mcp" }
   }
 }
 ```
@@ -70,7 +72,7 @@ and an explicit `type`:
 ```json
 {
   "servers": {
-    "marionette-mcp": { "type": "stdio", "command": "uvx", "args": ["marionette-mcp"] }
+    "marionette": { "type": "stdio", "command": "marionette-mcp" }
   }
 }
 ```
@@ -87,9 +89,8 @@ Set per client in the `env` block:
 ```json
 {
   "mcpServers": {
-    "marionette-mcp": {
-      "command": "uvx",
-      "args": ["marionette-mcp"],
+    "marionette": {
+      "command": "marionette-mcp",
       "env": {
         "MARIONETTE_URL": "http://127.0.0.1:8766",
         "MARIONETTE_TIMEOUT": "45"
@@ -121,7 +122,7 @@ the traceback there is the real error. See [TROUBLESHOOTING.md](../TROUBLESHOOTI
 No Cascadeur-side install is needed, but every Cascadeur session needs the bootstrap:
 
 ```bash
-uvx marionette-bootstrap
+marionette-bootstrap
 ```
 
 Paste the printed `exec(open(...))` line into **Window → Python Console** and Execute.

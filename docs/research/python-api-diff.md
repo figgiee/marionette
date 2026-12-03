@@ -6,7 +6,7 @@ Date: 2026-10-26. Author: api-diff teammate (task-2).
 | | |
 |---|---|
 | OLD (built/verified against) | `C:\Program Files\Cascadeur` — `cascadeur.exe` 2025.3.3.0.14628 |
-| NEW (target) | `C:\Users\sandv\AppData\Local\Cascadeur` — `cascadeur.exe` 2026.2.3.0.16863 |
+| NEW (target) | `C:\Users\<user>\AppData\Local\Cascadeur` — `cascadeur.exe` 2026.2.3.0.16863 |
 | cascadeur-mcp code audited | `cascadeur_side/cascadeur-mcp/_dispatchers.py` (44 handlers), `process_pending.py`, `refresh_schema.py`, `drain_dialog.py`, `_introspect.py`, `_paths.py`, `_framing.py`, `poppet_events/*`; tool surface `src/poppet_mcp/server.py` (43 tools + `csc://schema` resource) |
 | Method | Diff of `resources/scripts/**` between installs; 2026.2 `.pyi` stubs (`resources/scripts/stubs`, **new in 2026.2**) as authoritative 2026.2 binding surface; 2025.3.3 evidence = old `pycsc` sources, old bundled scripts, and old `samples/api_document.py` (hand-written API reference shipped in both installs); old/new `pycsc` textual diff |
 
@@ -46,7 +46,7 @@ Confidence labels used below: **EVIDENCE** = read directly in a shipped file; **
 ## (b) Per-command table
 
 Legend for paths: repo-relative paths are cascadeur-mcp. `NEW:`/`OLD:` prefixes mean
-`C:\Users\sandv\AppData\Local\Cascadeur\resources\scripts\...` /
+`C:\Users\<user>\AppData\Local\Cascadeur\resources\scripts\...` /
 `C:\Program Files\Cascadeur\resources\scripts\...` (install root-relative shown after the prefix).
 Line numbers are exact where given.
 
@@ -277,7 +277,7 @@ Add `cascadeur_side/poppet_events/scene_idle/cascadeur-mcp_drain.py` with the sa
 1. Stub inventory and signatures: `NEW: resources/scripts/stubs/csc/**/*.pyi`. Grep targets used above: `grep -r "def set_visible_for_layer" stubs/`, `grep -r "def take_image" stubs/`, etc.
 2. Old-version signature ground truth: `OLD: resources/scripts/python/samples/api_document.py` (hand-maintained, incomplete — it omits `RenderToFile` entirely and was *not* updated for 2026.2, so its identical copy in NEW is NOT evidence of API stability; use stubs for 2026.2). Old pycsc sources and old bundled commands corroborate.
 3. Command-contract check: compare `OLD: python/commands_rule.py` vs `NEW: python/python_actions_rule.py`, and count `def command_name` vs `def name(` across `python/commands/**` (92/0 → 0/93).
-4. `pycsc` diff (informational): `git diff --no-index "C:\Program Files\Cascadeur\resources\scripts\python\pycsc" "C:\Users\sandv\AppData\Local\Cascadeur\resources\scripts\python\pycsc"`.
+4. `pycsc` diff (informational): `git diff --no-index "C:\Program Files\Cascadeur\resources\scripts\python\pycsc" "C:\Users\<user>\AppData\Local\Cascadeur\resources\scripts\python\pycsc"`.
 5. Runtime smoke-test list for whoever can launch Cascadeur (these are the only UNKNOWN/runtime items): `AutoPosingTool.AutoPosing` action; `AutoPhysicsTool.Snap to Auto Physics` action; `Scene.Redo`; `RenderToFile.take_image` with 3 args; `delete_objects` with a set; `attr.value(frame)` array shape (`.shape`) for Position/Rotation/Scale; whether the 3 menu commands appear under `Commands → cascadeur-mcp` after adding `name()`.
 
 ---

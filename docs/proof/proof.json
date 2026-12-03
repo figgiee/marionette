@@ -136,12 +136,12 @@
     {
       "tool": "load_scene",
       "args": {
-        "path": "C:\\Users\\sandv\\AppData\\Local\\Cascadeur\\samples\\Cascy.casc"
+        "path": "C:\\Users\\<user>\\AppData\\Local\\Cascadeur\\samples\\Cascy.casc"
       },
       "ok": true,
       "ms": 2862,
       "result": {
-        "path": "C:/Users/sandv/AppData/Local/Cascadeur/samples/Cascy.casc",
+        "path": "C:/Users/<user>/AppData/Local/Cascadeur/samples/Cascy.casc",
         "loaded": true,
         "method": "DataSourceManager.load_scene"
       }
@@ -192,12 +192,12 @@
     {
       "tool": "screenshot_viewport",
       "args": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/screenshots/01_cascy_loaded.png"
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/screenshots/01_cascy_loaded.png"
       },
       "ok": true,
       "ms": 157,
       "result": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/screenshots/01_cascy_loaded.png",
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/screenshots/01_cascy_loaded.png",
         "exists": true,
         "size_bytes": 229774,
         "render_started": true,
@@ -237,12 +237,12 @@
     {
       "tool": "screenshot_viewport",
       "args": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/screenshots/02_selection.png"
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/screenshots/02_selection.png"
       },
       "ok": true,
       "ms": 158,
       "result": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/screenshots/02_selection.png",
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/screenshots/02_selection.png",
         "exists": true,
         "size_bytes": 237978,
         "render_started": true,
@@ -717,12 +717,12 @@
     {
       "tool": "screenshot_viewport",
       "args": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/screenshots/03_keyframe_pose.png"
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/screenshots/03_keyframe_pose.png"
       },
       "ok": true,
       "ms": 160,
       "result": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/screenshots/03_keyframe_pose.png",
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/screenshots/03_keyframe_pose.png",
         "exists": true,
         "size_bytes": 229774,
         "render_started": true,
@@ -807,12 +807,12 @@
     {
       "tool": "screenshot_viewport",
       "args": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/screenshots/04_layer_hidden.png"
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/screenshots/04_layer_hidden.png"
       },
       "ok": true,
       "ms": 164,
       "result": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/screenshots/04_layer_hidden.png",
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/screenshots/04_layer_hidden.png",
         "exists": true,
         "size_bytes": 229774,
         "render_started": true,
@@ -911,12 +911,12 @@
     {
       "tool": "screenshot_viewport",
       "args": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/screenshots/05_autopose.png"
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/screenshots/05_autopose.png"
       },
       "ok": true,
       "ms": 158,
       "result": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/screenshots/05_autopose.png",
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/screenshots/05_autopose.png",
         "exists": true,
         "size_bytes": 237978,
         "render_started": true,
@@ -938,12 +938,12 @@
     {
       "tool": "save_scene",
       "args": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/artifacts/cascy-proof.casc"
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/artifacts/cascy-proof.casc"
       },
       "ok": true,
       "ms": 1282,
       "result": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/artifacts/cascy-proof.casc",
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/artifacts/cascy-proof.casc",
         "method": "view.Scene.save",
         "exists": true,
         "size_bytes": 4077167,
@@ -954,12 +954,12 @@
     {
       "tool": "export_fbx",
       "args": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/artifacts/cascy.fbx"
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/artifacts/cascy.fbx"
       },
       "ok": true,
       "ms": 279,
       "result": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/artifacts/cascy.fbx",
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/artifacts/cascy.fbx",
         "exists": true,
         "size_bytes": 3106976,
         "settings": {
@@ -983,13 +983,13 @@
     {
       "tool": "import_fbx",
       "args": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/artifacts/cascy.fbx",
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/artifacts/cascy.fbx",
         "target": "scene"
       },
       "ok": true,
       "ms": 1546,
       "result": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/artifacts/cascy.fbx",
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/artifacts/cascy.fbx",
         "target": "scene",
         "imported": true
       }
@@ -1011,12 +1011,12 @@
     {
       "tool": "screenshot_viewport",
       "args": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/screenshots/06_imported_fbx.png"
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/screenshots/06_imported_fbx.png"
       },
       "ok": true,
       "ms": 158,
       "result": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/screenshots/06_imported_fbx.png",
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/screenshots/06_imported_fbx.png",
         "exists": true,
         "size_bytes": 237978,
         "render_started": true,
@@ -1098,12 +1098,12 @@
     {
       "tool": "screenshot_viewport",
       "args": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/screenshots/07_duplicate_object.png"
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/screenshots/07_duplicate_object.png"
       },
       "ok": true,
       "ms": 158,
       "result": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/screenshots/07_duplicate_object.png",
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/screenshots/07_duplicate_object.png",
         "exists": true,
         "size_bytes": 237978,
         "render_started": true,
@@ -1167,12 +1167,12 @@
     {
       "tool": "screenshot_viewport",
       "args": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/screenshots/08_final_viewport.png"
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/screenshots/08_final_viewport.png"
       },
       "ok": true,
       "ms": 165,
       "result": {
-        "path": "C:/Users/sandv/Desktop/poppet/docs/proof/screenshots/08_final_viewport.png",
+        "path": "C:/Users/<user>/Desktop/poppet/docs/proof/screenshots/08_final_viewport.png",
         "exists": true,
         "size_bytes": 213366,
         "render_started": true,
