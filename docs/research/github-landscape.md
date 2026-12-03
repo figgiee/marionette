@@ -377,7 +377,7 @@ Repos (metadata via `api.github.com/repos/...`; READMEs via
 Vendor / native server / press:
 
 - Local install 2026.2.3:
-  `C:\Users\sandv\AppData\Local\Cascadeur\resources\scripts\python\scripts\mcp\script_server\server.py`
+  `C:\Users\<user>\AppData\Local\Cascadeur\resources\scripts\python\scripts\mcp\script_server\server.py`
   (297 lines; port 8765, protocol `2024-11-05`, single `run_script` queue, 30 s wait,
   two resources) and `...\mcp\script_server\README.md`, `...\mcp\start_server.py`.
 - https://cascadeur.com/help/category/319 — official 2026.2 release notes ("simple MCP
