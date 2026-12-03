@@ -47,7 +47,7 @@ TOOLSETS: dict[str, Toolset] = {
             "keys_report",
             "set_controller_position",
             "set_controller_rotation",
-            "run_autoposing",
+            "drag_controller",
             "set_interpolation",
             "select_interval",
             "setup_contacts",
@@ -74,11 +74,14 @@ TOOLSETS: dict[str, Toolset] = {
         ),
     ),
     "blocking": Toolset(
-        "Exact pose placement and reads: whole-body pose specs, rest poses, rig audit, "
-        "fingers, telemetry and motion sampling.",
+        "Exact pose placement and reads: whole-body pose specs, AutoPosing locks, rest poses, "
+        "rig audit, fingers, telemetry and motion sampling.",
         (
             "block_poses",
+            "block_walk_cycle",
             "set_pose_keys",
+            "autoposing_locks",
+            "lock_controllers",
             "get_rig_rest",
             "rig_audit",
             "pose_fingers",
@@ -160,7 +163,7 @@ TOOLSETS: dict[str, Toolset] = {
     ),
     "raw": Toolset(
         "Low-level escape hatches: raw script server calls, link status, actions by ID.",
-        ("run_script", "get_script_server_status", "call_action"),
+        ("run_script", "get_script_server_status", "call_action", "run_autoposing"),
     ),
 }
 

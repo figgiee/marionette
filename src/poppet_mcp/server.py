@@ -80,6 +80,12 @@ READ_ONLY_COMMANDS = frozenset(
         "frame_set",
         "viewport_set",
         "dialog_answer",
+        # The drag runs on timers after its start command returns: an autosave must not
+        # land in the middle of it. drag_controller saves when the drag is over.
+        "autoposing_drag_start",
+        "autoposing_drag_status",
+        "window_state",
+        "autoposing_select",
     }
 )
 
@@ -252,11 +258,14 @@ def _call(command: str, **params: Any) -> Any:
 
     Any command that can change a scene is followed by an autosave of every open
     scene (``POPPET_AUTOSAVE=0`` turns it off), so Cascadeur can be closed at any
-    time without a save prompt.
+    time without a save prompt. A tool that sends several commands in a row passes
+    ``_save=False`` on all but the last (each save writes every open tab), and saves
+    once itself when it is done.
     """
     ledger_edit = params.pop("_ledger_edit", True)
+    save = params.pop("_save", True)
     result = _connection().request(command, params)
-    if command not in READ_ONLY_COMMANDS and autosave_enabled():
+    if save and command not in READ_ONLY_COMMANDS and autosave_enabled():
         _autosave()
     if ledger_edit and pass_ledger.enabled() and command in pass_ledger.EDIT_COMMANDS:
         try:
@@ -851,7 +860,14 @@ def load_scene(path: str) -> dict:
     """
     switched = _connection().request("exec_csc", {"code": _SWITCH_TAB_CODE.format(path=path)})
     if isinstance(switched, dict) and "'switched': True" in str(switched.get("repr")):
-        return {"path": path, "loaded": True, "method": "switched to the open tab"}
+        return {
+            "path": path,
+            "loaded": True,
+            "method": "switched to the open tab",
+            "note": "This file was already open, so nothing was read from disk: the tab "
+            "holds the scene as it was last left, edits, locks and all. For a clean "
+            "start, load a copy under a new file name",
+        }
     return _call("load_scene", path=path)
 
 

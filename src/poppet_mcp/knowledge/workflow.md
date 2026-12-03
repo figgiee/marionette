@@ -15,17 +15,20 @@ ballistic flight) and the **cleanup tools** (foot sliding, collisions). Your job
 2. **Get a motion source.** Prefer, in order:
    a. an existing clip (library, mocap, FBX via `import_fbx` / `import_ue_clip`);
    b. AI motion generation (`View.Inbetweening_RunMotionGeneration`) between a few whole-body
-      keys. (Cascadeur's video mocap needs a sign-in; this setup runs signed out.)
+      keys, as a rough start: it moves the keys too, and does not keep a loop closed.
+      (Cascadeur's video mocap needs a sign-in; this setup runs signed out.)
    c. hand-blocked key poses (below).
    A clip you edit almost always looks better than motion invented from numbers.
    With a reference (video, images, mocap), digest it whole first (`digest_video`,
    `digest_take`) and write the plan for every key pose and contact. See
    `cascadeur_guide("reference")`.
 3. **Block key poses, sparsely.** Key only the storytelling poses (contact, down, passing,
-   up, anticipation, apex, landing), as whole-body poses. AutoPosing does not re-pose the
-   body from a script, so read `cascadeur_guide("autoposing")` first. Then let Cascadeur's
-   AI fill between the keys (`View.Inbetweening_RunMotionGeneration` on an interval with 2+
-   keys). Review blocking with STEP interpolation, then switch to BEZIER. With
+   up, anticipation, apex, landing), as whole-body poses. Pose them with
+   `drag_controller` (it drags AutoPosing controllers, so the whole body follows); read
+   `cascadeur_guide("autoposing")` first. Then let Cascadeur's
+   AI fill between the keys (`View.Inbetweening_Run` on an interval with 2+ keys; it keeps
+   the keys as they are). Not on a walk or run in place: the AI fill plants feet in the
+   world, so a treadmill foot holds and snaps; leave that on Bezier. Review blocking with STEP interpolation, then switch to BEZIER. With
    `block_poses`, read `cascadeur_guide("posing")` first: the spine twist, the lean and the
    arm swing are optional keys, and it shows how to close a loop before the physics pass.
 4. **Timing.** Spacing sells weight. Fewer frames = fast and light, more = slow and heavy.

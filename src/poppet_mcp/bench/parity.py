@@ -7,10 +7,14 @@ and closes its tab afterwards. ``cascadeur-bench parity`` runs them all.
 
 Each line: what a person gets by hand, then the pass bar.
 
+T1 and T2 pose by `drag_controller` (a synthetic viewport drag; Cascadeur can be behind
+other windows) and fall back to setting the point directly; `posed_by` says which.
+
 T1 reach: drag the hand up 30 cm; shoulder and chest follow, feet stay.
    Hand within 1 cm of target, clavicle and chest each move 2+ cm, feet under 1 cm.
 T2 crouch: drag the pelvis down 25 cm; hips hinge, knees bend, feet stay.
-   Feet under 1 cm, chest leans 5+ cm further forward, knees at most 10 cm past the toes.
+   Pelvis within 3 cm of where it was dragged (straight down, not off to one side), feet
+   under 1 cm, chest leans 5+ cm further forward, knees at most 10 cm past the toe tips.
 T3 grounded physics: planted feet as fulcrums, AutoPhysics snapped.
    Full physics pass recorded, planted feet move under 0.5 cm, CoM over the feet.
 T4 jump arc: the airborne centre of mass follows a parabola.
@@ -135,6 +139,25 @@ def _need(scene: Scene, spec: dict[str, tuple[str, ...]]) -> dict[str, str]:
     return found  # type: ignore[return-value]
 
 
+def _pose_point(name: str, target: list[float]) -> str:
+    """Move ``name`` to ``target`` on the edit frame the way an animator would: by a drag.
+
+    When the drag cannot run (a minimised window, a controller that will not select), the point is
+    set directly, which is the route that leaves the body behind, and the reply says why.
+    """
+    _srv().set_current_frame(EDIT)
+    why = "drag_controller is not available"
+    drag = getattr(_pt(), "drag_controller", None)
+    if drag is not None:
+        out = drag(name, to=list(target), frame=EDIT, tolerance_cm=1.0)
+        if out.get("dragged"):
+            return "drag_controller"
+        why = str(out.get("why"))
+    _srv().set_controller_position(name, EDIT, *target)
+    _srv().run_autoposing()
+    return f"set_controller_position ({why})"
+
+
 def check_reach(scene: Scene) -> dict[str, Any]:
     p = _need(
         scene,
@@ -149,9 +172,7 @@ def check_reach(scene: Scene) -> dict[str, Any]:
     pts = list(p.values())
     before = scene.pos(pts, EDIT)
     target = [before[p["hand"]][0], before[p["hand"]][1] + 30.0, before[p["hand"]][2]]
-    _srv().set_current_frame(EDIT)
-    _srv().set_controller_position(p["hand"], EDIT, *target)
-    _srv().run_autoposing()
+    how = _pose_point(p["hand"], target)
     after = scene.pos(pts, EDIT)
     moved = _moved(before, after)
     hand_err = round(math.dist(after[p["hand"]], target), 2)
@@ -161,7 +182,8 @@ def check_reach(scene: Scene) -> dict[str, Any]:
         and moved[p["chest"]] >= 2.0
         and max(moved[p["foot_l"]], moved[p["foot_r"]]) < 1.0
     )
-    return {"passed": passed, "measured": {"hand_error_cm": hand_err, "moved_cm": moved}}
+    measured = {"hand_error_cm": hand_err, "moved_cm": moved, "posed_by": how}
+    return {"passed": passed, "measured": measured}
 
 
 def check_crouch(scene: Scene) -> dict[str, Any]:
@@ -178,23 +200,35 @@ def check_crouch(scene: Scene) -> dict[str, Any]:
     pts = [scene.pelvis, *p.values()]
     before = scene.pos(pts, EDIT)
     pel = before[scene.pelvis]
-    _srv().set_current_frame(EDIT)
-    _srv().set_controller_position(scene.pelvis, EDIT, pel[0], pel[1] - 25.0, pel[2])
-    _srv().run_autoposing()
+    goal = [pel[0], pel[1] - 25.0, pel[2]]
+    how = _pose_point(scene.pelvis, goal)
     after = scene.pos(pts, EDIT)
+    pelvis_error = math.dist(after[scene.pelvis], goal)
     moved = _moved(before, after)
     lean_before = before[p["chest"]][2] - before[scene.pelvis][2]
     lean_after = after[p["chest"]][2] - after[scene.pelvis][2]
-    knee_past_toe = after[p["calf_l"]][2] - after[p["toe_l"]][2]
+    # toe_MainPoint is the ball of the foot, not the end of the toes. Measured on Cascy:
+    # ankle to toe point 14.6 cm along the foot, ankle to shoe tip 21.6 cm (1.48 times).
+    ankle_z, ball_z = after[p["foot_l"]][2], after[p["toe_l"]][2]
+    toe_tip_z = ankle_z + TOE_TIP_RATIO * (ball_z - ankle_z)
+    knee_past_toe = after[p["calf_l"]][2] - toe_tip_z
     feet = max(moved[p["foot_l"]], moved[p["foot_r"]])
-    passed = feet < 1.0 and lean_after - lean_before >= 5.0 and knee_past_toe <= 10.0
+    passed = (
+        pelvis_error <= 3.0
+        and feet < 1.0
+        and lean_after - lean_before >= 5.0
+        and knee_past_toe <= 10.0
+    )
     return {
         "passed": passed,
         "measured": {
+            "pelvis_error_cm": round(pelvis_error, 2),
             "feet_moved_cm": feet,
             "chest_lean_gain_cm": round(lean_after - lean_before, 2),
             "knee_past_toe_cm": round(knee_past_toe, 2),
+            "knee_past_ball_of_foot_cm": round(after[p["calf_l"]][2] - ball_z, 2),
             "moved_cm": moved,
+            "posed_by": how,
         },
     }
 
@@ -266,6 +300,7 @@ def check_jump_arc(scene: Scene) -> dict[str, Any]:
     return {"passed": err <= 2.0, "measured": {"parabola_error_cm": err, "airborne": [23, 37]}}
 
 
+TOE_TIP_RATIO = 1.48  # ankle-to-toe-tip over ankle-to-toe-point, measured on Cascy
 STEP_CM = 40.0
 
 

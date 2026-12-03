@@ -8,6 +8,36 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Added
 
+- `block_walk_cycle(style="tutorial")` ends the ball's contact span where the back foot
+  goes onto its toe tip (was 4 frames later at 32 frames): live, `lint_take` read the
+  ball 7 cm off its glide on the rest of the span. A test lints both styles at 24 to 64
+  frames with the tool's own spans.
+- `block_walk_cycle` (toolset `blocking`): one call keys a whole walk cycle on the spot,
+  sized to the open rig, with its finger keys, foot contacts and AutoPhysics priority
+  frames. It is the walk that passed every hard check by hand on the Cascy sample, with the
+  hips and shoulders turning the right way round (the hand-run takes had the leading hip
+  and shoulder going backward). `poppet_mcp.walk` holds the recipe as pure functions.
+- `drag_controller(point, to | delta, frame)`: poses with AutoPosing the way an animator
+  does, by selecting the point's AutoPosing controller and dragging it in the viewport with
+  events made inside Cascadeur (the real mouse and keyboard are not used). The whole body
+  follows. Replies with how close the point landed and which other points moved. In the
+  core toolset in place of `run_autoposing`, which moves to `raw`. Cascadeur can be behind
+  other windows while it runs; only a minimised window or an open Cascadeur dialog stops it, and the reply says which.
+  The drag camera is chosen so no other controller sits under the click, and nothing is
+  dragged unless the click selected exactly the point's own controller.
+- `drag_controller(hold=[...], keep_pose=True)`, `lock_controllers` and `autoposing_locks`:
+  AutoPosing locks from script. A locked point stays put while others are dragged
+  (`hold=["hand_MainPoint_l"]` makes a one-arm reach), and Cascadeur's "preserve current
+  pose?" prompt is answered for you. Locks and controller ids are read from the saved
+  `.casc` (new dependency on Python before 3.14: `zstandard`). The ids are read from the
+  file as it is, so a drag works with autosave off; an unsaved scene is refused instead of
+  dragged blind. A point that stops short lists the locked points holding it back, and the
+  tool saves once per drag instead of after every step.
+- `cascadeur-bench judge --blind`: a control for the judge. The same stills are shown as
+  rows A and B, the AI on top in every second read, with nothing that says which row is the
+  tutorial; scores are turned back into tutorial and AI afterwards (`judge_blind.json`). The
+  named judge is told which row a professional made, and eight different walks all scored
+  20 to 21 against the tutorial's 28: this tells a gap in the motion from one in the labels.
 - The bench renders a take again when some frames come out at another size than the rest,
   and stops the score if they still do. Live, frames 0-6 of one render came out as a small
   viewport box: the judge page showed the take as a speck and no video was written.
@@ -25,6 +55,18 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   inside each read). The old judge was told which row a professional made and is kept as
   `--named`: live, the tutorial scored 28 to 30 named and 16 to 19 blind beside the same two
   walks, the walks 19 to 21 named and 17 blind, and the tutorial beside itself 19 and 19.
+- `block_walk_cycle` places each foot by what touches the floor: the heel rides the floor
+  from the heel strike until the foot is flat, the ball while the heel lifts, the toe tip
+  for the last key, and the ankle goes where that puts it. The ankle itself used to be
+  keyed on the floor's line, which made the heel skate at the strike, the ball skate about
+  7 cm during the push-off, and left the heel 2.5 cm over the floor at the contact
+  (measured live at 32 frames a cycle). The poses at the contact are unchanged; the floor
+  now travels 68.8 cm a step on Cascy (it was 56), and the reply's `size` reports
+  `floor_step_cm` and `floor_cm_per_frame`. The ball's contact span starts when the foot
+  is flat.
+- `block_walk_cycle` defaults to 32 frames, the official tutorial's pace at 30 fps (a step
+  every 16 frames). It was 48, a slow stroll 1.5 times slower than the tutorial, from the
+  same misreading of the tutorial's cycle as the benchmark's.
 - Foot slip on a walk in place is read where the foot touches the floor: at the heel
   (`foot_Self0Point`, now sampled with the main points) and at the ball, each while it is
   within 1 cm of the floor under it, and the belt's speed is read while a foot is flat.
@@ -32,6 +74,31 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   belt's line scored 1.97 cm or 0.68 cm depending on a 0.02 cm difference at a height
   threshold, while the ball of the foot skated about 7 cm under them unmeasured. The
   recorded Bezier take that read 3 cm at the ankle reads 5.7 cm at the ball.
+- `block_walk_cycle(style="tutorial")`: the official tutorial's foot timing, measured on
+  every frame of its video, instead of the textbook heel strike (still the default). The
+  foot lands flat, the back heel stays down until just after the other foot lands and its
+  toe leaves about a fifth of a cycle later, so the swing is shorter and its passing and
+  reach keys come later. Contact spans that run past the loop's end go on from frame 0.
+  Under the eased in-between model its feet stay within 0.8 cm of the floor's glide at 24
+  to 64 frames.
+- `block_walk_cycle`'s arms drag behind the legs: they reach the end of their swing four
+  frames after the heel strike at 32 frames (was on it), after the chest's twist. The forward
+  swing is smaller (upper arm 25 degrees forward, 35 back, was 35 both ways) and the elbow
+  bends 30 degrees at the front (was 48, which held the forearm level), from the tutorial's
+  stills.
+- `block_walk_cycle` without `rest_file` sizes the walk from a shipped rest when the open
+  rig's bone lengths match it (Cascy, UE5 Quinn), and refuses a rig that is not standing at
+  frame 0. Frame 0 of a scene that already has the walk is its contact pose; a second run
+  measured the ankle height off a foot on its heel. Its reply now warns when a contact
+  point has no FulcrumPoint behaviour, and lists contact names it mapped to the rig's.
+- `block_walk_cycle` keys the two frames before each contact (17 keys at 32 frames, was
+  13), and the frame after it on walks slow enough to have one before the settle key.
+  Cascadeur's Bezier in-betweens ease everything to a stop at the clip's first and last
+  key: live, with the last keys at 28 and 32, the ball of the pushing-off foot fell 1.5 to
+  2.7 cm behind the floor on frames 29 to 31 (3.68 cm of slip), while the other step's
+  ball, mid-clip, stayed within 0.45 cm. A cubic spline through the keys with zero speed
+  at both ends reproduces that take to 0.1 cm and is now a test: it predicts under 0.7 cm
+  with the new keys at 24 to 64 frames. The posing guide says the same for any loop.
 - Benchmark: `reference_match_video` sets the take's render beside the tutorial's video
   as two videos (motion in the picture against motion in the picture), lined up the same
   way. The match reads the take's body speed against the tutorial's picture motion; the
@@ -42,7 +109,10 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   best. A walk's two steps are mirror images, so the search fit about as well at two
   shifts and picked whichever hid a timing difference: live, E17 and E18 matched at 0.84
   after the search and at -0.47 and -0.53 with their heel strikes lined up. The tutorial's
-  slow moments come 4 to 7 frames after each heel strike, ours on it. The search's result
+  slow moments come 4 to 7 frames after each landing, in a long double support (measured
+  frame by frame: it lands toes low, keeps the back heel down until the other foot has
+  landed and lifts the toe about a fifth of a cycle later); ours come on the heel strike,
+  with almost no double support. The search's result
   is kept in `curve_search`. Key poses of a loop are counted once per pose (the
   tutorial's seam hold was listed at 0.0 and 0.935 of the cycle, ours at 0 and 1), and the
   yardstick is recomputed from the saved digests with the next pass lined up by its cut.
@@ -163,6 +233,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   first.
 - The benchmark agent can no longer use Bash, PowerShell, Grep or skills that the user's
   own settings allow: a run measures the MCP alone.
+- Guides: `View.Inbetweening_Run` is for motion that travels. On a walk in place it keeps
+  the keys but plants the stance foot near each key (hold, snap, overshoot, measured on
+  Cascy); an in-place cycle stays on Bezier. The posing guide lists what made the walk read.
 - Benchmark judge, third pass (the paired pages were checked against measurements on six
   walk takes): the judge now reads the pages three times and keeps the middle score on
   every line (`--judge-reads`, `totals` and `ai_spread` in `judge.json`), because one take
@@ -172,6 +245,14 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   check: at 400 px a 7.7 cm hip bob is 18 px, and it was read as "flat". The walk task
   pairs on the tutorial's left heel strike, read off its stills
   (`left_heel_strike_frac = 0.209`).
+- `posing` guide: what a walk's arms and hands need, from four takes that changed only the
+  upper body (straight back swing behind the hip, lag in the timing, relaxed fingers, how
+  much chest twist shows, and the physics pass moving the stance feet after arm changes).
+- `posing` guide: the walk advice no longer says a bigger bob and stride make a walk read.
+  The tutorial's walk is small (62 cm stride, under 3 cm of hip bob); what it has is a
+  back-foot kick after toe-off, arms that never stop, a stance knee that gives, and a chest
+  that twists against the hips. The table's ranges now start at the tutorial's size, and
+  the guide says to check contact frames in the shot's camera for a hand over the hip.
 - The walk task carries the tutorial's own size, measured from silhouettes of its stills
   (`[reference.gait]`: stride 62 cm, hip bob 2.6 cm). It is smaller than our takes were
   (73 cm, 7.7 cm): size is not what the tutorial's walk has over ours. `gait` also has
