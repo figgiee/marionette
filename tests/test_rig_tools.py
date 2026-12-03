@@ -85,7 +85,8 @@ def test_set_point_physics_keys_run_edges(monkeypatch):
         1.0,
         frames=[3, 4, 5, 9, 10],
     )
-    assert rec.calls[0] == ("keys_add", {"frames": [3, 6, 9, 11]})
+    # Keying the current pose at the edges is not an animation edit for the pass ledger.
+    assert rec.calls[0] == ("keys_add", {"frames": [3, 6, 9, 11], "_ledger_edit": False})
     assert rec.calls[1][1]["frames"] == [3, 4, 5, 9, 10]
 
 

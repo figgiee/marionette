@@ -184,7 +184,10 @@ def set_point_physics(
             if b != a + 1:
                 edges.update({a + 1, b})
         edges.add(fs[-1] + 1)
-        pt._scall("keys_add", frames=sorted(edges))
+        # Keys the current pose at the run edges so the property can change there. The
+        # motion stays as it was, so this is not an animation edit: counting it as one
+        # made priority frames (set_autophysics_frames) invalidate the contacts.
+        pt._scall("keys_add", frames=sorted(edges), _ledger_edit=False)
     params: dict[str, Any] = {
         "object_names": points,
         "behaviour": behaviour,

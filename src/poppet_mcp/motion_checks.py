@@ -76,8 +76,13 @@ def lint_tracks(
     gravity_per_frame: float,
     slide_tolerance_cm: float = 2.0,
     ballistic_tolerance: float = 0.35,
+    min_arc_error_cm: float = 3.0,
 ) -> list[dict]:
-    """Pure check over sampled tracks; returns a list of problems with reasons."""
+    """Pure check over sampled tracks; returns a list of problems with reasons.
+
+    An airborne phase is flagged when its peak misses the ballistic peak by more than
+    ``ballistic_tolerance`` (relative) and by more than ``min_arc_error_cm``.
+    """
     problems: list[dict] = []
     index = {f: i for i, f in enumerate(frames)}
 
@@ -124,23 +129,29 @@ def lint_tracks(
             # height after t frames: v0 = dy / t + g t / 2, apex rise = v0^2 / 2g
             v0 = (landing[1] - takeoff[1]) / t + gravity_per_frame * t / 2.0
             expected = max(v0, 0.0) ** 2 / (2.0 * gravity_per_frame)
-            ratio = rise / expected if expected else float("inf")
+            # No ratio when a ballistic body would not rise at all (a one-frame gap between
+            # supports): infinity is not valid JSON and says nothing useful.
+            ratio = rise / expected if expected > 1e-6 else None
             entry = {
                 "kind": "airborne_phase",
                 "span": [a, b],
                 "frames": t,
                 "rise_cm": round(rise, 2),
                 "ballistic_rise_cm": round(expected, 2),
-                "ratio": round(ratio, 2),
+                "ratio": round(ratio, 2) if ratio is not None else None,
             }
-            if abs(ratio - 1) > ballistic_tolerance:
+            # A few centimetres either way is noise for a stumble or a shuffle step, whatever
+            # the ratio says (a 2-frame gap with a 1.6 cm drop read as ratio infinity).
+            off_cm = abs(rise - expected)
+            relative_off = ratio is None or abs(ratio - 1) > ballistic_tolerance
+            if relative_off and off_cm > min_arc_error_cm:
                 entry["why"] = (
                     f"Airborne for {t} frames from this takeoff to this landing height, a "
                     f"ballistic body peaks {expected:.1f} cm above takeoff; {com_point} peaks "
                     f"{rise:.1f} cm above it. "
                     + (
                         "The flight is too long for the height: shorten it or raise the arc."
-                        if ratio < 1
+                        if rise < expected
                         else "The arc is too high for the flight time: "
                         "lengthen it or lower the arc."
                     )
@@ -157,6 +168,7 @@ def lint_take(
     com_point: str = "pelvis_MainPoint",
     slide_tolerance_cm: float = 2.0,
     ballistic_tolerance: float = 0.35,
+    min_arc_error_cm: float = 3.0,
 ) -> dict:
     """Check a blocked take for physically impossible motion before running physics.
 
@@ -167,10 +179,12 @@ def lint_take(
       ``slide_tolerance_cm`` during its span (feet skating between keys).
     - ``airborne_phase``: for each span with no support, how far ``com_point``
       rises compared with a ballistic arc under the scene's gravity. A ratio far
-      from 1 means AutoPhysics cannot follow the keys.
+      from 1 means AutoPhysics cannot follow the keys. Misses smaller than
+      ``min_arc_error_cm`` are reported without a problem (stumbles and shuffles).
 
-    The pelvis is a stand-in for the centre of mass; pass ``"Center of Mass"`` if
-    the rig has that object. Passing the lint does not mean the take reads well.
+    The pelvis is a stand-in for the centre of mass; pass ``"Center of mass"`` (the
+    UE5 Manny and Quinn rigs' name) if the rig has one. Passing the lint does not mean
+    the take reads well.
     """
     timing = _scall("scene_timing")
     g = timing.get("gravity_per_frame") or GRAVITY_CM_S2 / 900.0
@@ -178,7 +192,14 @@ def lint_take(
     tracks = _sample(names, frame_start, frame_end, 1)
     frames = list(range(frame_start, frame_end + 1))
     problems = lint_tracks(
-        tracks, frames, contacts, com_point, g, slide_tolerance_cm, ballistic_tolerance
+        tracks,
+        frames,
+        contacts,
+        com_point,
+        g,
+        slide_tolerance_cm,
+        ballistic_tolerance,
+        min_arc_error_cm,
     )
     return {
         "gravity_per_frame_cm": g,

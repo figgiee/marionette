@@ -153,11 +153,17 @@ def _call(command: str, **params: Any) -> Any:
         _autosave()
     if ledger_edit and pass_ledger.enabled() and command in pass_ledger.EDIT_COMMANDS:
         try:
-            scene = params.get("scene_name") or current_scene_name()
-            pass_ledger.mark(scene, "edited", command)
+            pass_ledger.mark(ledger_key(params.get("scene_name")), "edited", command)
         except Exception as exc:  # pragma: no cover - the ledger must never fail a tool
             print(f"poppet pass ledger failed: {exc}", file=sys.stderr)
     return result
+
+
+def _key_from_repr(out: Any) -> str | None:
+    raw = out.get("repr") if isinstance(out, dict) else None
+    if raw and raw not in ("None", "''"):
+        return raw.strip("'\"").replace("\\\\", "/").replace("\\", "/")
+    return None
 
 
 def current_scene_name() -> str | None:
@@ -165,18 +171,44 @@ def current_scene_name() -> str | None:
 
     A path keeps two files of the same name in different folders apart.
     """
-    out = _connection().request("exec_csc", {"code": _SCENE_KEY_CODE})
-    raw = out.get("repr") if isinstance(out, dict) else None
-    if raw and raw not in ("None", "''"):
-        return raw.strip("'\"").replace("\\\\", "/").replace("\\", "/")
+    key = _key_from_repr(_connection().request("exec_csc", {"code": _SCENE_KEY_CODE}))
+    if key:
+        return key
     info = _connection().request("scene_info", {})
     return info.get("scene_name") if isinstance(info, dict) else None
+
+
+def ledger_key(scene_name: str | None = None) -> str | None:
+    """The pass ledger's key for the tab named ``scene_name``, or for the visible tab.
+
+    Every ledger entry must use the same key for the same scene. A tab pinned with
+    ``use_scene`` is known by its tab name, while the export gate looks the visible tab
+    up by its file path; resolving the name to the path here keeps both on one entry
+    (on 2026-12-03 they split, and a finished pass could never be exported).
+    """
+    if not scene_name:
+        return current_scene_name()
+    try:
+        out = _connection().request("exec_csc", {"code": _SCENE_PATH_CODE.format(name=scene_name)})
+        return _key_from_repr(out) or scene_name
+    except Exception:  # pragma: no cover - needs a live Cascadeur
+        return scene_name
 
 
 _SCENE_KEY_CODE = """
 import csc
 _cur = csc.app.get_application().current_scene()
 result = (_cur.get_path_name() or _cur.name()) if _cur is not None else None
+"""
+
+# An exact tab name first, then a unique prefix: the in-app scene lookup accepts both.
+_SCENE_PATH_CODE = """
+import csc
+_all = list(csc.app.get_application().get_scene_manager().scenes())
+_hit = [s for s in _all if s.name() == {name!r}]
+if not _hit:
+    _hit = [s for s in _all if s.name().startswith({name!r})]
+result = (_hit[0].get_path_name() or _hit[0].name()) if len(_hit) == 1 else None
 """
 
 
