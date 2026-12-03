@@ -30,6 +30,30 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   retime spread them into hold-then-snap jumps.
 - Autosave skips read-only scene files instead of leaving Cascadeur's temp copy
   next to them.
+- `cascadeur_preflight` reports an expired login as a warning, not a problem: import,
+  physics, renders and export work signed out. It counts login errors only since
+  Cascadeur's last start and reports the version Cascadeur logged then.
+- `review_sheet` takes `game_preset`; the new `third_person` preset frames a chase camera.
+- `retime_keys` takes `drop_colliding` to keep one key per target frame when a
+  compression lands neighbouring keys on the same frame.
+- `lint_take` ignores airborne phases that miss the ballistic peak by less than
+  `min_arc_error_cm` (3 cm by default) and no longer returns an infinite ratio.
+
+### Fixed
+
+- `import_ue_clip` imported nothing from clips whose skeleton hangs under `SKM_Manny`
+  (the stock `UE5_Manny.casc` names that node `SKM_Manny_Simple`) and still reported
+  success. It now renames the rig's node to the file's for the import, then back, and
+  raises when the scene ends up with one frame.
+- With a tab pinned by `use_scene`, the pass ledger recorded contacts, physics and the
+  audit under the tab name and edits under the file path, so a finished pass could never
+  be exported. Every entry now uses the file path.
+- `set_autophysics_frames` and other `set_point_physics` calls no longer count as an
+  animation edit, which made priority frames invalidate the contacts.
+- `physics_pass` confirms `fulcrum_motion_cleaning` from Cascadeur's log; only the three
+  required steps decide whether the pass counts.
+- `unbake_take` also smooths a FIXED section the unbaker leaves behind, which made
+  `retime_keys` refuse the take.
 
 ## [1.1.1] — 2026-11-08
 

@@ -101,3 +101,24 @@ def test_physics_settings_after_the_pass_require_physics_again_but_keep_contacts
     time.sleep(0.05)
     pass_ledger.mark("b.casc", "audit", {"passed": True})
     assert set(pass_ledger.status("b.casc")["missing"]) == {"physics"}
+
+
+def test_a_pinned_tab_and_the_visible_tab_share_one_ledger_entry(monkeypatch):
+    """use_scene pins a tab by name; the export gate looks the tab up by path."""
+    from poppet_mcp import server
+
+    path = "C:/work/take.casc"
+
+    class Conn:
+        def request(self, command, params):
+            code = params.get("code", "")
+            if "scenes()" in code:  # a pinned tab name resolved to its file
+                return {"repr": repr(path) if "'take.casc'" in code else "None"}
+            if "current_scene()" in code:  # the visible tab
+                return {"repr": repr(path)}
+            return {}
+
+    monkeypatch.setattr(server, "_connection", lambda: Conn())
+    assert server.ledger_key("take.casc") == path
+    assert server.ledger_key(None) == path
+    assert server.ledger_key("other.casc") == "other.casc"

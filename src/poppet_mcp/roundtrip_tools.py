@@ -179,6 +179,57 @@ def _scene_frames() -> int:
     return int(info["frames"])
 
 
+# Cascadeur matches imported animation by each bone's full path from the file's top node
+# (``SKM_Manny/root/pelvis``). The stock UE5_Manny.casc names that node SKM_Manny_Simple,
+# so Epic-named clips (Hit Reaction pack, 2026-12-03) imported nothing and the tool still
+# reported success. The rig's node is renamed to the file's for the import, then back.
+_IMPORT_ANIM_CODE = """
+import csc, json
+app = csc.app.get_application()
+mv = scene.model_viewer()
+bv = mv.behaviour_viewer()
+want = {want!r}
+target = None
+for o in mv.get_objects():
+    if mv.get_object_name(o) == 'root':
+        try:
+            p = bv.get_behaviour_object(bv.get_behaviour_by_name(o, 'Basic'), 'parent')
+            if p is not None and not p.is_null():
+                target = p
+        except Exception:
+            pass
+        break
+rig_root = mv.get_object_name(target) if target is not None else None
+renamed = None
+
+def _rename(name):
+    def _do(model, update, scene_updater):
+        model.set_object_name(target, name)
+    if scene.modify_update('cascadeur-mcp: match FBX root name', _do) is False:
+        raise RuntimeError('renaming %r to %r failed; see the Cascadeur event log'
+                           % (mv.get_object_name(target), name))
+
+if want and rig_root and rig_root != want:
+    renamed = rig_root
+    _rename(want)
+loader = app.get_tools_manager().get_tool('FbxSceneLoader').get_fbx_loader(
+    app.get_scene_manager().current_scene())
+settings = csc.fbx.FbxSettings()
+settings.mode = csc.fbx.FbxSettingsMode.Binary
+settings.up_axis = csc.fbx.FbxSettingsAxis.Y
+settings.bake_animation = True
+settings.apply_euler_filter = True
+loader.set_settings(settings)
+try:
+    loader.import_animation({path!r})
+finally:
+    if renamed:
+        _rename(renamed)
+print({mark!r} + json.dumps({{'rig_root': rig_root, 'renamed_from': renamed,
+    'frames': int(scene.data_viewer().get_animation_size())}}))
+"""
+
+
 @mcp.tool()
 def import_ue_clip(
     fbx_path: str,
@@ -207,18 +258,43 @@ def import_ue_clip(
     if not src.is_file():
         raise ValueError(f"FBX not found: {fbx_path}")
     report: dict[str, Any] = {}
+    if not base_scene:
+        _visible_tab_only("import_ue_clip")
     if base_scene:
         if not save_as:
             raise ValueError(
                 "save_as is required with base_scene, so the base file is never edited"
             )
+        if pt._target_scene:
+            # The clip goes into the new tab, but reads below would follow the pin to the
+            # old one. Unpin; the caller pins the new tab with use_scene if wanted.
+            report["unpinned"] = pt._target_scene
+            pt._target_scene = None
         report["base_scene"] = _call("load_scene", path=base_scene).get("path")
         report["scene"] = _call("save_scene", path=save_as).get("path")
     prepared = Path(tempfile.gettempdir()) / "poppet-ue-import" / src.name
     report["axes"] = fbx_axis.prepare_unreal_fbx(src, prepared)
-    pt._scall("fbx_import", path=str(prepared), target="animation")
+    file_root = fbx_axis.joint_parent_name(prepared.read_bytes())
+    imported = _exec_json(
+        _IMPORT_ANIM_CODE.format(
+            path=str(prepared).replace("\\", "/"), want=file_root, mark=JSON_MARK
+        )
+    )
+    if imported.get("renamed_from"):
+        report["root_name_matched"] = {
+            "file": file_root,
+            "rig": imported["renamed_from"],
+            "note": "the rig's top node was renamed to the file's for the import, then back",
+        }
     frames = _scene_frames()
     report["frames"] = frames
+    if frames <= 1:
+        raise RuntimeError(
+            f"Cascadeur imported no animation from {src.name} (the scene has {frames} frame). "
+            f"The file's skeleton hangs under {file_root!r} and the rig's under "
+            f"{imported.get('rig_root')!r}; Cascadeur matches bones by that full path. "
+            "See Cascadeur's log for 'No object with id ... was found in import data'."
+        )
     joints = _present(CHECK_JOINTS)
     casc = sample_positions(joints, frames)
     first = casc.get(0, {})
@@ -276,9 +352,12 @@ finally:
 
 # The unbaker leaves STEP on sections between adjacent keys. Harmless while they stay one
 # frame apart, but any retime spreads them into hold-then-snap jumps, so smooth them now.
+# It can also leave the FIXED hold from the prepare step on a section it did not revisit
+# (the last section of a 121-frame hit reaction, 2026-12-03), which retime_keys refuses.
 STEP = csc.layers.layer.Interpolation.STEP
 SMOOTH = csc.layers.layer.Interpolation.CLAMPED_BEZIER
 smoothed = [0]
+unfixed = [0]
 
 def _smooth(model, update, scene_updater):
     le = model.layers_editor()
@@ -287,10 +366,11 @@ def _smooth(model, update, scene_updater):
         fr = [int(f) for f in layer.key_frame_indices()]
         for f in fr[:-1]:
             s = layer.sections[f]
-            if s.interval.interpolation == STEP:
+            kind = s.interval.interpolation
+            if kind == STEP or kind == FIX:
                 s.interval.interpolation = SMOOTH
                 le.set_section(s, f, lid)
-                smoothed[0] += 1
+                (smoothed if kind == STEP else unfixed)[0] += 1
 
 scene.modify_update('cascadeur-mcp: unbake smooth steps', _smooth)
 layers = []
@@ -310,6 +390,7 @@ print({mark!r} + json.dumps({{
     'parameters': {{'threshold_cm': params[0], 'fingers_threshold': params[1],
                     'ik_preference': params[2], 'clamp_preference': params[3]}},
     'seconds': round(time.time() - t0, 1), 'step_sections_smoothed': smoothed[0],
+    'fixed_sections_smoothed': unfixed[0],
 }}))
 """
 
@@ -400,12 +481,14 @@ def review_sheet(
     side_preset: str = "side_left",
     width: int = 960,
     height: int = 540,
+    game_preset: str = "game_topdown",
 ) -> dict:
-    """Paired review sheet: the game's top-down camera on the top row, a side view below.
+    """Paired review sheet: the game's camera on the top row, a side view below.
 
-    Renders every ``frame_step``-th frame twice (``game_topdown`` preset, then
-    ``side_preset``), both fixed at the first frame's framing, and tiles them into
-    ``<out_dir>/review.png`` with one column per frame. Judge from the top row first.
+    Renders every ``frame_step``-th frame twice (``game_preset``, then ``side_preset``),
+    both fixed at the first frame's framing, and tiles them into ``<out_dir>/review.png``
+    with one column per frame. Judge from the top row first. ``game_topdown`` is the ARPG
+    demo's camera; use ``third_person`` for a chase-camera game such as Revenant.
     """
     out = Path(out_dir)
     game = pt.render_frames(
@@ -415,7 +498,7 @@ def review_sheet(
         frame_step=frame_step,
         width=width,
         height=height,
-        camera_preset="game_topdown",
+        camera_preset=game_preset,
         encode_mp4=False,
     )
     side = pt.render_frames(
@@ -451,11 +534,15 @@ def review_sheet(
     }
 
 
-def remap_frames(keys: list[int], anchors: list[list[int]]) -> dict[int, int]:
+def remap_frames(
+    keys: list[int], anchors: list[list[int]], drop_colliding: bool = False
+) -> dict[int, int]:
     """Map key frames through a piecewise-linear time warp given as ``[[src, dst], ...]``.
 
     Frames before the first anchor or after the last one shift with that anchor.
-    Raises when two keys would land on the same frame.
+    Raises when two keys would land on the same frame, unless ``drop_colliding``: then
+    one key per target frame is kept (an anchor's own key first, else the earlier key)
+    and the others are left out of the mapping, for the caller to remove.
     """
     pts = sorted((int(s), int(d)) for s, d in anchors)
     if not pts:
@@ -475,16 +562,43 @@ def remap_frames(keys: list[int], anchors: list[list[int]]) -> dict[int, int]:
         raise AssertionError("unreachable")
 
     out = {int(f): warp(int(f)) for f in keys}
+    anchor_sources = {s for s, _ in pts}
     landed: dict[int, int] = {}
     for f, g in sorted(out.items()):
         if g < 0:
             raise ValueError(f"key {f} would move to negative frame {g}")
         if g in landed:
-            raise ValueError(
-                f"keys {landed[g]} and {f} would both land on frame {g}; drop one first"
-            )
+            if not drop_colliding:
+                raise ValueError(
+                    f"keys {landed[g]} and {f} would both land on frame {g}; drop one first "
+                    "or pass drop_colliding=True"
+                )
+            if f in anchor_sources and landed[g] not in anchor_sources:
+                landed[g] = f
+            continue
         landed[g] = f
-    return out
+    return {f: g for g, f in landed.items()}
+
+
+_DROP_KEYS_CODE = """
+import json
+lv = scene.layers_viewer()
+ids = [lid for lid in lv.all_layer_ids() if not lid.is_null()]
+drop = set(int(f) for f in {frames!r})
+removed = [0]
+
+def _drop(model, update, scene_updater):
+    le = model.layers_editor()
+    for lid in ids:
+        for f in [int(f) for f in lv.layer(lid).key_frame_indices()]:
+            if f in drop:
+                le.unset_section(f, lid)
+                removed[0] += 1
+
+if scene.modify_update('cascadeur-mcp: drop colliding keys', _drop) is False:
+    raise RuntimeError('dropping keys failed; see the Cascadeur event log')
+print({mark!r} + json.dumps({{'removed': removed[0]}}))
+"""
 
 
 _RETIME_CODE = """
@@ -554,7 +668,7 @@ print({mark!r} + json.dumps({{'frames_before': n_before, 'frames_after': n_after
 
 
 @mcp.tool()
-def retime_keys(anchors: list[list[int]]) -> dict:
+def retime_keys(anchors: list[list[int]], drop_colliding: bool = False) -> dict:
     """Move the take's key frames through a time warp, keeping every key's pose.
 
     ``anchors`` is a list of ``[source_frame, destination_frame]`` pairs. Keys between two
@@ -563,12 +677,20 @@ def retime_keys(anchors: list[list[int]]) -> dict:
     ``[[0, 0], [21, 13], [80, 72]]``. Works on unbaked takes (run ``unbake_take`` first):
     the in-between frames follow from the keys and their interpolation. The clip length
     is trimmed to the last key. Acts on the visible tab; run it on a saved copy.
+
+    Compressing an unbaked take usually lands two neighbouring keys on one frame, and the
+    tool refuses. ``drop_colliding=True`` keeps one key per frame (an anchor's own key
+    first, else the earlier one) and removes the others; ``dropped`` lists them.
     """
     _visible_tab_only("retime_keys")
     backup = _backup("retime")
     keys = sorted(set(pt._scall("keys_report")["key_frames"]))
-    mapping = remap_frames(keys, anchors)
+    mapping = remap_frames(keys, anchors, drop_colliding=drop_colliding)
+    dropped = [f for f in keys if f not in mapping]
+    if dropped:
+        _exec_json(_DROP_KEYS_CODE.format(frames=dropped, mark=JSON_MARK))
     report = _exec_json(_RETIME_CODE.format(mapping=mapping, mark=JSON_MARK))
+    report["dropped"] = dropped
     report["backup"] = backup
     report["moved"] = {str(f): g for f, g in mapping.items() if f != g}
     report["next"] = (
