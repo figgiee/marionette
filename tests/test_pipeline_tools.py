@@ -254,25 +254,41 @@ def test_contact_sheet(tmp_path):
     assert sheet.size == (480, 180)
 
 
+class _PreflightConn:
+    url = "http://127.0.0.1:8766"
+
+    def health(self):
+        return {"ok": True}
+
+    def request(self, command, params):
+        return {"pong": True, "has_scene": True}
+
+
 def test_preflight_is_ready_signed_out_and_warns(monkeypatch, tmp_path):
     log = tmp_path / "cascadeur_log.log"
-    log.write_text("ok\n[auth] invalid or expired JSON Web Token\n")
+    log.write_text(
+        "2026-12-02 Program version: 2026.2.3 abc\nok\n[auth] invalid or expired JSON Web Token\n"
+    )
     monkeypatch.setattr(pt, "CASCADEUR_LOG", log)
-
-    class Conn:
-        url = "http://127.0.0.1:8766"
-
-        def health(self):
-            return {"ok": True}
-
-        def request(self, command, params):
-            return {"pong": True, "has_scene": True}
-
-    monkeypatch.setattr(pt, "_connection", lambda: Conn())
+    monkeypatch.setattr(pt, "_connection", lambda: _PreflightConn())
     report = pt.cascadeur_preflight()
     assert report["ready"] is True and report["problems"] == []
     assert report["signed_in"] is False
     assert any("unbake_take" in w for w in report["warnings"])
+    assert report["cascadeur_version"] == "2026.2.3"
+
+
+def test_preflight_ignores_login_errors_from_an_earlier_launch(monkeypatch, tmp_path):
+    log = tmp_path / "cascadeur_log.log"
+    log.write_text(
+        "Program version: 2026.2.2 old\n[auth] invalid or expired JSON Web Token\n"
+        "Program version: 2026.2.3 new\nok\n"
+    )
+    monkeypatch.setattr(pt, "CASCADEUR_LOG", log)
+    monkeypatch.setattr(pt, "_connection", lambda: _PreflightConn())
+    report = pt.cascadeur_preflight()
+    assert report["warnings"] == []
+    assert report["cascadeur_version"] == "2026.2.3"
 
 
 def test_run_script_refuses_video_export(monkeypatch):
@@ -381,6 +397,27 @@ def test_lint_flags_floaty_flight_and_sliding_foot():
     )
     kinds = {p["kind"] for p in problems if "why" in p}
     assert kinds == {"planted_point_slides", "airborne_phase"}
+
+
+def test_lint_ignores_a_short_stumble_gap_and_never_returns_infinity():
+    import json
+
+    from poppet_mcp.motion_checks import lint_tracks
+
+    frames = list(range(11))
+    # Feet change over at frame 5 with the centre of mass dropping 1.6 cm (a stumble).
+    com = [[0.0, 95.0 - (1.6 if f == 5 else 0.0), float(f)] for f in frames]
+    foot = [[0.0, 8.0, 0.0] for _ in frames]
+    problems = lint_tracks(
+        {"Center of mass": com, "foot_MainPoint_l": foot, "foot_MainPoint_r": foot},
+        frames,
+        {"foot_MainPoint_l": [[0, 4]], "foot_MainPoint_r": [[6, 10]]},
+        "Center of mass",
+        1.0889,
+    )
+    airborne = [p for p in problems if p["kind"] == "airborne_phase"]
+    assert len(airborne) == 1 and "why" not in airborne[0]
+    json.dumps(problems, allow_nan=False)
 
 
 def test_use_scene_routes_data_and_guards_ui(fake, monkeypatch):

@@ -23,7 +23,7 @@ from typing import Any
 
 from poppet_mcp import pass_ledger
 from poppet_mcp.posing import Rig
-from poppet_mcp.server import _call, _connection, current_scene_name, mcp
+from poppet_mcp.server import _call, _connection, ledger_key, mcp
 
 DATA_DIR = Path(__file__).with_name("data")
 CASCADEUR_LOG = (
@@ -135,17 +135,26 @@ def version_tuple(text: str | None) -> tuple[int, ...] | None:
     return tuple(int(n) for n in numbers) if len(numbers) >= 2 else None
 
 
+PROGRAM_VERSION = re.compile(r"Program version:\s*(\S+)")
+
+
 def _scan_log(path: Path, max_bytes: int = 400_000) -> dict:
+    """Login errors since Cascadeur last started, and the version it logged at that start.
+
+    The log keeps every launch, so only lines after the last ``Program version`` line
+    count: an expired token from an earlier session says nothing about this one.
+    """
     if not path.exists():
         return {"log_found": False}
-    size = path.stat().st_size
-    with path.open("rb") as handle:
-        handle.seek(max(0, size - max_bytes))
-        tail = handle.read().decode("utf-8", errors="replace").splitlines()
-    hits = [line.strip()[:300] for line in tail if LOGIN_ERROR.search(line)]
+    text = path.read_bytes().decode("utf-8", errors="replace")
+    starts = list(PROGRAM_VERSION.finditer(text))
+    version = starts[-1].group(1) if starts else None
+    since = text[starts[-1].start() :] if starts else text[-max_bytes:]
+    hits = [line.strip()[:300] for line in since.splitlines() if LOGIN_ERROR.search(line)]
     return {
         "log_found": True,
         "log_path": str(path),
+        "program_version": version,
         "login_errors": hits[-3:],
         "login_error_count": len(hits),
     }
@@ -157,9 +166,10 @@ def cascadeur_preflight() -> dict:
 
     Returns ``ready`` plus a ``problems`` list with the fix for each one. Checks:
     the script server answers; a scene is open; the in-app runtime matches this
-    client. ``cascadeur_version`` is the running app's version; one older than 2026.3 is
-    a warning, because two installs can sit side by side. Signing in is optional: when
-    the log shows no valid login, ``signed_in`` is False and ``warnings`` says which
+    client. ``cascadeur_version`` is the running app's version (else the one Cascadeur
+    logged at its last start); one older than 2026.3 is a warning, because two installs
+    can sit side by side. Signing in is optional: when the log shows an expired or invalid
+    login since Cascadeur started, ``signed_in`` is False and ``warnings`` says which
     features need one (Animation Unbaking and video mocap); everything else works.
     """
     problems: list[str] = []
@@ -194,8 +204,10 @@ def cascadeur_preflight() -> dict:
             problems.append(f"Runtime ping failed: {exc}")
     log = _scan_log(CASCADEUR_LOG)
     report["log"] = log
+    report["cascadeur_version"] = report.get("cascadeur_version") or log.get("program_version")
     report["signed_in"] = not log.get("login_error_count")
     if not report["signed_in"]:
+        # Not a blocker: import, posing, physics, renders and export work signed out.
         warnings.append(
             "Cascadeur is signed out (that's fine). Animation Unbaking (unbake_take) and "
             "video mocap need a sign-in and won't work; everything else does."
@@ -599,6 +611,9 @@ STEP_EVIDENCE = {
     "autophysics_on": SOLVER_DONE,
     "autophysics_snap": "Snap to autophysics",
     "collision_cleaning": "Collision cleaning completed",
+    # Logged as "Fulcrum motion cleaning completed from 0 to 96 frames" (2026-12-03).
+    "fulcrum_motion_cleaning": "Fulcrum motion cleaning completed",
+    "fulcrum_motion_cleaning_keep_keys": "Fulcrum motion cleaning completed",
 }
 
 
@@ -848,7 +863,10 @@ def physics_pass(
     order_ok = _in_order(_physics_order(report["steps"]))
     clip_frames = int(_scall("scene_timing").get("frames") or 0)
     whole_clip = frame_start <= 0 and (not clip_frames or frame_end >= clip_frames - 1)
-    complete = order_ok and whole_clip and not open_dialogs and not not_run
+    required = ("autophysics_on", "autophysics_snap", "collision_cleaning")
+    complete = (
+        order_ok and whole_clip and not open_dialogs and not any(s in required for s in not_run)
+    )
     report["counts_as_physics_pass"] = complete
     if not complete:
         report["pass_note"] = (
@@ -893,7 +911,7 @@ def scene_key() -> str | None:
     """The scene the pass ledger records against: the pinned scene, else the visible tab."""
     if not pass_ledger.enabled():
         return None
-    return current_scene_name(_target_scene)
+    return ledger_key(_target_scene)
 
 
 # ----------------------------------------------------------------------------
@@ -913,6 +931,9 @@ CAMERA_PRESETS = {
     # same 60 degree line to frame the body at the same size. Placed behind the
     # character (-Z); pass camera_distance to change the range.
     "game_topdown": (0.0, 2252.0, -1300.0),
+    # A third-person chase camera (Revenant): behind the character, over the right
+    # shoulder, eye a little above head height.
+    "third_person": (-50.0, 75.0, -380.0),
 }
 
 
@@ -1036,7 +1057,8 @@ def render_frames(
 
     Camera: either an explicit ``camera_position``/``camera_target``, or a
     ``camera_preset`` (``side_left``, ``side_right``, ``three_quarter``, ``front``,
-    ``back``, ``game_topdown``) placed relative to ``follow_point``. The camera stays fixed at the
+    ``back``, ``game_topdown``, ``third_person``) placed relative to ``follow_point``. The
+    camera stays fixed at the
     first frame's framing unless ``track_camera`` is set. Fixed framing is the
     honest review shot: the body travels through the frame and feet stay visible.
 
