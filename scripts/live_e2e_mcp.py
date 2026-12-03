@@ -1,8 +1,8 @@
 """Live end-to-end test through the real MCP stdio transport.
 
-Spawns ``cascadeur-mcp`` exactly as a client would, performs the MCP handshake,
+Spawns ``marionette-mcp`` exactly as a client would, performs the MCP handshake,
 lists tools, and calls a handful of tools that reach the running Cascadeur.
-Requires Cascadeur 2026.2.3 with cascadeur-mcp's console bootstrap active.
+Requires Cascadeur 2026.2.3 with marionette-mcp's console bootstrap active.
 
 Usage::
 
@@ -24,10 +24,10 @@ EXPECTED_MIN_TOOLS = 45
 
 async def run() -> int:
     env = os.environ.copy()
-    env.pop("POPPET_URL", None)  # exercise port auto-discovery via server.json
+    env.pop("MARIONETTE_URL", None)  # exercise port auto-discovery via server.json
     params = StdioServerParameters(
         command=sys.executable,
-        args=["-m", "poppet_mcp.server"],
+        args=["-m", "marionette_mcp.server"],
         env=env,
     )
     failures = 0
@@ -77,7 +77,7 @@ async def run() -> int:
     if failures:
         print(f"{failures} MCP end-to-end check(s) failed")
         return 1
-    print("MCP stdio -> cascadeur-mcp -> Cascadeur end-to-end checks passed")
+    print("MCP stdio -> marionette-mcp -> Cascadeur end-to-end checks passed")
     return 0
 
 

@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from poppet_mcp import pass_ledger
-from poppet_mcp import pipeline_tools as pt
-from poppet_mcp.server import mcp
+from marionette_mcp import pass_ledger
+from marionette_mcp import pipeline_tools as pt
+from marionette_mcp.server import mcp
 
 FLOOR_POINTS = ["foot_l", "foot_r", "ball_l", "ball_r", "hand_l", "hand_r", "head", "pelvis"]
 FEET = ["foot_l", "foot_r"]

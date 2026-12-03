@@ -7,8 +7,8 @@ from collections import Counter
 
 import pytest
 
-from poppet_mcp import toolsets
-from poppet_mcp.server import mcp
+from marionette_mcp import toolsets
+from marionette_mcp.server import mcp
 
 
 def _names() -> set[str]:

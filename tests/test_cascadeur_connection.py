@@ -12,15 +12,15 @@ import urllib.error
 
 import pytest
 
-from poppet_mcp import _expression
-from poppet_mcp.cascadeur_connection import (
+from marionette_mcp import _expression
+from marionette_mcp.cascadeur_connection import (
     CascadeurConnection,
     CascadeurNotRunning,
     CascadeurProtocolError,
     CascadeurScriptError,
     CascadeurTimeout,
 )
-from poppet_mcp.runtime import load_source, runtime_version, source_digest
+from marionette_mcp.runtime import load_source, runtime_version, source_digest
 
 
 def test_runtime_source_declares_version_once():
@@ -58,12 +58,12 @@ def test_url_error_is_reported_as_not_running():
     exc = urllib.error.URLError(ConnectionRefusedError(10061, "refused"))
     mapped = connection._describe_url_error(connection.url + "/health", exc)
     assert isinstance(mapped, CascadeurNotRunning)
-    assert "cascadeur-bootstrap" in str(mapped)
+    assert "marionette-bootstrap" in str(mapped)
 
 
 def test_connection_defaults_track_environment(monkeypatch):
-    monkeypatch.setenv("POPPET_URL", "http://127.0.0.1:9999")
-    monkeypatch.setenv("POPPET_TIMEOUT", "12.5")
+    monkeypatch.setenv("MARIONETTE_URL", "http://127.0.0.1:9999")
+    monkeypatch.setenv("MARIONETTE_TIMEOUT", "12.5")
     connection = CascadeurConnection()
     assert connection.url == "http://127.0.0.1:9999"
     assert connection.timeout == 12.5
@@ -99,6 +99,6 @@ def test_request_raises_script_error_with_traceback(monkeypatch):
 
 
 def test_bootstrap_marker_is_defined_and_used_by_expression():
-    assert _expression.BOOTSTRAP_MARKER.startswith("__cascadeur_mcp")
+    assert _expression.BOOTSTRAP_MARKER.startswith("__marionette_mcp")
     expression = _expression.dispatch_expression("{}", source_digest())
     assert _expression.BOOTSTRAP_MARKER in expression

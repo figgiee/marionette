@@ -10,8 +10,8 @@ expression** if we want data back.
 We therefore wrap arbitrarily large multi-statement programs in a lambda that
 ``exec``s them in a private namespace and yields a result variable::
 
-    (lambda __ns__: (exec(compile(<source>, "<cascadeur-mcp>", "exec"), __ns__),
-                     __ns__.get("__cascadeur_mcp_result__"))[1])(
+    (lambda __ns__: (exec(compile(<source>, "<marionette-mcp>", "exec"), __ns__),
+                     __ns__.get("__marionette_mcp_result__"))[1])(
         {"csc": csc, "scene": scene, "app": app})
 
 ``csc``, ``scene`` and ``app`` come from the namespace the script server already
@@ -19,11 +19,11 @@ injects, so the wrapped program has the same privileges as any bundled script.
 
 The submitted program itself runs in two modes:
 
-* **dispatch** (steady state) — call ``poppet_rt.dispatch(...)`` if the runtime
+* **dispatch** (steady state) — call ``marionette_rt.dispatch(...)`` if the runtime
   module is already loaded and its source digest matches the source this client
   ships.
 * **bootstrap** (first call, after a Cascadeur restart, or after upgrading
-  cascadeur-mcp) — execute the runtime source into a fresh ``poppet_rt`` module in
+  marionette-mcp) — execute the runtime source into a fresh ``marionette_rt`` module in
   ``sys.modules``, stamp its source digest, then dispatch.
 
 The digest doubles as the wire-contract identity: a Cascadeur process holding an
@@ -33,10 +33,10 @@ only trusts a module whose stamped digest matches the source it would ship.
 
 from __future__ import annotations
 
-RUNTIME_MODULE = "poppet_rt"
-RESULT_VAR = "__cascadeur_mcp_result__"
+RUNTIME_MODULE = "marionette_rt"
+RESULT_VAR = "__marionette_mcp_result__"
 DIGEST_ATTR = "SOURCE_DIGEST"
-BOOTSTRAP_MARKER = "__cascadeur_mcp_bootstrap_required__"
+BOOTSTRAP_MARKER = "__marionette_mcp_bootstrap_required__"
 
 
 def wrap_expression(source: str) -> str:
@@ -44,7 +44,7 @@ def wrap_expression(source: str) -> str:
     return (
         "(lambda __ns__: (exec(compile("
         + repr(source)
-        + ', "<cascadeur-mcp>", "exec"), __ns__), __ns__.get("'
+        + ', "<marionette-mcp>", "exec"), __ns__), __ns__.get("'
         + RESULT_VAR
         + '"))[1])('
         + '{"csc": csc, "scene": scene, "app": app})'

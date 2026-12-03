@@ -5,7 +5,7 @@ Scenes the model saves go to one place, laid out the same way every time::
     <projects>/<project>/<take>-v01.casc
     <projects>/<project>/<take>-v02.casc
 
-``<projects>`` is ``Documents/Cascadeur/poppet-projects`` (``POPPET_PROJECTS_DIR``
+``<projects>`` is ``Documents/Cascadeur/marionette-projects`` (``MARIONETTE_PROJECTS_DIR``
 overrides). A project is the job (``ada-dash-vault``, ``cascy-walk-cycle``); a take is what
 this file is within it (``vault-blocking``, ``walk-after-physics``). Names that say nothing
 (``scene``, ``test``, ``untitled``, ``new``) are refused, so a folder never fills up with
@@ -18,7 +18,7 @@ import os
 import re
 from pathlib import Path
 
-PROJECTS_ENV = "POPPET_PROJECTS_DIR"
+PROJECTS_ENV = "MARIONETTE_PROJECTS_DIR"
 
 # Words that describe no scene in particular, alone or with a number ("test2", "scene-3").
 GENERIC = {
@@ -48,7 +48,7 @@ def projects_root() -> Path:
     env = os.environ.get(PROJECTS_ENV)
     if env:
         return Path(env)
-    return Path(os.path.expanduser("~")) / "Documents" / "Cascadeur" / "poppet-projects"
+    return Path(os.path.expanduser("~")) / "Documents" / "Cascadeur" / "marionette-projects"
 
 
 def slug(text: str) -> str:

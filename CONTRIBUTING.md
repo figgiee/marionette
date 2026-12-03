@@ -1,12 +1,12 @@
-# Contributing to cascadeur-mcp
+# Contributing to marionette-mcp
 
 Thanks for considering a contribution.
 
 ## Quick start
 
 ```powershell
-git clone https://github.com/figgiee/poppet.git
-cd cascadeur-mcp
+git clone https://github.com/figgiee/marionette.git
+cd marionette-mcp
 python -m venv .venv
 .venv\Scripts\activate
 pip install -e ".[dev]"
@@ -26,11 +26,11 @@ server**, then `python scripts/live_check.py`.
 
 | Path | Runs in | Notes |
 |---|---|---|
-| `src/poppet_mcp/server.py` | MCP client host (Python 3.11+) | FastMCP stdio server; the tool surface agents see |
-| `src/poppet_mcp/cascadeur_connection.py` | MCP client host | Loopback HTTP client for Cascadeur's script server; error mapping, bootstrap/reload |
-| `src/poppet_mcp/_expression.py` | MCP client host | Builds the single `eval`-able expression payload and the dispatch/bootstrap programs |
-| `src/poppet_mcp/runtime/inapp.py` | **Inside Cascadeur** (embedded Python 3.11) | The shipped in-app runtime: `dispatch()`, all handlers, schema introspection |
-| `src/poppet_mcp/runtime/__init__.py` | MCP client host | Loads the runtime source text, derives `RUNTIME_VERSION` and `SOURCE_DIGEST` |
+| `src/marionette_mcp/server.py` | MCP client host (Python 3.11+) | FastMCP stdio server; the tool surface agents see |
+| `src/marionette_mcp/cascadeur_connection.py` | MCP client host | Loopback HTTP client for Cascadeur's script server; error mapping, bootstrap/reload |
+| `src/marionette_mcp/_expression.py` | MCP client host | Builds the single `eval`-able expression payload and the dispatch/bootstrap programs |
+| `src/marionette_mcp/runtime/inapp.py` | **Inside Cascadeur** (embedded Python 3.11) | The shipped in-app runtime: `dispatch()`, all handlers, schema introspection |
+| `src/marionette_mcp/runtime/__init__.py` | MCP client host | Loads the runtime source text, derives `RUNTIME_VERSION` and `SOURCE_DIGEST` |
 | `tests/` | Python 3.11+ | Unit tests (mocked `csc`), protocol tests against Cascadeur's shipped server |
 | `scripts/` | Python 3.11+ | `live_check.py` (real Cascadeur), `mcp_smoke_test.py` (stdio handshake) |
 | `docs/` | — | Architecture, client configs, research notes (competitive landscape + API diff) |
@@ -40,7 +40,7 @@ server**, then `python scripts/live_check.py`.
 1. The MCP client calls a tool.
 2. `cascadeur_connection.py` submits **one Python expression** to Cascadeur's
    script server over `POST /run`.
-3. That expression either dispatches into an already-loaded `poppet_rt` module or
+3. That expression either dispatches into an already-loaded `marionette_rt` module or
    bootstraps it from shipped source, then returns a JSON string.
 4. The client `literal_eval`s the repr, `json.loads`es the payload, and either
    returns the result or raises with the in-app traceback.
@@ -55,7 +55,7 @@ clearing. `RUNTIME_VERSION` is a human-readable stamp reported by
 
 Two layers, both required:
 
-1. **Handler** in `src/poppet_mcp/runtime/inapp.py`:
+1. **Handler** in `src/marionette_mcp/runtime/inapp.py`:
    - `def _d_<your_tool>(params, scene):` — returns a JSON-able dict
    - Register in the `_HANDLERS` dict at the bottom of the file
    - Raise `ValueError` for bad parameters; never return a fake success
@@ -65,7 +65,7 @@ Two layers, both required:
      call succeeded
    - Ground API calls in the shipped `.pyi` stubs under
      `<Cascadeur install>/resources/scripts/stubs/` — do not guess method names
-2. **MCP tool** in `src/poppet_mcp/server.py`:
+2. **MCP tool** in `src/marionette_mcp/server.py`:
    - `@mcp.tool() def your_tool(...) -> dict: return _call("your_tool", ...)`
    - The docstring is what the agent sees: state what it does, what it returns,
      failure modes, and how it differs from neighbouring tools
@@ -113,7 +113,7 @@ Maintainers: tag a release commit on `main`, push the tag, and `release.yml` wil
 build + publish to PyPI and attach artifacts to the GitHub release.
 
 ```bash
-git tag -a v1.0.0 -m "cascadeur-mcp 1.0.0 — native-script-server runtime"
+git tag -a v1.0.0 -m "marionette-mcp 1.0.0 — native-script-server runtime"
 git push origin v1.0.0
 ```
 

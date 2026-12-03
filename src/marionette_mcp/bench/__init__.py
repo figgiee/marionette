@@ -97,11 +97,11 @@ def todo_fields(task: dict[str, Any]) -> list[str]:
 
 
 def bench_home() -> Path:
-    env = os.environ.get("POPPET_BENCH_DIR")
+    env = os.environ.get("MARIONETTE_BENCH_DIR")
     if env:
         return Path(env)
     base = os.environ.get("LOCALAPPDATA") or str(Path.home())
-    return Path(base) / "poppet" / "bench"
+    return Path(base) / "marionette" / "bench"
 
 
 def find_scene(spec: str) -> Path:
@@ -109,7 +109,7 @@ def find_scene(spec: str) -> Path:
     path = Path(spec)
     if path.is_absolute():
         return path
-    from poppet_mcp.knowledge import find_install
+    from marionette_mcp.knowledge import find_install
 
     install = find_install()
     if install is None:
@@ -218,7 +218,7 @@ def prepare(task: dict[str, Any], frames: int = 24) -> dict[str, Any]:
     in the ranges. For a task whose result ``loops``, a result range longer than one pass
     is cut down to one pass from its start; the comparison lines the phase up later.
     """
-    from poppet_mcp import digest as dg
+    from marionette_mcp import digest as dg
 
     ref = task["reference"]
     out: dict[str, Any] = {}
@@ -322,10 +322,10 @@ def mcp_config(run_dir: Path) -> Path:
         "mcpServers": {
             "cascadeur": {
                 "command": sys.executable,
-                "args": ["-c", "from poppet_mcp.server import main; main()"],
+                "args": ["-c", "from marionette_mcp.server import main; main()"],
                 "env": {
-                    "POPPET_AUTOSAVE_DIR": str(run_dir / "autosave"),
-                    "POPPET_LEDGER": str(run_dir / "pass-ledger.json"),
+                    "MARIONETTE_AUTOSAVE_DIR": str(run_dir / "autosave"),
+                    "MARIONETTE_LEDGER": str(run_dir / "pass-ledger.json"),
                 },
             }
         }
@@ -354,14 +354,14 @@ _EXISTS_CODE = "import os\nresult = os.path.exists({path!r})\n"
 
 SANDBOX_HINT = (
     "Cascadeur can't see {path}. A sandboxed shell can redirect writes under "
-    "%LOCALAPPDATA%, so the file exists only in that shell's view. Set POPPET_BENCH_DIR to "
+    "%LOCALAPPDATA%, so the file exists only in that shell's view. Set MARIONETTE_BENCH_DIR to "
     "a folder both can see (for example under %TEMP%) and run prepare again."
 )
 
 
 def cascadeur_sees(path: Path) -> bool | None:
     """Whether Cascadeur's own process can see ``path`` (None when it can't be asked)."""
-    from poppet_mcp import server as srv
+    from marionette_mcp import server as srv
 
     try:
         out = srv._connection().request("exec_csc", {"code": _EXISTS_CODE.format(path=str(path))})
@@ -595,8 +595,8 @@ def foot_slides(
     the glide by centimetres on a walk whose feet never slip.
     Returns the slides per point and the glide removed, in cm per frame ``[x, z]``.
     """
-    from poppet_mcp import digest as dg
-    from poppet_mcp import pass_tools
+    from marionette_mcp import digest as dg
+    from marionette_mcp import pass_tools
 
     mains = [p for p in tracks if dg.is_main_point(p)]
     feet = [p for p in mains if "foot" in p.lower()]
@@ -743,7 +743,7 @@ def yardstick(task: dict[str, Any], human: dict[str, Any]) -> dict[str, Any] | N
     shift rather than by searching for one; key poses are counted once per pose. Read from
     the digests ``prepare`` saved; ``prepared.json``'s stored numbers are the fallback.
     """
-    from poppet_mcp import digest as dg
+    from marionette_mcp import digest as dg
 
     first = Path(human.get("digest_json") or "")
     again = refs_dir(task) / "result_next_pass" / "digest.json"
@@ -802,13 +802,13 @@ def matching_frames(fractions: list[float], frames: list[int]) -> list[int]:
 
 def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
     """Hard checks, the reference match and the side-by-side sheet for one run."""
-    from poppet_mcp import digest as dg
-    from poppet_mcp import pass_ledger, pass_tools
-    from poppet_mcp import pipeline_tools as pt
-    from poppet_mcp import server as srv
+    from marionette_mcp import digest as dg
+    from marionette_mcp import pass_ledger, pass_tools
+    from marionette_mcp import pipeline_tools as pt
+    from marionette_mcp import server as srv
 
-    os.environ.setdefault("POPPET_LEDGER", str(run_dir / "pass-ledger.json"))
-    os.environ.setdefault("POPPET_AUTOSAVE", "0")
+    os.environ.setdefault("MARIONETTE_LEDGER", str(run_dir / "pass-ledger.json"))
+    os.environ.setdefault("MARIONETTE_AUTOSAVE", "0")
     checks_cfg = {
         "planted_slide_cm": 1.0,
         "pop_speed_jump_cm_s": 400.0,
@@ -968,7 +968,7 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         }
     else:
         result["reference_match"] = None
-        result["note"] = "No prepared tutorial result: run `cascadeur-bench prepare` first."
+        result["note"] = "No prepared tutorial result: run `marionette-bench prepare` first."
     transcript = run_dir / "transcript.jsonl"
     if transcript.exists():
         result["agent"] = transcript_stats(transcript)

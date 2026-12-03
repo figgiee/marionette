@@ -3,7 +3,7 @@
 The tutorial tasks judge a whole animation. These checks judge single capabilities, each
 taken from a step in Cascadeur's own documentation or tutorials, with a pass bar in
 numbers. Each one runs on a fresh copy of the Cascy sample (61 frames, frame 30 edited)
-and closes its tab afterwards. ``cascadeur-bench parity`` runs them all.
+and closes its tab afterwards. ``marionette-bench parity`` runs them all.
 
 Each line: what a person gets by hand, then the pass bar.
 
@@ -52,20 +52,20 @@ EDIT = 30
 
 
 def _srv():
-    from poppet_mcp import server
+    from marionette_mcp import server
 
     return server
 
 
 def _pt():
-    from poppet_mcp import pipeline_tools
+    from marionette_mcp import pipeline_tools
 
     return pipeline_tools
 
 
 def find_point(names: list[str], *parts: str) -> str | None:
     """The first MainPoint whose lowercase name contains every part (``"hand", "_r"``)."""
-    from poppet_mcp.digest import is_main_point
+    from marionette_mcp.digest import is_main_point
 
     for name in names:
         low = name.lower()
@@ -234,7 +234,7 @@ def check_crouch(scene: Scene) -> dict[str, Any]:
 
 
 def check_grounded_physics(scene: Scene) -> dict[str, Any]:
-    from poppet_mcp import pass_ledger, rig_tools
+    from marionette_mcp import pass_ledger, rig_tools
 
     p = _need(scene, {"foot_l": ("foot", "_l"), "foot_r": ("foot", "_r")})
     com = next((n for n in scene.names if n.lower() == "center of mass"), None)
@@ -284,7 +284,7 @@ def parabola_error(heights: list[float]) -> float:
 
 
 def check_jump_arc(scene: Scene) -> dict[str, Any]:
-    from poppet_mcp import rig_tools
+    from marionette_mcp import rig_tools
 
     p = _need(scene, {"foot_l": ("foot", "_l"), "foot_r": ("foot", "_r")})
     com = next((n for n in scene.names if n.lower() == "center of mass"), scene.pelvis)
@@ -346,7 +346,7 @@ def inbetween_verdict(
 
 
 def check_inbetween(scene: Scene) -> dict[str, Any]:
-    from poppet_mcp import rig_tools
+    from marionette_mcp import rig_tools
 
     p = _need(scene, {"foot_l": ("foot", "_l"), "foot_r": ("foot", "_r")})
     names = {"pelvis": scene.pelvis, **p}
@@ -404,16 +404,16 @@ def run_parity(run_dir: Path, only: list[str] | None = None) -> list[dict[str, A
     Each result has ``status``: pass, fail, error (the check itself broke; ``why`` says
     how), skipped (needs a Cascadeur sign-in, which is optional) or not automated.
     """
-    from poppet_mcp import bench
+    from marionette_mcp import bench
 
     sample = bench.find_scene("samples/Cascy.casc")
     run_dir.mkdir(parents=True, exist_ok=True)
     # The checks' own ledger, and no autosave: each Scene saves its copy on exit.
-    os.environ.setdefault("POPPET_LEDGER", str(run_dir / "pass-ledger.json"))
-    os.environ.setdefault("POPPET_AUTOSAVE", "0")
+    os.environ.setdefault("MARIONETTE_LEDGER", str(run_dir / "pass-ledger.json"))
+    os.environ.setdefault("MARIONETTE_AUTOSAVE", "0")
     # Each check opens its own copy (about 0.6 GB a tab). The careful close (one hidden tab
     # per call) held 12 of 12 times live, so parity closes its own tabs unless told not to.
-    os.environ.setdefault("POPPET_CLOSE_TABS", "1")
+    os.environ.setdefault("MARIONETTE_CLOSE_TABS", "1")
     results = []
     for cid, (name, fn) in CHECKS.items():
         if only and cid not in only:

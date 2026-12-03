@@ -1,4 +1,4 @@
-"""Full capability proof for the cascadeur-mcp MCP server.
+"""Full capability proof for the marionette-mcp MCP server.
 
 Drives the real MCP stdio server (not the connection layer) against a running
 Cascadeur 2026.2.3, calls every one of the 45 tools, captures screenshots of the
@@ -143,9 +143,9 @@ async def run() -> int:
         old.unlink()
 
     env = os.environ.copy()
-    env.pop("POPPET_URL", None)  # prove port auto-discovery
+    env.pop("MARIONETTE_URL", None)  # prove port auto-discovery
     params = StdioServerParameters(
-        command=sys.executable, args=["-m", "poppet_mcp.server"], env=env
+        command=sys.executable, args=["-m", "marionette_mcp.server"], env=env
     )
 
     failures = 0
@@ -485,7 +485,7 @@ def write_report(proof: dict) -> None:
         f"*{shot['bytes']} bytes, {shot['dimensions']} — {captions.get(shot['name'], '')}*"
         for shot in proof["screenshots"]
     )
-    report = f"""# cascadeur-mcp 1.0.0 — full capability proof
+    report = f"""# marionette-mcp 1.0.0 — full capability proof
 
 Live run against **{proof["target"]}** through the real MCP stdio server
 (`{proof["server"]} {proof["version"]}`, {proof["tools_registered"]} tools registered).
@@ -493,7 +493,7 @@ Raw results: [proof.json](proof.json).
 
 ## How this was captured
 
-`scripts/live_proof_mcp.py` starts `cascadeur-mcp` over stdio (the way a real client
+`scripts/live_proof_mcp.py` starts `marionette-mcp` over stdio (the way a real client
 does), performs the MCP handshake, calls **every registered tool**, and captures the
 visible result of the interesting steps with `screenshot_viewport` into
 [`screenshots/`](screenshots/). The FBX and .casc files written during the run are in

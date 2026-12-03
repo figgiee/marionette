@@ -1,12 +1,13 @@
 """Toolsets: show the model a small core set of tools and let it turn on the rest.
 
 86 tools at once is too many: the model skims, picks the wrong one and misses the
-workflow. Like the GitHub MCP server's dynamic toolsets, cascadeur-mcp starts with the
+workflow. Like the GitHub MCP server's dynamic toolsets, marionette-mcp starts with the
 ``core`` set plus two discovery tools, ``list_toolsets`` and ``enable_toolset``. Turning a
 set on adds its tools to the live server and notifies the client that the tool list changed.
 
-``CASCADEUR_MCP_TOOLSETS`` (alias ``POPPET_TOOLSETS``) chooses what is on at start: a
-comma-separated list of set names, or ``all`` for every tool. Default: ``core``.
+``MARIONETTE_TOOLSETS`` (the older ``CASCADEUR_MCP_TOOLSETS`` and ``POPPET_TOOLSETS`` still
+work) chooses what is on at start: a comma-separated list of set names, or ``all`` for every
+tool. Default: ``core``.
 """
 
 from __future__ import annotations
@@ -18,9 +19,9 @@ from typing import Any
 
 from mcp.server.fastmcp import Context
 
-from poppet_mcp.server import mcp
+from marionette_mcp.server import mcp
 
-ENV = "CASCADEUR_MCP_TOOLSETS"
+ENV = "MARIONETTE_TOOLSETS"
 ENV_ALIAS = "POPPET_TOOLSETS"
 DEFAULT = "core"
 
@@ -215,7 +216,7 @@ def configure_from_env() -> None:
     names, unknown = requested_toolsets()
     if unknown:
         print(
-            f"[cascadeur-mcp] unknown toolsets ignored: {', '.join(unknown)}; "
+            f"[marionette-mcp] unknown toolsets ignored: {', '.join(unknown)}; "
             f"known: {', '.join(TOOLSETS)}, all",
             file=sys.stderr,
         )
@@ -227,7 +228,7 @@ def configure_from_env() -> None:
 
 @mcp.tool()
 def list_toolsets() -> dict:
-    """The tool sets of cascadeur-mcp, which are on, and the tools in each.
+    """The tool sets of marionette-mcp, which are on, and the tools in each.
 
     Only ``core`` is on at first. Turn another set on with ``enable_toolset(name)`` when a
     task needs it (for example ``physics`` for per-point fulcrum and AutoPhysics settings,
@@ -252,7 +253,7 @@ async def enable_toolset(name: str, ctx: Context) -> dict:
     """Turn on a tool set (see ``list_toolsets``) so its tools appear. ``all`` turns on every set.
 
     The client is told the tool list changed. If its tools don't appear, the client ignores
-    that notice: restart the server with ``CASCADEUR_MCP_TOOLSETS=all``.
+    that notice: restart the server with ``MARIONETTE_TOOLSETS=all``.
     """
     wanted = list(TOOLSETS) if name.strip().lower() == "all" else [name.strip().lower()]
     unknown = [n for n in wanted if n not in TOOLSETS]

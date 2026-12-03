@@ -145,9 +145,9 @@ class Stage:
 
         monkeypatch.setattr(runtime, "_drag_blocking_dialog", lambda win: self.modal)
         monkeypatch.setattr(runtime, "_drag_answer_dialog", answer)
-        monkeypatch.setattr(builtins, "_poppet_drag", None, raising=False)
-        monkeypatch.setattr(builtins, "_poppet_drag_clicked", 0.0, raising=False)
-        monkeypatch.setattr(builtins, "_poppet_drag_ids", {}, raising=False)
+        monkeypatch.setattr(builtins, "_marionette_drag", None, raising=False)
+        monkeypatch.setattr(builtins, "_marionette_drag_clicked", 0.0, raising=False)
+        monkeypatch.setattr(builtins, "_marionette_drag_ids", {}, raising=False)
 
     def drag(self, delta=(0.0, -25.0, 0.0), **params):
         self.goal = [a + b for a, b in zip(START, delta)]
@@ -199,7 +199,7 @@ def test_a_second_pass_waits_before_it_clicks_again(monkeypatch):
 
     stage = Stage(monkeypatch, clicks=[OWN, OWN])
     stage.drag()
-    builtins._poppet_drag_clicked = time.monotonic()  # the first pass clicked just now
+    builtins._marionette_drag_clicked = time.monotonic()  # the first pass clicked just now
     stage.at, stage.clock = list(START), 0
     stage.timeline.clear()
     stage.drag()
@@ -345,7 +345,7 @@ def test_a_controller_id_read_from_the_file_skips_the_identifying_clicks(monkeyp
 def test_a_second_drag_cannot_start_while_one_is_running(monkeypatch, already):
     stage = Stage(monkeypatch, clicks=[OWN, OWN, OWN])
     if already:
-        builtins._poppet_drag = {"done": False}
+        builtins._marionette_drag = {"done": False}
         with pytest.raises(RuntimeError, match="already running"):
             stage.drag()
     else:

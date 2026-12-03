@@ -6,6 +6,17 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Renamed to marionette.** Package `marionette_mcp` (distribution `marionette-mcp`),
+  commands `marionette-mcp`, `marionette-bootstrap`, `marionette-autostart` and
+  `marionette-bench`, settings `MARIONETTE_*`, repository figgiee/marionette. The old
+  names keep working: `cascadeur-*` and `poppet-*` commands, `python -m poppet_mcp.server`
+  (the same modules, not copies), `POPPET_*` and `CASCADEUR_MCP_*` settings, and the old
+  `%LOCALAPPDATA%` state folders. `marionette-autostart --install` removes the old
+  `poppet_autostart` handler so Cascadeur never runs two bootstraps. Saves go to
+  `Documents/Cascadeur/marionette-projects`.
+
 ### Added
 
 - `block_walk_cycle(style="tutorial")` ends the ball's contact span where the back foot

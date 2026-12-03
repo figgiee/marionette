@@ -26,8 +26,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from poppet_mcp.pipeline_tools import _sample, _scall, make_contact_sheet_file
-from poppet_mcp.server import mcp
+from marionette_mcp.pipeline_tools import _sample, _scall, make_contact_sheet_file
+from marionette_mcp.server import mcp
 
 BARS = "▁▂▃▄▅▆▇█"
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
@@ -863,7 +863,7 @@ def digest_video(
     src = Path(path)
     if not src.exists():
         raise FileNotFoundError(path)
-    out = Path(out_dir) if out_dir else Path(tempfile.mkdtemp(prefix="poppet-digest-"))
+    out = Path(out_dir) if out_dir else Path(tempfile.mkdtemp(prefix="marionette-digest-"))
     out.mkdir(parents=True, exist_ok=True)
     if src.is_dir():
         images = sorted(p for p in src.iterdir() if p.suffix.lower() in IMAGE_EXTS)
@@ -997,7 +997,7 @@ def digest_take(
         in_place=in_place,
     )
     digest["kind"] = "take"
-    out = Path(out_dir) if out_dir else Path(tempfile.mkdtemp(prefix="poppet-digest-"))
+    out = Path(out_dir) if out_dir else Path(tempfile.mkdtemp(prefix="marionette-digest-"))
     digest["digest_json"] = str(_write(digest, out))
     digest.pop("per_frame_support", None)  # in the file; too long for the reply
     digest["body_speed_cm_s"] = f"{len(frames)} values in digest_json"

@@ -11,8 +11,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from poppet_mcp.pipeline_tools import _sample, _scall
-from poppet_mcp.server import mcp
+from marionette_mcp.pipeline_tools import _sample, _scall
+from marionette_mcp.server import mcp
 
 GRAVITY_CM_S2 = 981.0
 

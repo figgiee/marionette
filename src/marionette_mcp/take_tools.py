@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from poppet_mcp import pipeline_tools as pt
-from poppet_mcp.server import mcp
+from marionette_mcp import pipeline_tools as pt
+from marionette_mcp.server import mcp
 
 MAX_SAMPLES = 2048
 POINT_TYPES = ["Point", "Limb Direction"]

@@ -9,7 +9,7 @@ import zlib
 
 import pytest
 
-from poppet_mcp import autoposing_file as af
+from marionette_mcp import autoposing_file as af
 
 try:
     from compression import zstd as _zstd  # Python 3.14+

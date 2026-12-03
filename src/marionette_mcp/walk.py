@@ -28,7 +28,7 @@ from typing import Any
 
 import numpy as np
 
-from poppet_mcp.posing import _rx, euler
+from marionette_mcp.posing import _rx, euler
 
 CASCY_LEG_CM = 83.9  # how high Cascy's hip stands over its ankle: lengths below are per this
 CYCLE = 48  # the recipe's own length in frames; other lengths stretch it

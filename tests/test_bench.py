@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from poppet_mcp import bench
+from marionette_mcp import bench
 
 
 def test_every_shipped_task_loads():
@@ -35,9 +35,9 @@ def test_shipped_tasks_are_filled_in():
 
 
 def _fake_prepare(monkeypatch, tmp_path):
-    from poppet_mcp import digest as dg
+    from marionette_mcp import digest as dg
 
-    monkeypatch.setenv("POPPET_BENCH_DIR", str(tmp_path))
+    monkeypatch.setenv("MARIONETTE_BENCH_DIR", str(tmp_path))
     calls = {"download": 0, "cuts": []}
 
     def download(task):
@@ -329,7 +329,7 @@ def test_report_md_lists_checks():
 
 
 def test_cli_list(capsys):
-    from poppet_mcp.bench import cli
+    from marionette_mcp.bench import cli
 
     assert cli.main(["list"]) == 0
     out = capsys.readouterr().out
@@ -344,7 +344,7 @@ def test_a_run_without_a_scene_still_gets_a_report(monkeypatch, tmp_path):
     out = bench.score(bench.load_task("walk_cycle"), run)
     assert out["hard_passed"] is False and "no run-ai-take.casc" in out["verdict"]
     md = (run / "report.md").read_text(encoding="utf-8")
-    assert "Not scored" in md and "POPPET_BENCH_DIR" in md
+    assert "Not scored" in md and "MARIONETTE_BENCH_DIR" in md
     assert json.loads((run / "scores.json").read_text(encoding="utf-8"))["verdict"]
 
 
@@ -353,7 +353,7 @@ def test_a_scene_cascadeur_cannot_see_is_refused_before_the_agent_runs(monkeypat
     sample.write_text("scene", encoding="utf-8")
     monkeypatch.setattr(bench, "find_scene", lambda spec: sample)
     monkeypatch.setattr(bench, "cascadeur_sees", lambda path: False)
-    with pytest.raises(RuntimeError, match="POPPET_BENCH_DIR"):
+    with pytest.raises(RuntimeError, match="MARIONETTE_BENCH_DIR"):
         bench.run_agent(bench.load_task("walk_cycle"), tmp_path / "run")
 
 
@@ -411,7 +411,7 @@ def test_a_held_then_snapped_stance_foot_fails_the_sliding_check():
 def test_the_agent_is_sealed_to_the_mcp(monkeypatch, tmp_path):
     sample = tmp_path / "Cascy.casc"
     sample.write_text("scene", encoding="utf-8")
-    monkeypatch.setenv("POPPET_BENCH_DIR", str(tmp_path / "home"))
+    monkeypatch.setenv("MARIONETTE_BENCH_DIR", str(tmp_path / "home"))
     monkeypatch.setattr(bench, "find_scene", lambda spec: sample)
     monkeypatch.setattr(bench, "cascadeur_sees", lambda path: True)
     monkeypatch.setattr(bench.shutil, "which", lambda name: "claude")
@@ -433,7 +433,7 @@ def test_the_agent_is_sealed_to_the_mcp(monkeypatch, tmp_path):
 def test_runs_and_their_scenes_are_named_for_what_they_are(monkeypatch, tmp_path):
     import time
 
-    monkeypatch.setenv("POPPET_BENCH_DIR", str(tmp_path))
+    monkeypatch.setenv("MARIONETTE_BENCH_DIR", str(tmp_path))
     task = bench.load_task("walk_cycle")
     first = bench.new_run_dir(task["id"])
     assert first.parent == tmp_path / "runs" / time.strftime("%Y-%m-%d")
@@ -457,7 +457,7 @@ def test_cli_prints_a_report_on_a_cp1252_console(monkeypatch):
     """Sparkline characters in the report crashed the run before the judge on Windows."""
     import io
 
-    from poppet_mcp.bench import cli
+    from marionette_mcp.bench import cli
 
     raw = io.BytesIO()
     console = io.TextIOWrapper(raw, encoding="cp1252")
@@ -680,7 +680,7 @@ def test_the_row_position_is_split_from_the_motion():
 
 
 def test_cli_judges_blind_unless_asked_for_the_named_judge(monkeypatch, tmp_path, capsys):
-    from poppet_mcp.bench import cli
+    from marionette_mcp.bench import cli
 
     seen = []
     monkeypatch.setattr(
@@ -742,7 +742,7 @@ def test_the_blind_judge_refuses_a_reference_that_is_a_screen_capture(tmp_path):
 
 
 def test_cli_does_not_judge_a_task_marked_not_judged(monkeypatch, tmp_path, capsys):
-    from poppet_mcp.bench import cli
+    from marionette_mcp.bench import cli
 
     def boom(*a, **k):
         raise AssertionError("no judge may run for this task")

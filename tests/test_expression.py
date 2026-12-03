@@ -12,8 +12,8 @@ import types
 
 import pytest
 
-from poppet_mcp import _expression
-from poppet_mcp.runtime import load_source, runtime_version, source_digest
+from marionette_mcp import _expression
+from marionette_mcp.runtime import load_source, runtime_version, source_digest
 
 REQUEST = json.dumps({"command": "ping", "params": {}})
 
@@ -83,7 +83,7 @@ def test_edited_runtime_source_changes_digest(monkeypatch):
     """Editing the shipped runtime must invalidate an already-loaded module."""
     import hashlib
 
-    from poppet_mcp import runtime
+    from marionette_mcp import runtime
 
     original = runtime.load_source()
     original_digest = runtime.source_digest()

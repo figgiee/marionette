@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from poppet_mcp import pipeline_tools as pt
+from marionette_mcp import pipeline_tools as pt
 from tests.runtime_loader import runtime
 
 # Measured live on Cascadeur 2026.2.3 (2026-12-02): the viewport's window rect, and the
@@ -121,7 +121,7 @@ def test_a_view_already_tried_is_not_offered_again():
 def test_a_learned_controller_belongs_to_one_rig(monkeypatch):
     import builtins
 
-    monkeypatch.setattr(builtins, "_poppet_drag_ids", {}, raising=False)
+    monkeypatch.setattr(builtins, "_marionette_drag_ids", {}, raising=False)
     runtime._drag_known_ids()["pelvis_MainPoint"] = {"tool": "01f9", "object": "rig-a"}
     assert runtime._drag_known_id("pelvis_MainPoint", "rig-a") == "01f9"
     assert runtime._drag_known_id("pelvis_MainPoint", "rig-b") is None
@@ -174,7 +174,10 @@ class FakeCascadeur:
         if not self.saved:
             return None, "the scene is not saved to a .casc file yet (save_scene first)"
         if fresh and not self.autosave:
-            return None, "autosave is off (POPPET_AUTOSAVE=0), so the file may be behind the scene"
+            return (
+                None,
+                "autosave is off (MARIONETTE_AUTOSAVE=0), so the file may be behind the scene",
+            )
         return self.table, None
 
     def __call__(self, command, **params):

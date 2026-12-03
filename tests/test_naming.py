@@ -6,8 +6,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from poppet_mcp import naming
-from poppet_mcp import server as srv
+from marionette_mcp import naming
+from marionette_mcp import server as srv
 
 
 def test_slug_and_generic_names():
@@ -40,8 +40,8 @@ def test_names_that_say_nothing_are_refused(tmp_path, monkeypatch):
 
 @pytest.fixture
 def conn(monkeypatch, tmp_path):
-    monkeypatch.setenv("POPPET_AUTOSAVE", "0")
-    monkeypatch.setenv("POPPET_LEDGER", "off")
+    monkeypatch.setenv("MARIONETTE_AUTOSAVE", "0")
+    monkeypatch.setenv("MARIONETTE_LEDGER", "off")
     monkeypatch.setenv(naming.PROJECTS_ENV, str(tmp_path))
     fake = MagicMock()
     fake.request.side_effect = lambda command, params: {"path": params.get("path"), "exists": True}
@@ -82,9 +82,9 @@ def test_autosave_files_unsaved_tabs_by_day_and_tab_name():
 @pytest.mark.ledger
 def test_saving_under_a_new_name_moves_the_pin_and_the_pass_record(monkeypatch, tmp_path):
     """A model saved its scene as blocking-v01 mid-run; the pin and the ledger stayed behind."""
-    from poppet_mcp import pass_ledger, pipeline_tools
+    from marionette_mcp import pass_ledger, pipeline_tools
 
-    monkeypatch.setenv("POPPET_AUTOSAVE", "0")
+    monkeypatch.setenv("MARIONETTE_AUTOSAVE", "0")
     monkeypatch.setenv(naming.PROJECTS_ENV, str(tmp_path))
     old = "C:/runs/walk_cycle-ai-take.casc"
 

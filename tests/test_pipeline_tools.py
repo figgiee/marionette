@@ -8,8 +8,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from poppet_mcp import pipeline_tools as pt
-from poppet_mcp.posing import Rig, detect_naming
+from marionette_mcp import pipeline_tools as pt
+from marionette_mcp.posing import Rig, detect_naming
 
 FIXTURE = Path(__file__).with_name("fixtures_quinn_rest.json")
 
@@ -292,7 +292,7 @@ def test_preflight_ignores_login_errors_from_an_earlier_launch(monkeypatch, tmp_
 
 
 def test_run_script_refuses_video_export(monkeypatch):
-    from poppet_mcp import server
+    from marionette_mcp import server
 
     with pytest.raises(ValueError, match="render_frames"):
         server.run_script("r.play_to_video_file(sv, p, 'x.mp4')")
@@ -367,7 +367,7 @@ def _ballistic_tracks(frames, g, rise_scale=1.0, foot_slide=0.0):
 
 
 def test_lint_accepts_ballistic_arc():
-    from poppet_mcp.motion_checks import lint_tracks
+    from marionette_mcp.motion_checks import lint_tracks
 
     frames = list(range(31))
     g = 1.0889
@@ -384,7 +384,7 @@ def test_lint_accepts_ballistic_arc():
 
 
 def test_lint_flags_floaty_flight_and_sliding_foot():
-    from poppet_mcp.motion_checks import lint_tracks
+    from marionette_mcp.motion_checks import lint_tracks
 
     frames = list(range(31))
     g = 1.0889
@@ -402,7 +402,7 @@ def test_lint_flags_floaty_flight_and_sliding_foot():
 def test_lint_ignores_a_short_stumble_gap_and_never_returns_infinity():
     import json
 
-    from poppet_mcp.motion_checks import lint_tracks
+    from marionette_mcp.motion_checks import lint_tracks
 
     frames = list(range(11))
     # Feet change over at frame 5 with the centre of mass dropping 1.6 cm (a stumble).
@@ -475,7 +475,7 @@ def test_inapp_exec_captures_stdout():
 
 
 def test_retime_moves_keys_and_resamples():
-    from poppet_mcp.take_tools import retime_positions
+    from marionette_mcp.take_tools import retime_positions
 
     take = {0: {"p": [0.0, 0.0, 0.0]}, 10: {"p": [0.0, 0.0, 100.0]}}
     assert sorted(retime_positions(take, 2.0, every_frame=False)) == [0, 20]
@@ -485,7 +485,7 @@ def test_retime_moves_keys_and_resamples():
 
 
 def test_mirror_swaps_sides_and_reflects():
-    from poppet_mcp.take_tools import mirror_positions
+    from marionette_mcp.take_tools import mirror_positions
 
     take = {
         0: {
@@ -501,13 +501,13 @@ def test_mirror_swaps_sides_and_reflects():
 
 
 def test_scale_spans():
-    from poppet_mcp.take_tools import _scale_spans
+    from marionette_mcp.take_tools import _scale_spans
 
     assert _scale_spans({"foot": [[4, 8]], "hand": []}, 0.5, 0) == {"foot": [[2, 4]]}
 
 
 def test_mirror_spans_clears_the_side_whose_partner_had_none():
-    from poppet_mcp.take_tools import mirror_spans
+    from marionette_mcp.take_tools import mirror_spans
 
     spans = {"hand_MainPoint_l": [[25, 29]], "hand_MainPoint_r": [], "missing_l": None}
     assert mirror_spans(spans) == {"hand_MainPoint_r": [[25, 29]], "hand_MainPoint_l": []}
@@ -663,8 +663,8 @@ def test_add_box_obstacle_reports_an_unregistered_collision_action(fake, tmp_pat
 def test_ledger_key_follows_the_pinned_tab(monkeypatch):
     from unittest.mock import MagicMock
 
-    from poppet_mcp import pass_ledger
-    from poppet_mcp import server as srv
+    from marionette_mcp import pass_ledger
+    from marionette_mcp import server as srv
 
     conn = MagicMock(name="conn")
     conn.request = MagicMock(return_value={"repr": "'C:\\\\Temp\\\\take.casc'"})
@@ -718,7 +718,7 @@ def test_cascys_rest_pose_ships():
 def test_lint_reads_a_walk_in_place_against_its_glide():
     # Live: a sealed agent blocked a walk on the spot, lint_take said its planted feet slide
     # 42 cm (the treadmill glide itself), and it had to work out that the check was wrong.
-    from poppet_mcp.motion_checks import lint_tracks
+    from marionette_mcp.motion_checks import lint_tracks
 
     frames = list(range(19))
     glide = [[13.0, 11.7 + (2.8 if f in (0, 18) else 0.0), 28.0 - 42.0 * f / 18] for f in frames]
@@ -737,7 +737,7 @@ def test_lint_reads_a_walk_in_place_against_its_glide():
 def test_lint_in_place_measures_an_ankle_contact_at_its_heel():
     # Live at the tutorial's pace: ankles keyed exactly on the glide, yet the heel skated
     # while the foot rolled flat. The ankle is never what touches the floor.
-    from poppet_mcp.motion_checks import heel_stand_ins, lint_tracks
+    from marionette_mcp.motion_checks import heel_stand_ins, lint_tracks
 
     frames = list(range(13))
     heel = [[13.0, 2.4, 20.0 - 4.0 * f] for f in frames]  # rides the floor at one speed
@@ -771,7 +771,7 @@ def test_lint_in_place_measures_an_ankle_contact_at_its_heel():
 def test_lint_take_reads_the_clip_and_the_contacts_from_the_scene(monkeypatch):
     # A sealed agent called lint_take with the contacts block_walk_cycle had just set; with
     # no arguments it now reads them back.
-    from poppet_mcp import motion_checks as mc
+    from marionette_mcp import motion_checks as mc
 
     calls = []
 
@@ -809,7 +809,7 @@ def test_lint_take_reads_the_clip_and_the_contacts_from_the_scene(monkeypatch):
 def test_lint_take_tells_a_walk_on_the_spot_from_one_that_travels(monkeypatch):
     # Live E19/E20 (2026-12-02): lint_take() with no arguments read in_place as False and
     # flagged the treadmill glide of every planted foot as 42 to 75 cm of sliding.
-    from poppet_mcp import motion_checks as mc
+    from marionette_mcp import motion_checks as mc
 
     spans = {"foot_MainPoint_l": [[0, 17]], "foot_MainPoint_r": [[15, 32]]}
 

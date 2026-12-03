@@ -7,10 +7,10 @@ import json
 import numpy as np
 import pytest
 
-from poppet_mcp import pipeline_tools as pt
-from poppet_mcp import rig_tools as rt
-from poppet_mcp import walk
-from poppet_mcp.posing import Rig
+from marionette_mcp import pipeline_tools as pt
+from marionette_mcp import rig_tools as rt
+from marionette_mcp import walk
+from marionette_mcp.posing import Rig
 from tests.test_rig_tools import CASCY_HAND, UNREAL_HAND, Recorder, _rig
 
 
@@ -171,7 +171,7 @@ def _walk_tracks(rest: str, frames: int, eased: bool, style: str = "heel_strike"
 
 
 def _slip(tracks: dict[str, list], frames: int) -> dict:
-    from poppet_mcp import digest as dg
+    from marionette_mcp import digest as dg
 
     d = dg.digest_tracks(
         tracks, list(range(frames + 1)), 30.0, contact_points=list(tracks), in_place=True
@@ -492,7 +492,7 @@ def test_the_contact_spans_pass_lint_take(style, frames):
     # Live E20 (2026-12-02): lint_take() on the tutorial style flagged the ball 7 cm off its
     # glide, because its span ran on while the foot stood on its toe tip. The same keys,
     # eased as Cascadeur does, read by the lint with the spans the tool sets.
-    from poppet_mcp import motion_checks as mc
+    from marionette_mcp import motion_checks as mc
 
     rig, solve = _cascy()
     plan = walk.walk_cycle(rig.r0, frames=frames, solve=solve, style=style)
