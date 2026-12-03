@@ -78,13 +78,16 @@ def lint_tracks(
     ballistic_tolerance: float = 0.35,
     in_place: bool = False,
     measured_at: dict[str, str] | None = None,
+    min_arc_error_cm: float = 3.0,
 ) -> list[dict]:
     """Pure check over sampled tracks; returns a list of problems with reasons.
 
     ``in_place`` is a walk or run on the spot: a planted foot rides the floor backward at
     one steady speed, so it is checked against that glide, along the floor only.
     ``measured_at`` names, for a contact, the point whose track is checked in its place
-    (in place, an ankle's heel: see ``heel_stand_ins``).
+    (in place, an ankle's heel: see ``heel_stand_ins``). An airborne phase is flagged when
+    its peak misses the ballistic peak by more than ``ballistic_tolerance`` (relative) and
+    by more than ``min_arc_error_cm``.
     """
     problems: list[dict] = []
     index = {f: i for i, f in enumerate(frames)}
@@ -158,23 +161,29 @@ def lint_tracks(
             # height after t frames: v0 = dy / t + g t / 2, apex rise = v0^2 / 2g
             v0 = (landing[1] - takeoff[1]) / t + gravity_per_frame * t / 2.0
             expected = max(v0, 0.0) ** 2 / (2.0 * gravity_per_frame)
-            ratio = rise / expected if expected else float("inf")
+            # No ratio when a ballistic body would not rise at all (a one-frame gap between
+            # supports): infinity is not valid JSON and says nothing useful.
+            ratio = rise / expected if expected > 1e-6 else None
             entry = {
                 "kind": "airborne_phase",
                 "span": [a, b],
                 "frames": t,
                 "rise_cm": round(rise, 2),
                 "ballistic_rise_cm": round(expected, 2),
-                "ratio": round(ratio, 2),
+                "ratio": round(ratio, 2) if ratio is not None else None,
             }
-            if abs(ratio - 1) > ballistic_tolerance:
+            # A few centimetres either way is noise for a stumble or a shuffle step, whatever
+            # the ratio says (a 2-frame gap with a 1.6 cm drop read as ratio infinity).
+            off_cm = abs(rise - expected)
+            relative_off = ratio is None or abs(ratio - 1) > ballistic_tolerance
+            if relative_off and off_cm > min_arc_error_cm:
                 entry["why"] = (
                     f"Airborne for {t} frames from this takeoff to this landing height, a "
                     f"ballistic body peaks {expected:.1f} cm above takeoff; {com_point} peaks "
                     f"{rise:.1f} cm above it. "
                     + (
                         "The flight is too long for the height: shorten it or raise the arc."
-                        if ratio < 1
+                        if rise < expected
                         else "The arc is too high for the flight time: "
                         "lengthen it or lower the arc."
                     )
@@ -248,6 +257,7 @@ def lint_take(
     slide_tolerance_cm: float = 2.0,
     ballistic_tolerance: float = 0.35,
     in_place: bool | None = None,
+    min_arc_error_cm: float = 3.0,
 ) -> dict:
     """Check a blocked take for physically impossible motion before running physics.
 
@@ -267,14 +277,16 @@ def lint_take(
       ``slide_tolerance_cm`` during its span (feet skating between keys).
     - ``airborne_phase``: for each span with no support, how far ``com_point``
       rises compared with a ballistic arc under the scene's gravity. A ratio far
-      from 1 means AutoPhysics cannot follow the keys.
+      from 1 means AutoPhysics cannot follow the keys. Misses smaller than
+      ``min_arc_error_cm`` are reported without a problem (stumbles and shuffles).
 
     Without ``frame_end`` the lint runs to the clip's last frame. Without ``contacts`` it
     reads the spans the scene's feet, balls and hands already have (``setup_contacts`` or
     ``set_fulcrum_spans`` set them) and lists them in ``contacts_read_from_scene``.
 
-    The pelvis is a stand-in for the centre of mass; pass ``"Center of Mass"`` if
-    the rig has that object. Passing the lint does not mean the take reads well.
+    The pelvis is a stand-in for the centre of mass; pass ``"Center of mass"`` (the
+    UE5 Manny and Quinn rigs' name) if the rig has one. Passing the lint does not mean
+    the take reads well.
     """
     timing = _scall("scene_timing")
     if frame_end is None:
@@ -318,6 +330,7 @@ def lint_take(
         ballistic_tolerance,
         in_place,
         heels,
+        min_arc_error_cm,
     )
     out = {
         "gravity_per_frame_cm": g,

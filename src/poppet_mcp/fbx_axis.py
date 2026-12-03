@@ -89,6 +89,30 @@ def read_global_settings(data: bytes) -> dict[str, tuple[Any, str, int]]:
     return res
 
 
+def joint_parent_name(data: bytes, joint: str = "root") -> str | None:
+    """Name of the model ``joint`` hangs under (``SKM_Manny`` in Epic's exports), if any.
+
+    Cascadeur matches imported animation to scene objects by their full path
+    (``SKM_Manny/root/pelvis/...``), so this name has to match the rig's own.
+    """
+    if data[:20] != MAGIC:
+        raise ValueError("not a binary FBX file (ASCII FBX is not supported)")
+    version = struct.unpack_from("<I", data, 23)[0]
+    nodes: list = []
+    _walk(data, 27, version, [], nodes)
+    models: dict[int, str] = {}
+    parent: dict[int, int] = {}
+    for path, props in nodes:
+        if path == ["Objects", "Model"] and len(props) >= 2 and props[1][0] == "S":
+            models[props[0][1]] = props[1][1].split(b"\x00\x01")[0].decode("utf-8", "replace")
+        elif path == ["Connections", "C"] and len(props) >= 3 and props[0][1] == b"OO":
+            parent.setdefault(props[1][1], props[2][1])
+    for mid, name in models.items():
+        if name == joint:
+            return models.get(parent.get(mid, 0))
+    return None
+
+
 def axis_report(path: str | Path) -> dict[str, Any]:
     gs = read_global_settings(Path(path).read_bytes())
     return {k: gs[k][0] for k in AXIS_KEYS if k in gs}

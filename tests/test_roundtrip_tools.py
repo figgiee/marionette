@@ -21,6 +21,8 @@ def _node(name: str, props: list[tuple[str, object]], children: list[bytes], off
             body += b"I" + struct.pack("<i", value)
         elif kind == "D":
             body += b"D" + struct.pack("<d", value)
+        elif kind == "L":
+            body += b"L" + struct.pack("<q", value)
     head_len = 13 + len(name)
     start = offset + head_len + len(body)
     kids = b""
@@ -163,3 +165,41 @@ def test_remap_frames_compresses_a_windup_and_shifts_the_rest():
     assert m[30] == 22
     with pytest.raises(ValueError):
         remap_frames([0, 1, 2], [[0, 0], [2, 0]])
+
+
+def test_remap_frames_can_drop_keys_that_collide():
+    from poppet_mcp.roundtrip_tools import remap_frames
+
+    # 40..120 compressed to 40..96: keys 61 and 62 both land on 55.
+    keys = [0, 40, 61, 62, 120]
+    m = remap_frames(keys, [[0, 0], [40, 40], [120, 96]], drop_colliding=True)
+    assert m == {0: 0, 40: 40, 61: 55, 120: 96}
+    # An anchor's own key wins over an earlier neighbour.
+    m = remap_frames([0, 9, 10], [[0, 0], [10, 1]], drop_colliding=True)
+    assert m == {0: 0, 10: 1}
+    with pytest.raises(ValueError, match="drop_colliding"):
+        remap_frames(keys, [[0, 0], [40, 40], [120, 96]])
+
+
+def _fake_skeleton_fbx(path, top="SKM_Manny"):
+    header = fbx_axis.MAGIC + b"\x00\x1a\x00" + struct.pack("<I", 7400)
+
+    def model(mid, name, kind):
+        return lambda off: _node(
+            "Model", [("L", mid), ("S", name + "\x00\x01Model"), ("S", kind)], [], off
+        )
+
+    def link(child, parent):
+        return lambda off: _node("C", [("S", "OO"), ("L", child), ("L", parent)], [], off)
+
+    objects = _node("Objects", [], [model(11, top, "Null"), model(22, "root", "Root")], len(header))
+    start = len(header) + len(objects)
+    conns = _node("Connections", [], [link(22, 11), link(11, 0)], start)
+    path.write_bytes(header + objects + conns + b"\x00" * 13 + b"\x00" * 200)
+
+
+def test_joint_parent_name_reads_the_skeleton_top_node(tmp_path):
+    src = tmp_path / "clip.fbx"
+    _fake_skeleton_fbx(src)
+    assert fbx_axis.joint_parent_name(src.read_bytes()) == "SKM_Manny"
+    assert fbx_axis.joint_parent_name(src.read_bytes(), joint="pelvis") is None
