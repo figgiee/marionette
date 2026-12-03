@@ -2,7 +2,7 @@
 
 Verification date: 2026-10-26
 Target: **Cascadeur 2026.2.3.0.16863** (per-user install,
-`C:\Users\sandv\AppData\Local\Cascadeur`), Windows, scene
+`C:\Users\<user>\AppData\Local\Cascadeur`), Windows, scene
 `<install>\samples\Cascy.casc` (289 objects, 13 animation layers).
 
 ## Automated runs

@@ -23,7 +23,7 @@ duplicate command (see screenshot 07).
 |---|---|---|
 | `get_script_server_status` | pass ×1 | {'connected': True, 'url': 'http://127.0.0.1:8766', 'expected_runtime_version': '1.0.0', 'server_version': '0.3.1', 'queued': 0, 'pong': True, 'runtim |
 | `csc://schema` | pass ×1 | 106448 bytes |
-| `load_scene` | pass ×1 | {'path': 'C:/Users/sandv/AppData/Local/Cascadeur/samples/Cascy.casc', 'loaded': True, 'method': 'DataSourceManager.load_scene'} |
+| `load_scene` | pass ×1 | {'path': 'C:/Users/<user>/AppData/Local/Cascadeur/samples/Cascy.casc', 'loaded': True, 'method': 'DataSourceManager.load_scene'} |
 | `get_scene_info` | pass ×2 | {'has_scene': True, 'current_frame': 0, 'object_count': 67, 'layer_count': 1, 'selection_count': 0, 'scene_name': 'untitled.casc'} |
 | `get_current_frame` | pass ×1 | {'current_frame': 0} |
 | `list_objects` | pass ×3 | {'objects': '<list len=68>', 'count': 68} |
@@ -58,10 +58,10 @@ duplicate command (see screenshot 07).
 | `call_action` | pass ×1 | {'action_id': 'Scene.Undo', 'invoked': True} |
 | `run_autoposing` | pass ×1 | {'invoked': 'AutoPosingTool.AutoPosing'} |
 | `run_autophysics` | pass ×1 | {'invoked': 'AutoPhysicsTool.Snap to Auto Physics', 'converged': True} |
-| `save_scene` | pass ×1 | {'path': 'C:/Users/sandv/Desktop/poppet/docs/proof/artifacts/cascy-proof.casc', 'method': 'view.Scene.save', 'exists': True, 'size_bytes': 4077167, 's |
-| `export_fbx` | pass ×1 | {'path': 'C:/Users/sandv/Desktop/poppet/docs/proof/artifacts/cascy.fbx', 'exists': True, 'size_bytes': 3106976, 'settings': {'mode': 'Binary', 'up_axi |
+| `save_scene` | pass ×1 | {'path': 'C:/Users/<user>/Desktop/poppet/docs/proof/artifacts/cascy-proof.casc', 'method': 'view.Scene.save', 'exists': True, 'size_bytes': 4077167, 's |
+| `export_fbx` | pass ×1 | {'path': 'C:/Users/<user>/Desktop/poppet/docs/proof/artifacts/cascy.fbx', 'exists': True, 'size_bytes': 3106976, 'settings': {'mode': 'Binary', 'up_axi |
 | `new_scene` | pass ×2 | {'created': True, 'method': 'SceneManager.create_application_scene'} |
-| `import_fbx` | pass ×1 | {'path': 'C:/Users/sandv/Desktop/poppet/docs/proof/artifacts/cascy.fbx', 'target': 'scene', 'imported': True} |
+| `import_fbx` | pass ×1 | {'path': 'C:/Users/<user>/Desktop/poppet/docs/proof/artifacts/cascy.fbx', 'target': 'scene', 'imported': True} |
 | `run_script` | pass ×1 | {'ok': True, 'value': '2', 'messages': []} |
 | `execute_csc_code` | pass ×2 | {'repr': 'None'} |
 | `delete_object` | pass ×2 | {'deleted': 'Cascy_mesh(1)', 'obj_id': '3adfd96e-b219-41e9-98a6-ae5b5ce3e92c', 'method': 'ModelEditor.delete_objects'} |

@@ -49,12 +49,12 @@
       "step": "load_scene",
       "command": "load_scene",
       "params": {
-        "path": "C:\\Users\\sandv\\AppData\\Local\\Cascadeur\\samples\\Cascy.casc"
+        "path": "C:\\Users\\<user>\\AppData\\Local\\Cascadeur\\samples\\Cascy.casc"
       },
       "ok": true,
       "ms": 3235,
       "result": {
-        "path": "C:/Users/sandv/AppData/Local/Cascadeur/samples/Cascy.casc",
+        "path": "C:/Users/<user>/AppData/Local/Cascadeur/samples/Cascy.casc",
         "loaded": true,
         "method": "DataSourceManager.load_scene"
       }
@@ -983,12 +983,12 @@
       "step": "export_fbx",
       "command": "fbx_export",
       "params": {
-        "path": "C:/Users/sandv/Desktop/cascadeur-mcp/.live-cascy.fbx"
+        "path": "C:/Users/<user>/Desktop/cascadeur-mcp/.live-cascy.fbx"
       },
       "ok": true,
       "ms": 190,
       "result": {
-        "path": "C:/Users/sandv/Desktop/cascadeur-mcp/.live-cascy.fbx",
+        "path": "C:/Users/<user>/Desktop/cascadeur-mcp/.live-cascy.fbx",
         "exists": true,
         "size_bytes": 2998432,
         "settings": {
@@ -1003,12 +1003,12 @@
       "step": "save_scene_copy",
       "command": "save_scene",
       "params": {
-        "path": "C:/Users/sandv/Desktop/cascadeur-mcp/.live-cascy-copy.casc"
+        "path": "C:/Users/<user>/Desktop/cascadeur-mcp/.live-cascy-copy.casc"
       },
       "ok": true,
       "ms": 200,
       "result": {
-        "path": "C:/Users/sandv/Desktop/cascadeur-mcp/.live-cascy-copy.casc",
+        "path": "C:/Users/<user>/Desktop/cascadeur-mcp/.live-cascy-copy.casc",
         "method": "view.Scene.save",
         "exists": true,
         "size_bytes": 4068700,
