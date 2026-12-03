@@ -11,7 +11,7 @@ The MCP client can't reach Cascadeur's script server.
 2. Did you run the bootstrap in **Window → Python Console** this Cascadeur session?
 
    ```bash
-   uvx marionette-bootstrap           # prints the exact exec(open(...)) line
+   marionette-bootstrap               # prints the exact exec(open(...)) line
    ```
 
    Event Log should show:
@@ -23,7 +23,7 @@ The MCP client can't reach Cascadeur's script server.
 
 3. If `[marionette-mcp] bootstrap failed` appears, read the traceback below it. The most
    common cause is that `%LOCALAPPDATA%\marionette-mcp\` is not writable for the
-   Cascadeur process; run `uvx marionette-bootstrap --write <a path you own>` and paste
+   Cascadeur process; run `marionette-bootstrap --write <a path you own>` and paste
    that file's line instead.
 
 ## The server says "listening" but every call times out
@@ -52,7 +52,7 @@ bootstrap run. To start from a preferred port:
 
 ```powershell
 $env:MARIONETTE_SERVER_PORT = "8766"
-uvx marionette-bootstrap
+marionette-bootstrap
 ```
 
 ## Timeouts on a single tool call
@@ -95,9 +95,9 @@ not a Marionette failure.
 ## Zero-touch autostart (optional)
 
 ```bash
-uvx marionette-autostart --install    # writes user_scripts/marionette_autostart
-uvx marionette-autostart --status
-uvx marionette-autostart --uninstall  # restart Cascadeur afterwards
+marionette-autostart --install    # writes user_scripts/marionette_autostart
+marionette-autostart --status
+marionette-autostart --uninstall  # restart Cascadeur afterwards
 ```
 
 Restart Cascadeur once after installing. On launch the Event Log shows
@@ -108,9 +108,10 @@ Restart Cascadeur once after installing. On launch the Event Log shows
 
 ## The client doesn't list marionette-mcp
 
-- Run the same command your client runs (`uvx marionette-mcp`) from a terminal; a client
+- Run the same command your client runs (`marionette-mcp`) from a terminal; a client
   configured with a different Python environment won't see the package.
-- `uvx` resolves the published package; for local development use
+- `uv tool install git+https://github.com/figgiee/marionette` puts `marionette-mcp` on
+  your PATH; for local development use
   `python -m marionette_mcp.server` with an absolute interpreter path.
 - MCP client logs (Claude Desktop: `%APPDATA%\Claude\logs\`) show handshake errors.
 

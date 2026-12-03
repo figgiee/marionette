@@ -1,7 +1,7 @@
 # marionette-mcp — Usage cookbook (1.0)
 
 Workflows for driving Cascadeur 2026.2.3+ from Claude (or any MCP client) through
-marionette-mcp. Tool list: [README.md](README.md). Design: [docs/architecture.md](docs/architecture.md).
+marionette-mcp. Tool list: [docs/tools.md](docs/tools.md). Design: [docs/architecture.md](docs/architecture.md).
 
 ## Before you start
 
@@ -247,8 +247,8 @@ Cascadeur's built-in script server stalls while the app is idle, so run marionet
 bootstrap once per Cascadeur session before using any tool:
 
 ```bash
-uvx marionette-bootstrap     # then paste the printed exec(open(...)) line in
-                         # Cascadeur: Window -> Python Console, Execute
+marionette-bootstrap     # then paste the printed exec(open(...)) line in
+                     # Cascadeur: Window -> Python Console, Execute
 ```
 
 Open a scene first. The client finds the server port automatically from
@@ -257,7 +257,7 @@ Open a scene first. The client finds the server port automatically from
 ## Prefer zero touch? (optional)
 
 ```bash
-uvx marionette-autostart --install
+marionette-autostart --install
 ```
 
 Restart Cascadeur once. From then on the script server + keeper start at every launch
