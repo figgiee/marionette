@@ -1,17 +1,17 @@
-"""cascadeur-mcp MCP server — the tool layer for Cascadeur 2026.2+.
+"""Marionette MCP server — the tool layer for Cascadeur 2026.2+.
 
-Runs as a normal stdio MCP server (``cascadeur-mcp``) next to any MCP client. Every
-tool call is translated into a JSON command and handed to cascadeur-mcp's in-app runtime
+Runs as a normal stdio MCP server (``marionette-mcp``) next to any MCP client. Every
+tool call is translated into a JSON command and handed to Marionette's in-app runtime
 running inside Cascadeur, via Cascadeur's **built-in** MCP script server
 (``Scripts -> MCP -> Start script server``, loopback HTTP on port 8765).
 
 There is no Cascadeur-side install: on the first call the connection layer ships
-the runtime source (``poppet_mcp/runtime/inapp.py``) into Cascadeur and executes
+the runtime source (``marionette_mcp/runtime/inapp.py``) into Cascadeur and executes
 it as a private module. See ``docs/architecture.md`` for the full story.
 
 Environment:
-  POPPET_URL      default http://127.0.0.1:8765
-  POPPET_TIMEOUT  default 35 seconds (the script server caps a call at ~30s)
+  MARIONETTE_URL      default http://127.0.0.1:8765
+  MARIONETTE_TIMEOUT  default 35 seconds (the script server caps a call at ~30s)
 """
 
 from __future__ import annotations
@@ -23,11 +23,11 @@ from typing import Annotated, Any
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
-from poppet_mcp import __version__, pass_ledger
-from poppet_mcp.cascadeur_connection import CascadeurConnection
-from poppet_mcp.runtime import runtime_version
+from marionette_mcp import __version__, pass_ledger
+from marionette_mcp.cascadeur_connection import CascadeurConnection
+from marionette_mcp.runtime import runtime_version
 
-mcp = FastMCP("cascadeur-mcp")
+mcp = FastMCP("marionette")
 # Report the real package version in the MCP handshake when the SDK allows it.
 try:  # pragma: no cover - depends on the installed MCP SDK internals
     mcp._mcp_server.version = __version__
@@ -40,8 +40,8 @@ def _connection() -> CascadeurConnection:
     global _conn
     if _conn is None:
         _conn = CascadeurConnection(
-            timeout=float(os.environ.get("POPPET_TIMEOUT", "35")),
-            url=os.environ.get("POPPET_URL") or None,
+            timeout=float(os.environ.get("MARIONETTE_TIMEOUT", "35")),
+            url=os.environ.get("MARIONETTE_URL") or None,
         )
     return _conn
 
@@ -119,13 +119,13 @@ result = (_closed, _keep)
 
 
 def _autosave_folder() -> str:
-    return os.environ.get("POPPET_AUTOSAVE_DIR") or os.path.join(
-        os.path.expanduser("~"), "Documents", "Cascadeur", "poppet-autosave"
+    return os.environ.get("MARIONETTE_AUTOSAVE_DIR") or os.path.join(
+        os.path.expanduser("~"), "Documents", "Cascadeur", "marionette-autosave"
     )
 
 
 def autosave_enabled() -> bool:
-    return os.environ.get("POPPET_AUTOSAVE", "1") not in ("0", "false", "off")
+    return os.environ.get("MARIONETTE_AUTOSAVE", "1") not in ("0", "false", "off")
 
 
 def _autosave() -> list[str] | None:
@@ -136,7 +136,7 @@ def _autosave() -> list[str] | None:
         )
         return out.get("repr") if isinstance(out, dict) else None
     except Exception as exc:  # pragma: no cover - needs a live Cascadeur
-        print(f"poppet autosave failed: {exc}", file=sys.stderr)
+        print(f"marionette autosave failed: {exc}", file=sys.stderr)
         return None
 
 
@@ -144,7 +144,7 @@ def _call(command: str, **params: Any) -> Any:
     """Send one command to the in-app runtime and return its result payload.
 
     Any command that can change a scene is followed by an autosave of every open
-    scene (``POPPET_AUTOSAVE=0`` turns it off), so Cascadeur can be closed at any
+    scene (``MARIONETTE_AUTOSAVE=0`` turns it off), so Cascadeur can be closed at any
     time without a save prompt.
     """
     ledger_edit = params.pop("_ledger_edit", True)
@@ -155,7 +155,7 @@ def _call(command: str, **params: Any) -> Any:
         try:
             pass_ledger.mark(ledger_key(params.get("scene_name")), "edited", command)
         except Exception as exc:  # pragma: no cover - the ledger must never fail a tool
-            print(f"poppet pass ledger failed: {exc}", file=sys.stderr)
+            print(f"marionette pass ledger failed: {exc}", file=sys.stderr)
     return result
 
 
@@ -219,7 +219,7 @@ result = (_hit[0].get_path_name() or _hit[0].name()) if len(_hit) == 1 else None
 
 @mcp.tool()
 def get_script_server_status() -> dict:
-    """Check the cascadeur-mcp <-> Cascadeur link and report both sides' versions.
+    """Check the Marionette <-> Cascadeur link and report both sides' versions.
 
     Returns ``connected`` (bool), the loopback ``url``, the script server's
     ``server_version``, the loaded in-app ``runtime_version``, the embedded
@@ -378,7 +378,7 @@ def call_action(action_id: str) -> dict:
 def execute_csc_code(code: str) -> dict:
     """Execute Python in Cascadeur's embedded interpreter (typed escape hatch).
 
-    Runs through cascadeur-mcp's in-app runtime, so ``csc`` and ``scene`` are available.
+    Runs through Marionette's in-app runtime, so ``csc`` and ``scene`` are available.
     Returns ``repr`` (the expression value, or a ``result`` variable your statements
     set) and ``stdout`` (everything printed, last 20 000 characters). Errors come
     back with the in-app traceback. Prefer ``run_script``
@@ -735,7 +735,7 @@ def delete_layer(layer_id: str) -> dict:
 def get_active_layer() -> dict:
     """Return the timeline layer selection (layer-editor semantics).
 
-    Cascadeur 2026.2 has no separate "active editing layer" object; cascadeur-mcp maps
+    Cascadeur 2026.2 has no separate "active editing layer" object; Marionette maps
     this tool to the timeline layers selection: the included layer ids plus the
     top layer. Responses carry ``"semantics": "timeline-layer-selection"`` with
     layer ids, names and key counts.
@@ -855,7 +855,7 @@ def screenshot_viewport(path: str | None = None, wait_sec: float = 10.0) -> dict
 def csc_schema() -> str:
     """Live ``csc.*`` API surface from the running Cascadeur, as JSON.
 
-    Dumped by cascadeur-mcp's in-app runtime at read time, so it matches the exact
+    Dumped by Marionette's in-app runtime at read time, so it matches the exact
     Cascadeur version you are driving — use it as ground truth for any
     ``execute_csc_code`` / ``run_script`` work.
     """
@@ -869,7 +869,7 @@ def csc_schema() -> str:
 
 
 # Pipeline tools register themselves on ``mcp`` at import time.
-from poppet_mcp import pipeline_tools  # noqa: E402,F401
+from marionette_mcp import pipeline_tools  # noqa: E402,F401
 
 
 def main() -> None:
@@ -877,9 +877,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    # ``python -m poppet_mcp.server`` runs this file as ``__main__``, a separate module
-    # object from ``poppet_mcp.server``. The pipeline tools register on the imported
+    # ``python -m marionette_mcp.server`` runs this file as ``__main__``, a separate module
+    # object from ``marionette_mcp.server``. The pipeline tools register on the imported
     # module's ``mcp``, so serve that one or they would be missing from the server.
-    from poppet_mcp import server as _server
+    from marionette_mcp import server as _server
 
     _server.main()

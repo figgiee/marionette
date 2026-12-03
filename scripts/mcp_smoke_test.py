@@ -1,10 +1,10 @@
 """Minimal MCP server smoke test — proves the stdio pipe works.
 
-Spawns the cascadeur-mcp server as a subprocess via the MCP client SDK's
+Spawns the Marionette server as a subprocess via the MCP client SDK's
 stdio_client, initializes the session, lists tools, and exits.
 
 This does NOT call any tool against Cascadeur. It only proves:
-  1. The cascadeur-mcp console script starts under MCP stdio transport.
+  1. The Marionette console script starts under MCP stdio transport.
   2. The MCP handshake completes (initialize message exchange).
   3. All FastMCP @mcp.tool() decorations registered correctly.
 
@@ -25,7 +25,7 @@ from mcp.client.stdio import stdio_client
 async def run() -> int:
     server_params = StdioServerParameters(
         command=sys.executable,
-        args=["-m", "poppet_mcp.server"],
+        args=["-m", "marionette_mcp.server"],
         env=os.environ.copy(),
     )
 
@@ -50,10 +50,10 @@ async def run() -> int:
             except Exception as e:
                 print(f"\nlist_resources error (may be normal): {e}")
 
-            # Optional end-to-end Cascadeur tool call — set POPPET_LIVE=1 to enable.
+            # Optional end-to-end Cascadeur tool call — set MARIONETTE_LIVE=1 to enable.
             # Requires Cascadeur running with the built-in script server started
             # (Scripts -> MCP -> Start script server).
-            if os.environ.get("POPPET_LIVE") == "1":
+            if os.environ.get("MARIONETTE_LIVE") == "1":
                 print("\n--- live tool call: get_scene_info ---")
                 print(">>> Requires: Cascadeur open + Scripts -> MCP -> Start script server <<<")
                 r = await session.call_tool("get_scene_info", {})

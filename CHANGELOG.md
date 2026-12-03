@@ -1,10 +1,23 @@
 # Changelog
 
-All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
+All notable changes to Marionette — Cascadeur MCP. Follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning per
 [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+### Renamed — breaking
+
+- The project is now **Marionette**. It was published on GitHub as Poppet and packaged as
+  `cascadeur-mcp`. The distribution and server command are `marionette-mcp` (with
+  `marionette-bootstrap` and `marionette-autostart`), the module is `marionette_mcp`,
+  environment variables start with `MARIONETTE_`, the MCP server registers as
+  `marionette`, and local state lives in `%LOCALAPPDATA%\marionette`. The old names are
+  not kept as aliases.
+- **Upgrading:** run `cascadeur-autostart --uninstall` with the old version if you used
+  the autostart add-on, move `pass-ledger.json` from `%LOCALAPPDATA%\poppet` to
+  `%LOCALAPPDATA%\marionette`, install `marionette-mcp`, run `marionette-autostart
+  --install` or `marionette-bootstrap`, and re-register the server in your MCP client.
 
 ### Added
 
@@ -21,7 +34,7 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   `pass_status`. `export_fbx` and `export_ue_clip` refuse until `setup_contacts`, a full
   `physics_pass` and a passing `take_audit` have run after the last animation edit, unless
   `skip_pass_reason` is given (the reply repeats it). The ledger is
-  `%LOCALAPPDATA%\poppet\pass-ledger.json`; `POPPET_LEDGER=off` turns it off.
+  `%LOCALAPPDATA%\marionette\pass-ledger.json`; `MARIONETTE_LEDGER=off` turns it off.
 
 ### Changed
 
@@ -82,51 +95,49 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 Rebuilt on Cascadeur 2026.2's built-in MCP script server. The Cascadeur-side
 install is gone: no `user_scripts` copy, no `settings.json` Python overrides, no
 menu commands, no request files, no `Process Pending` clicks, no event hooks, and
-no window-focus requirement. `cascadeur-mcp` now ships its in-app runtime to
+no window-focus requirement. `marionette-mcp` now ships its in-app runtime to
 Cascadeur as source text on the first tool call.
 
 ### Changed — breaking
 
 - **Target is now Cascadeur 2026.2.3.** Cascadeur 2025.3.x support ends at
-  cascadeur-mcp 0.6.0 (see the `v0.6.0` tag). The old file-queue transport is removed.
+  Marionette 0.6.0 (see the `v0.6.0` tag). The old file-queue transport is removed.
 - **Transport:** stdio MCP → loopback HTTP → Cascadeur's built-in script server
   (`Scripts → MCP → Start script server`, `127.0.0.1:8765`). The first call
-  bootstraps `poppet_rt` inside Cascadeur; the module is version-stamped and is
-  re-shipped automatically after a Cascadeur restart or a cascadeur-mcp upgrade.
+  bootstraps `marionette_rt` inside Cascadeur; the module is version-stamped and is
+  re-shipped automatically after a Cascadeur restart or a Marionette upgrade.
 - **Uninstall from 0.6:** delete `user_scripts/cascadeur-mcp` and
   `user_scripts/poppet_events` from Cascadeur's user data directory, and wire the
-  client config with `uvx cascadeur-mcp` (no Cascadeur-side step).
-- **New environment variables:** `POPPET_URL` (default
-  `http://127.0.0.1:8765`) and `POPPET_TIMEOUT` (default 35s).
+  client config with `uvx marionette-mcp` (no Cascadeur-side step).
+- **New environment variables:** `MARIONETTE_URL` (default
+  `http://127.0.0.1:8765`) and `MARIONETTE_TIMEOUT` (default 35s).
 
 ### Changed
 
-- Published as **cascadeur-mcp** (PyPI distribution and `cascadeur-mcp` /
-  `cascadeur-bootstrap` console scripts). The Python module remains `poppet_mcp`;
-  `poppet-mcp` / `poppet-bootstrap` stay as aliases, and the `POPPET_*` env vars
-  keep their names for compatibility.
+- Distribution `marionette-mcp` with the `marionette-mcp` and `marionette-bootstrap`
+  console scripts; the Python module is `marionette_mcp`.
 
 ### Added
 
-- `cascadeur-autostart` (optional): installs a small `user_scripts/poppet_autostart`
+- `marionette-autostart` (optional): installs a small `user_scripts/marionette_autostart`
   event package that starts the script server + keeper at Cascadeur launch — true
   zero-touch (no console paste), verified on a cold 2026.2.3 launch. Uninstall with
-  `cascadeur-autostart --uninstall`; the core integration stays install-free.
+  `marionette-autostart --uninstall`; the core integration stays install-free.
 - `duplicate_object` now uses Cascadeur's bundled duplicate command (two dispatches:
   select, then duplicate), fixing the 2026.2.3 clipboard-paste failure for geometry
   objects.
 - Independent validation: public implementations re-cloned at their current HEADs and
   compared (`docs/research/independent-validation.md`).
 
-- `cascadeur-bootstrap` — writes cascadeur-mcp's Cascadeur-side bootstrap and prints the
+- `marionette-bootstrap` — writes Marionette's Cascadeur-side bootstrap and prints the
   one-line Python Console command. The bootstrap starts Cascadeur's built-in script
   server on a free port and installs a 10 ms PySide keeper timer that keeps the
   embedded interpreter cycling the GIL and drives `scene_idle`, fixing the 2026.2.3
   stall where the menu-started server is unreachable while Cascadeur is idle.
 - Port auto-discovery: the bootstrap records its port in
-  `%LOCALAPPDATA%\cascadeur-mcp\server.json`; `cascadeur-mcp` reads it when `POPPET_URL`
-  is unset (new `POPPET_SERVER_PORT` env var for the preferred port).
-- `get_script_server_status` — one-call diagnosis of the link between cascadeur-mcp and
+  `%LOCALAPPDATA%\marionette\server.json`; `marionette-mcp` reads it when `MARIONETTE_URL`
+  is unset (new `MARIONETTE_SERVER_PORT` env var for the preferred port).
+- `get_script_server_status` — one-call diagnosis of the link between Marionette and
   Cascadeur (connectivity, script-server version, loaded runtime version,
   embedded Python, whether a scene is open).
 - `run_script` — raw escape hatch that submits Python straight to Cascadeur's
@@ -201,7 +212,7 @@ Cascadeur as source text on the first tool call.
   always evaluated to `str(h)` → `"<csc.layers.Header object at 0x…>"`.  Fixed
   to read `getattr(h, "name", None)` directly.
 - **`screenshot_viewport` path now optional** — dispatcher auto-generates a
-  temp path (`poppet_screenshot_<ts>.png`) when none is supplied.  MCP tool
+  temp path (`marionette_screenshot_<ts>.png`) when none is supplied.  MCP tool
   signature updated to `path: str | None = None`.
 
 ### Changed
@@ -372,7 +383,7 @@ Cascadeur as source text on the first tool call.
 ### Added
 
 - Initial release: file-sync architecture (request/response JSON files in
-  `%LOCALAPPDATA%\cascadeur-mcp\`), 19 dispatchers, 20 MCP tools, FastMCP
+  `%LOCALAPPDATA%\marionette\`), 19 dispatchers, 20 MCP tools, FastMCP
   stdio server, `Commands → cascadeur-mcp → Process Pending` drain command,
   `Commands → cascadeur-mcp → Refresh Schema`, `csc://schema` MCP resource,
   best-effort Windows-API auto-nudge (`_nudge.py`), `install.ps1` +

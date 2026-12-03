@@ -14,9 +14,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-from poppet_mcp import fbx_axis, pass_ledger
-from poppet_mcp import pipeline_tools as pt
-from poppet_mcp.server import _call, current_scene_name, mcp
+from marionette_mcp import fbx_axis, pass_ledger
+from marionette_mcp import pipeline_tools as pt
+from marionette_mcp.server import _call, current_scene_name, mcp
 
 CHECK_JOINTS = [
     "pelvis",
@@ -33,7 +33,7 @@ HEIGHT_JOINTS = ["pelvis", "foot_l", "foot_r"]
 MAX_SAMPLES = 2048
 
 
-JSON_MARK = "@@poppet-json@@"
+JSON_MARK = "@@marionette-json@@"
 
 
 def _exec_json(code: str, edits: bool = True) -> Any:
@@ -205,7 +205,7 @@ renamed = None
 def _rename(name):
     def _do(model, update, scene_updater):
         model.set_object_name(target, name)
-    if scene.modify_update('cascadeur-mcp: match FBX root name', _do) is False:
+    if scene.modify_update('marionette: match FBX root name', _do) is False:
         raise RuntimeError('renaming %r to %r failed; see the Cascadeur event log'
                            % (mv.get_object_name(target), name))
 
@@ -272,7 +272,7 @@ def import_ue_clip(
             pt._target_scene = None
         report["base_scene"] = _call("load_scene", path=base_scene).get("path")
         report["scene"] = _call("save_scene", path=save_as).get("path")
-    prepared = Path(tempfile.gettempdir()) / "poppet-ue-import" / src.name
+    prepared = Path(tempfile.gettempdir()) / "marionette-ue-import" / src.name
     report["axes"] = fbx_axis.prepare_unreal_fbx(src, prepared)
     file_root = fbx_axis.joint_parent_name(prepared.read_bytes())
     imported = _exec_json(
@@ -334,7 +334,7 @@ def _prep(model, update, scene_updater):
             if f not in keep:
                 le.unset_section(f, lid)
 
-ok = scene.modify_update('cascadeur-mcp: unbake prepare', _prep)
+ok = scene.modify_update('marionette: unbake prepare', _prep)
 if ok is False:
     raise RuntimeError('prepare step failed; see the Cascadeur event log')
 scene.get_layers_selector().set_full_selection_by_parts(ids, 0, n - 1)
@@ -372,7 +372,7 @@ def _smooth(model, update, scene_updater):
                 le.set_section(s, f, lid)
                 (smoothed if kind == STEP else unfixed)[0] += 1
 
-scene.modify_update('cascadeur-mcp: unbake smooth steps', _smooth)
+scene.modify_update('marionette: unbake smooth steps', _smooth)
 layers = []
 union = set()
 interp = {{}}
@@ -595,7 +595,7 @@ def _drop(model, update, scene_updater):
                 le.unset_section(f, lid)
                 removed[0] += 1
 
-if scene.modify_update('cascadeur-mcp: drop colliding keys', _drop) is False:
+if scene.modify_update('marionette: drop colliding keys', _drop) is False:
     raise RuntimeError('dropping keys failed; see the Cascadeur event log')
 print({mark!r} + json.dumps({{'removed': removed[0]}}))
 """
@@ -658,7 +658,7 @@ def _apply(model, update, scene_updater):
                 de.set_setting_value(sid, mapping[f], values[f])
     model.fit_animation_size_by_layers()
 
-ok = scene.modify_update('cascadeur-mcp: retime keys', _apply)
+ok = scene.modify_update('marionette: retime keys', _apply)
 if ok is False:
     raise RuntimeError('retime failed; see the Cascadeur event log')
 n_after = int(dv.get_animation_size())

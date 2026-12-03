@@ -21,7 +21,7 @@ import argparse
 import json
 import sys
 
-from poppet_mcp.cascadeur_connection import CascadeurConnection, CascadeurConnectionError
+from marionette_mcp.cascadeur_connection import CascadeurConnection, CascadeurConnectionError
 
 
 def _summarize(result: object, limit: int = 240) -> str:
@@ -34,16 +34,14 @@ def _summarize(result: object, limit: int = 240) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Verify cascadeur-mcp against a running Cascadeur."
-    )
+    parser = argparse.ArgumentParser(description="Verify Marionette against a running Cascadeur.")
     parser.add_argument(
-        "--url", default=None, help="Script-server URL (default: POPPET_URL or 127.0.0.1:8765)"
+        "--url", default=None, help="Script-server URL (default: MARIONETTE_URL or 127.0.0.1:8765)"
     )
     args = parser.parse_args(argv)
 
     connection = CascadeurConnection(url=args.url)
-    print(f"cascadeur-mcp live check -> {connection.url}\n")
+    print(f"Marionette live check -> {connection.url}\n")
 
     checks: list[tuple[str, callable]] = [
         ("health", connection.health),

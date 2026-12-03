@@ -1,7 +1,7 @@
 """Regression tests for the Cascadeur 2026.2.3 compatibility fixes.
 
 Each test pins one stub-grounded behaviour in the shipped in-app runtime
-(``src/poppet_mcp/runtime/inapp.py``):
+(``src/marionette_mcp/runtime/inapp.py``):
 
 * mutate-safety: an explicit ``False`` from ``scene.modify*`` becomes an error;
 * layer visibility/lock use the verified ``(bool, Guid)`` argument order;

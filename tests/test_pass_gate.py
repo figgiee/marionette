@@ -6,8 +6,8 @@ import time
 
 import pytest
 
-from poppet_mcp import pass_ledger
-from poppet_mcp.pass_tools import blade_points, floor_hits, held_jumps, planted_slides, rotate
+from marionette_mcp import pass_ledger
+from marionette_mcp.pass_tools import blade_points, floor_hits, held_jumps, planted_slides, rotate
 
 pytestmark = pytest.mark.ledger
 
@@ -105,7 +105,7 @@ def test_physics_settings_after_the_pass_require_physics_again_but_keep_contacts
 
 def test_a_pinned_tab_and_the_visible_tab_share_one_ledger_entry(monkeypatch):
     """use_scene pins a tab by name; the export gate looks the tab up by path."""
-    from poppet_mcp import server
+    from marionette_mcp import server
 
     path = "C:/work/take.casc"
 

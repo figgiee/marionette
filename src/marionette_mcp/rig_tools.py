@@ -19,9 +19,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-from poppet_mcp import pass_ledger
-from poppet_mcp import pipeline_tools as pt
-from poppet_mcp.server import mcp
+from marionette_mcp import pass_ledger
+from marionette_mcp import pipeline_tools as pt
+from marionette_mcp.server import mcp
 
 FINGERS = ("index", "middle", "ring", "pinky")
 # Local Z flexes (curls) every finger and the thumb on the UE5 Quinn rig, on both
@@ -120,7 +120,7 @@ def run_action(
         line
         for line in raw
         if line.strip()
-        and "cascadeur-mcp" not in line
+        and "marionette" not in line
         and "Cascadeur MCP" not in line
         and "Backtrace" not in line
         and not line.strip().split("#")[0].isdigit()

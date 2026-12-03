@@ -7,7 +7,7 @@ verification evidence.
 
 Usage::
 
-    python scripts/verify_release_artifacts.py --tag v1.0.0
+    python scripts/verify_release_artifacts.py --tag v1.2.0
 """
 
 from __future__ import annotations
@@ -24,8 +24,8 @@ import tomllib
 import zipfile
 from pathlib import Path
 
-EXPECTED_NAME = "cascadeur-mcp"
-EXPECTED_VERSION = "1.0.0"
+EXPECTED_NAME = "marionette-mcp"
+EXPECTED_VERSION = "1.2.0"
 
 
 def _download(repo: str, tag: str, target: Path) -> list[Path]:
@@ -62,12 +62,12 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:
         pass
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", default="figgiee/poppet")
-    parser.add_argument("--tag", default="v1.0.0")
+    parser.add_argument("--repo", default="figgiee/marionette")
+    parser.add_argument("--tag", default=f"v{EXPECTED_VERSION}")
     parser.add_argument("--report", default="docs/verification/release-artifacts.json")
     args = parser.parse_args(argv)
 
-    workdir = Path(tempfile.mkdtemp(prefix="cascadeur-mcp-release-"))
+    workdir = Path(tempfile.mkdtemp(prefix="marionette-release-"))
     report: dict = {"repo": args.repo, "tag": args.tag, "checks": [], "ok": True}
 
     def check(name: str, fn):
@@ -116,18 +116,18 @@ def main(argv: list[str] | None = None) -> int:
             archive.extractall(extract_dir)
         check(
             "wheel contains runtime source",
-            lambda: (extract_dir / "poppet_mcp/runtime/inapp.py").is_file(),
+            lambda: (extract_dir / "marionette_mcp/runtime/inapp.py").is_file(),
         )
         check(
             "wheel contains bootstrap",
-            lambda: (extract_dir / "poppet_mcp/cascadeur_bootstrap.py").is_file(),
+            lambda: (extract_dir / "marionette_mcp/cascadeur_bootstrap.py").is_file(),
         )
 
         def import_check():
             env = dict(os.environ)
             env["PYTHONPATH"] = str(extract_dir) + os.pathsep + env.get("PYTHONPATH", "")
             out = subprocess.run(
-                [sys.executable, "-c", "import poppet_mcp; print(poppet_mcp.__version__)"],
+                [sys.executable, "-c", "import marionette_mcp; print(marionette_mcp.__version__)"],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -143,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
             env = dict(os.environ)
             env["PYTHONPATH"] = str(extract_dir) + os.pathsep + env.get("PYTHONPATH", "")
             out = subprocess.run(
-                [sys.executable, "-m", "poppet_mcp.bootstrap_cli", "--print-only"],
+                [sys.executable, "-m", "marionette_mcp.bootstrap_cli", "--print-only"],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -156,8 +156,8 @@ def main(argv: list[str] | None = None) -> int:
         def sdist_check():
             paths = _sdist_paths(sdist)
             required = [
-                "src/poppet_mcp/server.py",
-                "src/poppet_mcp/runtime/inapp.py",
+                "src/marionette_mcp/server.py",
+                "src/marionette_mcp/runtime/inapp.py",
                 "README.md",
                 "CHANGELOG.md",
             ]

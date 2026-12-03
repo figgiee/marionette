@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "cascadeur-mcp"
+name = "marionette-mcp"
 version = "1.2.0"
 description = "Typed MCP tool layer for Cascadeur 2026.2+ — drives the built-in MCP script server with a shipped in-app runtime, so there is nothing to install inside Cascadeur."
 readme = "README.md"
@@ -35,21 +35,17 @@ dev = [
 ]
 
 [project.scripts]
-cascadeur-mcp = "poppet_mcp.server:main"
-cascadeur-bootstrap = "poppet_mcp.bootstrap_cli:main"
-cascadeur-autostart = "poppet_mcp.autostart_cli:main"
-# Legacy aliases (the project shipped as poppet-mcp before the rename).
-poppet-mcp = "poppet_mcp.server:main"
-poppet-bootstrap = "poppet_mcp.bootstrap_cli:main"
-poppet-autostart = "poppet_mcp.autostart_cli:main"
+marionette-mcp = "marionette_mcp.server:main"
+marionette-bootstrap = "marionette_mcp.bootstrap_cli:main"
+marionette-autostart = "marionette_mcp.autostart_cli:main"
 
 [project.urls]
-Homepage = "https://github.com/figgiee/poppet"
-Issues = "https://github.com/figgiee/poppet/issues"
-Changelog = "https://github.com/figgiee/poppet/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/figgiee/marionette"
+Issues = "https://github.com/figgiee/marionette/issues"
+Changelog = "https://github.com/figgiee/marionette/blob/main/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/poppet_mcp"]
+packages = ["src/marionette_mcp"]
 
 [tool.hatch.build.targets.sdist]
 include = [
@@ -67,7 +63,7 @@ include = [
 [tool.ruff]
 line-length = 100
 # Both the MCP server and the in-app runtime execute on Python 3.11+:
-# the MCP server runs wherever the user installed cascadeur-mcp, and Cascadeur
+# the MCP server runs wherever the user installed Marionette, and Cascadeur
 # 2026.2's embedded interpreter is CPython 3.11 (`python311.dll`).
 target-version = "py311"
 
@@ -77,7 +73,7 @@ select = ["E", "F", "I", "UP"]
 [tool.ruff.lint.per-file-ignores]
 # The in-app runtime is shipped as source text and executed inside Cascadeur.
 # It intentionally keeps a flat, defensive style; no import sorting needed there.
-"src/poppet_mcp/runtime/inapp.py" = ["I"]
+"src/marionette_mcp/runtime/inapp.py" = ["I"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

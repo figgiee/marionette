@@ -1,4 +1,4 @@
-# Convenience targets for Poppet development.
+# Convenience targets for Marionette development.
 #
 # This file uses tab indentation (Makefiles require it).
 
@@ -43,7 +43,7 @@ smoke:
 	$(PY) scripts/mcp_smoke_test.py
 
 probe:
-	$(PY) -m poppet_mcp.cascadeur_connection
+	$(PY) -m marionette_mcp.cascadeur_connection
 
 clean:
 	$(PY) -c "import shutil; [shutil.rmtree(p, ignore_errors=True) for p in ('build', 'dist', '.pytest_cache', '.ruff_cache')]"

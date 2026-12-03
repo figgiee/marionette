@@ -9,7 +9,7 @@ Two identities are derived from that one source file:
 * ``runtime_version()`` — the human-readable ``RUNTIME_VERSION`` stamp, reported
   by ``get_script_server_status``.
 * ``source_digest()`` — SHA-256 of the exact source text. This is the real wire
-  contract: the client only trusts a loaded ``poppet_rt`` module whose digest
+  contract: the client only trusts a loaded ``marionette_rt`` module whose digest
   matches the source it would ship, so editing handlers can never leave a stale
   runtime silently answering tool calls.
 """

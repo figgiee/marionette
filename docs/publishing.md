@@ -13,9 +13,9 @@ one of these, configured once in the repository/PyPI:
 
    | Field | Value |
    |---|---|
-   | PyPI project name | `cascadeur-mcp` |
+   | PyPI project name | `marionette-mcp` |
    | Owner | `figgiee` |
-   | Repository | `poppet` |
+   | Repository | `marionette` |
    | Workflow name | `release.yml` |
    | Environment | `pypi` |
 
@@ -33,13 +33,13 @@ one of these, configured once in the repository/PyPI:
 Then re-run the failed job:
 
 ```bash
-gh run list  -R figgiee/poppet --workflow release.yml --limit 1
-gh run rerun <run-id> --failed -R figgiee/poppet
+gh run list  -R figgiee/marionette --workflow release.yml --limit 1
+gh run rerun <run-id> --failed -R figgiee/marionette
 ```
 
 ## Option B — PyPI API token secret
 
-1. Create a PyPI API token that can upload the `cascadeur-mcp` project (an
+1. Create a PyPI API token that can upload the `marionette-mcp` project (an
    account-scoped token works for a brand-new project name).
 2. Add it as the repository secret `PYPI_API_TOKEN`
    (Settings → Secrets and variables → Actions).
@@ -63,9 +63,9 @@ uv publish --token "$env:UV_PUBLISH_TOKEN" dist/*
 ## Verifying a release
 
 ```bash
-gh release view v1.0.0 -R figgiee/poppet
-pip install --dry-run cascadeur-mcp==1.0.0
+gh release view v<version> -R figgiee/marionette
+pip install --dry-run marionette-mcp==<version>
 ```
 
-The release assets are named `cascadeur_mcp-1.0.0-py3-none-any.whl` and
-`cascadeur_mcp-1.0.0.tar.gz`.
+The release assets are named `marionette_mcp-<version>-py3-none-any.whl` and
+`marionette_mcp-<version>.tar.gz`.

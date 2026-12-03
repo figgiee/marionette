@@ -9,7 +9,7 @@ import pytest
 
 @pytest.fixture
 def stub(monkeypatch):
-    from poppet_mcp import server as srv
+    from marionette_mcp import server as srv
 
     conn = MagicMock(name="conn")
     conn.request = MagicMock(return_value={"repr": "[]"})
@@ -48,7 +48,7 @@ def test_failed_autosave_does_not_fail_the_tool(stub):
 
 
 def test_autosave_can_be_switched_off(stub):
-    conn, srv = stub  # the autouse fixture sets POPPET_AUTOSAVE=0
+    conn, srv = stub  # the autouse fixture sets MARIONETTE_AUTOSAVE=0
     srv._call("pose_keys_set", keys={})
     assert [c.args[0] for c in conn.request.call_args_list] == ["pose_keys_set"]
 

@@ -34,7 +34,7 @@ _test_*.pkl
 .probe-*
 .focus-*
 # bootstrap fallback dir (sandbox temp mapping)
-cascadeur-mcp/
+/marionette/
 
 # local validation / Cascadeur-side research scratch
 .validation/

@@ -14,7 +14,7 @@ Target: **Cascadeur 2026.2.3.0.16863** (per-user install,
 | MCP stdio end-to-end | `python scripts/live_e2e_mcp.py` | passed, 45 tools registered | [`live-e2e-mcp.txt`](live-e2e-mcp.txt) |
 | Published release artifacts | `python scripts/verify_release_artifacts.py --tag v1.0.0` | wheel + sdist metadata/import/entry point | [`release-artifacts.json`](release-artifacts.json) |
 | Full 45-tool capability proof | `python scripts/live_proof_mcp.py` | all 45 tools called via MCP stdio, **63/63 calls passed**, 8 screenshots, FBX/casc round-trip | [`docs/proof/`](../proof/README.md) |
-| Zero-touch autostart add-on | `cascadeur-autostart --install` + cold Cascadeur launch | server + keeper started with no console/menu action, `ping` OK | Event Log line in `TROUBLESHOOTING.md` |
+| Zero-touch autostart add-on | `marionette-autostart --install` + cold Cascadeur launch | server + keeper started with no console/menu action, `ping` OK | Event Log line in `TROUBLESHOOTING.md` |
 | Independent landscape validation | `python scripts/independent_validation.py` | 6 public repos re-cloned at current HEADs and compared | [`docs/research/independent-validation.md`](../research/independent-validation.md) |
 | Clean-venv install from release wheel | `uv venv` + `uv pip install --no-cache <wheel URL>` + `scripts/mcp_smoke_test.py` | `mcp==1.30.0` resolved from the `mcp<2` pin; MCP handshake + 45 tools passed from the installed artifact |
 
@@ -41,13 +41,13 @@ return a clear error.
   async render polled by the client).
 - **MCP path:** real stdio handshake (`cascadeur-mcp 1.0.0`), 45 tools listed,
   `get_script_server_status`, `get_scene_info`, `list_layers`, `get_current_frame`,
-  `run_script`, `execute_csc_code` all passed through `cascadeur-mcp`.
+  `run_script`, `execute_csc_code` all passed through `marionette-mcp`.
 
 ## Environment note (important for reproducing)
 
 Cascadeur 2026.2.3's built-in script server starves its background HTTP thread while
-the app is idle (the embedded interpreter holds the GIL in the Qt idle loop). cascadeur-mcp's
-`cascadeur-bootstrap` console snippet starts the server and installs a 10 ms PySide
+the app is idle (the embedded interpreter holds the GIL in the Qt idle loop). Marionette's
+`marionette-bootstrap` console snippet starts the server and installs a 10 ms PySide
 `QTimer` that keeps the interpreter ticking and drives `scene_idle`; all live runs
 above were made with that keeper installed. See `docs/architecture.md` and
 `TROUBLESHOOTING.md`.

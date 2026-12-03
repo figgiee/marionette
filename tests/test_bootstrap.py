@@ -1,12 +1,12 @@
-"""Tests for cascadeur-mcp's Cascadeur-side bootstrap and port discovery."""
+"""Tests for Marionette's Cascadeur-side bootstrap and port discovery."""
 
 from __future__ import annotations
 
 import io
 import json
 
-from poppet_mcp import bootstrap_cli
-from poppet_mcp import cascadeur_connection as conn
+from marionette_mcp import bootstrap_cli
+from marionette_mcp import cascadeur_connection as conn
 
 
 def test_bootstrap_source_is_valid_python_and_has_the_keeper():
@@ -14,7 +14,9 @@ def test_bootstrap_source_is_valid_python_and_has_the_keeper():
 
     # Read the shipped script as text; importing it would execute main().
     source = (
-        resources.files("poppet_mcp").joinpath("cascadeur_bootstrap.py").read_text(encoding="utf-8")
+        resources.files("marionette_mcp")
+        .joinpath("cascadeur_bootstrap.py")
+        .read_text(encoding="utf-8")
     )
     compile(source, "<bootstrap>", "exec")
     assert "QTimer" in source
@@ -51,15 +53,15 @@ def test_discovered_url_falls_back_on_bad_payload(monkeypatch):
 
 
 def test_connection_prefers_env_then_discovery(monkeypatch):
-    monkeypatch.setenv("POPPET_URL", "")
+    monkeypatch.setenv("MARIONETTE_URL", "")
     monkeypatch.setattr(conn, "_discovered_url", lambda: "http://127.0.0.1:8766")
     assert conn.CascadeurConnection().url == "http://127.0.0.1:8766"
 
-    monkeypatch.setenv("POPPET_URL", "http://127.0.0.1:9999")
+    monkeypatch.setenv("MARIONETTE_URL", "http://127.0.0.1:9999")
     assert conn.CascadeurConnection().url == "http://127.0.0.1:9999"
 
     monkeypatch.setattr(conn, "_discovered_url", lambda: None)
-    monkeypatch.delenv("POPPET_URL")
+    monkeypatch.delenv("MARIONETTE_URL")
     assert conn.CascadeurConnection().url == conn.DEFAULT_URL
 
 

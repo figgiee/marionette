@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from poppet_mcp import pipeline_tools as pt
-from poppet_mcp import rig_tools as rt
+from marionette_mcp import pipeline_tools as pt
+from marionette_mcp import rig_tools as rt
 
 
 class Recorder:

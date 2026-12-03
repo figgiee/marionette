@@ -219,7 +219,7 @@ def test_screenshot_auto_generates_path(csc_mock, fake_scene, monkeypatch):
     monkeypatch.setattr(_dispatchers.os, "makedirs", lambda *a, **k: None)
     out = _dispatchers._d_viewport_screenshot({}, fake_scene)
     assert out["path"].endswith(".png")
-    assert "poppet_screenshot_" in out["path"]
+    assert "marionette_screenshot_" in out["path"]
     assert out["method"] == "RenderToFile.take_image"
     # csc.tools.RenderToFile.take_image(scene_view, RenderParameters, file_name)
     app = csc_mock.app.get_application.return_value

@@ -2,7 +2,7 @@ name: release
 
 # Builds the wheel + sdist on every tag push (v*) and uploads to PyPI.
 # PyPI needs either a PYPI_API_TOKEN repo secret or a Trusted Publisher for the
-# `cascadeur-mcp` project (see docs/publishing.md). Without either, the GitHub
+# `marionette-mcp` project (see docs/publishing.md). Without either, the GitHub
 # release still succeeds and only the pypi-publish job fails.
 
 on:
@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/project/cascadeur-mcp/
+      url: https://pypi.org/project/marionette-mcp/
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -81,7 +81,7 @@ jobs:
           ' CHANGELOG.md > release_notes.md
           if [ ! -s release_notes.md ]; then
             echo "No CHANGELOG entry for $VERSION — using a generic message."
-            echo "cascadeur-mcp $VERSION." > release_notes.md
+            echo "Marionette $VERSION." > release_notes.md
           fi
       - name: Attach artifacts to GitHub release
         uses: softprops/action-gh-release@v2
@@ -89,5 +89,5 @@ jobs:
           files: dist/*
           body_path: release_notes.md
           tag_name: ${{ github.ref_name }}
-          name: cascadeur-mcp ${{ github.ref_name }}
+          name: Marionette ${{ github.ref_name }}
           generate_release_notes: false

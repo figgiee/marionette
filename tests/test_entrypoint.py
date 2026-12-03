@@ -1,4 +1,4 @@
-"""``python -m poppet_mcp.server`` must serve the pipeline tools, not just the core set."""
+"""``python -m marionette_mcp.server`` must serve the pipeline tools, not just the core set."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ def test_module_entry_point_serves_pipeline_tools():
     async def names():
         env = {**os.environ, "PYTHONPATH": SRC}
         params = StdioServerParameters(
-            command=sys.executable, args=["-m", "poppet_mcp.server"], env=env
+            command=sys.executable, args=["-m", "marionette_mcp.server"], env=env
         )
         async with stdio_client(params) as (read, write):
             async with ClientSession(read, write) as session:

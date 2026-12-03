@@ -8,8 +8,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from poppet_mcp import pipeline_tools as pt
-from poppet_mcp.posing import Rig, detect_naming
+from marionette_mcp import pipeline_tools as pt
+from marionette_mcp.posing import Rig, detect_naming
 
 FIXTURE = Path(__file__).with_name("fixtures_quinn_rest.json")
 
@@ -283,7 +283,7 @@ def test_preflight_ignores_login_errors_from_an_earlier_launch(monkeypatch, tmp_
 
 
 def test_run_script_refuses_video_export(monkeypatch):
-    from poppet_mcp import server
+    from marionette_mcp import server
 
     with pytest.raises(ValueError, match="render_frames"):
         server.run_script("r.play_to_video_file(sv, p, 'x.mp4')")
@@ -358,7 +358,7 @@ def _ballistic_tracks(frames, g, rise_scale=1.0, foot_slide=0.0):
 
 
 def test_lint_accepts_ballistic_arc():
-    from poppet_mcp.motion_checks import lint_tracks
+    from marionette_mcp.motion_checks import lint_tracks
 
     frames = list(range(31))
     g = 1.0889
@@ -375,7 +375,7 @@ def test_lint_accepts_ballistic_arc():
 
 
 def test_lint_flags_floaty_flight_and_sliding_foot():
-    from poppet_mcp.motion_checks import lint_tracks
+    from marionette_mcp.motion_checks import lint_tracks
 
     frames = list(range(31))
     g = 1.0889
@@ -393,7 +393,7 @@ def test_lint_flags_floaty_flight_and_sliding_foot():
 def test_lint_ignores_a_short_stumble_gap_and_never_returns_infinity():
     import json
 
-    from poppet_mcp.motion_checks import lint_tracks
+    from marionette_mcp.motion_checks import lint_tracks
 
     frames = list(range(11))
     # Feet change over at frame 5 with the centre of mass dropping 1.6 cm (a stumble).
@@ -466,7 +466,7 @@ def test_inapp_exec_captures_stdout():
 
 
 def test_retime_moves_keys_and_resamples():
-    from poppet_mcp.take_tools import retime_positions
+    from marionette_mcp.take_tools import retime_positions
 
     take = {0: {"p": [0.0, 0.0, 0.0]}, 10: {"p": [0.0, 0.0, 100.0]}}
     assert sorted(retime_positions(take, 2.0, every_frame=False)) == [0, 20]
@@ -476,7 +476,7 @@ def test_retime_moves_keys_and_resamples():
 
 
 def test_mirror_swaps_sides_and_reflects():
-    from poppet_mcp.take_tools import mirror_positions
+    from marionette_mcp.take_tools import mirror_positions
 
     take = {
         0: {
@@ -492,13 +492,13 @@ def test_mirror_swaps_sides_and_reflects():
 
 
 def test_scale_spans():
-    from poppet_mcp.take_tools import _scale_spans
+    from marionette_mcp.take_tools import _scale_spans
 
     assert _scale_spans({"foot": [[4, 8]], "hand": []}, 0.5, 0) == {"foot": [[2, 4]]}
 
 
 def test_mirror_spans_clears_the_side_whose_partner_had_none():
-    from poppet_mcp.take_tools import mirror_spans
+    from marionette_mcp.take_tools import mirror_spans
 
     spans = {"hand_MainPoint_l": [[25, 29]], "hand_MainPoint_r": [], "missing_l": None}
     assert mirror_spans(spans) == {"hand_MainPoint_r": [[25, 29]], "hand_MainPoint_l": []}

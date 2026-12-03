@@ -1,19 +1,19 @@
 """Optional zero-touch autostart for Cascadeur 2026.2.
 
-``cascadeur-bootstrap`` needs one console paste per Cascadeur session. This module
+``marionette-bootstrap`` needs one console paste per Cascadeur session. This module
 removes that step for people who prefer a Cascadeur-side add-on: it installs a tiny
-``user_scripts`` event package (``poppet_autostart``) that Cascadeur runs itself at
+``user_scripts`` event package (``marionette_autostart``) that Cascadeur runs itself at
 application start, which in turn starts the built-in MCP script server, installs the
 interpreter keeper, and records the chosen port — no console, no menu.
 
 The add-on is **optional**: the core integration stays install-free and works with the
 console bootstrap. It writes only:
 
-- ``<user_scripts>/poppet_autostart/`` (handler package, ~3 small files),
+- ``<user_scripts>/marionette_autostart/`` (handler package, ~3 small files),
 - one entry in ``settings.json`` ``Python.Events`` (backed up first),
-- the standard ``%LOCALAPPDATA%\\cascadeur-mcp\\cascadeur_bootstrap.py`` file.
+- the standard ``%LOCALAPPDATA%\\marionette\\cascadeur_bootstrap.py`` file.
 
-Uninstall with ``cascadeur-autostart --uninstall``; restart Cascadeur afterwards.
+Uninstall with ``marionette-autostart --uninstall``; restart Cascadeur afterwards.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ import sys
 from importlib import resources
 from pathlib import Path
 
-PACKAGE_NAME = "poppet_autostart"
+PACKAGE_NAME = "marionette_autostart"
 DEFAULT_PORT = 8765
 _LOCALAPPDATA = os.environ.get("LOCALAPPDATA") or str(Path.home())
 
@@ -40,7 +40,7 @@ def _default_settings() -> Path:
 
 
 def _default_bootstrap() -> Path:
-    return Path(_LOCALAPPDATA) / "cascadeur-mcp" / "cascadeur_bootstrap.py"
+    return Path(_LOCALAPPDATA) / "marionette" / "cascadeur_bootstrap.py"
 
 
 def _user_scripts(explicit: str | None, settings_path: Path) -> Path:
@@ -57,11 +57,11 @@ def _user_scripts(explicit: str | None, settings_path: Path) -> Path:
     return _default_user_scripts()
 
 
-_HANDLER_HEADER = '''"""cascadeur-mcp autostart: start the built-in MCP script server and keeper.
+_HANDLER_HEADER = '''"""Marionette autostart: start the built-in MCP script server and keeper.
 
-Installed by ``cascadeur-autostart --install``. Cascadeur runs this event handler on
+Installed by ``marionette-autostart --install``. Cascadeur runs this event handler on
 its Qt main thread; it executes the standard bootstrap file written by
-``cascadeur-bootstrap`` and does not modify the application itself.
+``marionette-bootstrap`` and does not modify the application itself.
 """
 
 import csc  # noqa: F401  (Cascadeur convention: every event handler imports csc)
@@ -70,7 +70,7 @@ import traceback
 
 BOOTSTRAP = os.path.join(
     os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
-    "cascadeur-mcp",
+    "marionette",
     "cascadeur_bootstrap.py",
 )
 
@@ -78,7 +78,7 @@ BOOTSTRAP = os.path.join(
 def _run_bootstrap():
     with open(BOOTSTRAP, encoding="utf-8") as handle:
         source = handle.read()
-    namespace = {"__name__": "__cascadeur_mcp_autostart__", "__file__": BOOTSTRAP}
+    namespace = {"__name__": "__marionette_autostart__", "__file__": BOOTSTRAP}
     exec(compile(source, BOOTSTRAP, "exec"), namespace)
 '''
 
@@ -90,7 +90,7 @@ def run(scene=None):
     try:
         _run_bootstrap()
     except Exception:
-        print("[cascadeur-mcp] autostart failed; run `cascadeur-bootstrap` once instead")
+        print("[marionette] autostart failed; run `marionette-bootstrap` once instead")
         traceback.print_exc()
 """
 )
@@ -113,11 +113,11 @@ def run(scene=None):
         _run_bootstrap()
         try:
             if scene is not None:
-                scene.info("[cascadeur-mcp] autostart: script server ready")
+                scene.info("[marionette] autostart: script server ready")
         except Exception:
             pass
     except Exception:
-        print("[cascadeur-mcp] autostart retry failed")
+        print("[marionette] autostart retry failed")
         traceback.print_exc()
 """
 )
@@ -136,7 +136,9 @@ def _write(path: Path, text: str) -> None:
 
 def _bootstrap_source(port: int) -> str:
     source = (
-        resources.files("poppet_mcp").joinpath("cascadeur_bootstrap.py").read_text(encoding="utf-8")
+        resources.files("marionette_mcp")
+        .joinpath("cascadeur_bootstrap.py")
+        .read_text(encoding="utf-8")
     )
     if port != DEFAULT_PORT:
         source = source.replace(f"DEFAULT_PORT = {DEFAULT_PORT}", f"DEFAULT_PORT = {port}", 1)
@@ -168,7 +170,7 @@ def install(
     package_dir = user_scripts / PACKAGE_NAME
     _write(
         package_dir / "__init__.py",
-        '"""cascadeur-mcp autostart package (installed by cascadeur-autostart)."""\n',
+        '"""Marionette autostart package (installed by marionette-autostart)."""\n',
     )
     _write(package_dir / "application_started" / "__init__.py", "")
     _write(package_dir / "application_started" / "autostart.py", _APPLICATION_STARTED)
@@ -186,7 +188,7 @@ def install(
         events.append(PACKAGE_NAME)
         added_event = True
     if added_event:
-        backup = settings_path.with_name(settings_path.name + ".cascadeur-mcp.backup")
+        backup = settings_path.with_name(settings_path.name + ".marionette.backup")
         if not backup.exists() and settings_path.exists():
             backup.write_text(settings_path.read_text(encoding="utf-8-sig"), encoding="utf-8")
         _write_settings(settings_path, settings)
@@ -236,9 +238,9 @@ def status(*, user_scripts: Path, settings_path: Path, bootstrap_path: Path) -> 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="cascadeur-autostart",
+        prog="marionette-autostart",
         description=(
-            "Optional zero-touch autostart for cascadeur-mcp: installs a small "
+            "Optional zero-touch autostart for Marionette: installs a small "
             "Cascadeur user_scripts event package that starts the script server and "
             "keeper at application start."
         ),
@@ -285,10 +287,10 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, indent=2))
         print()
         print("Installed. Restart Cascadeur: the server + keeper will start automatically")
-        print("on launch (Event Log: '[cascadeur-mcp] script server ready at ...').")
+        print("on launch (Event Log: '[marionette] script server ready at ...').")
         return 0
     except Exception as exc:  # noqa: BLE001 - CLI should report, not traceback
-        print(f"cascadeur-autostart failed: {exc}", file=sys.stderr)
+        print(f"marionette-autostart failed: {exc}", file=sys.stderr)
         return 1
 
 

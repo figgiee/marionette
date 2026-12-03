@@ -21,9 +21,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-from poppet_mcp import pass_ledger
-from poppet_mcp.posing import Rig
-from poppet_mcp.server import _call, _connection, ledger_key, mcp
+from marionette_mcp import pass_ledger
+from marionette_mcp.posing import Rig
+from marionette_mcp.server import _call, _connection, ledger_key, mcp
 
 DATA_DIR = Path(__file__).with_name("data")
 CASCADEUR_LOG = (
@@ -153,7 +153,7 @@ def cascadeur_preflight() -> dict:
         report["connected"] = False
         problems.append(
             "Script server not reachable. In Cascadeur: Window > Python Console, run the "
-            "cascadeur-bootstrap line (or install the autostart add-on). Detail: " + str(exc)
+            "marionette-bootstrap line (or install the autostart add-on). Detail: " + str(exc)
         )
     if report["connected"]:
         try:
@@ -320,7 +320,7 @@ def block_poses(
     ``poses`` is a list of ``{"frame": int, "label": str, "pose": {...}}``. A pose
     gives the pelvis position and rotation, spine/neck/head rotations, and world
     targets for both hands and feet; the solver fills every other body controller
-    keeping the rig's bone lengths. See ``poppet_mcp/posing.py`` for every key.
+    keeping the rig's bone lengths. See ``marionette_mcp/posing.py`` for every key.
     Units are cm, Y up, the character faces +Z at rest, left is +X.
 
     Block from reference: read the athlete's key frames first, then write one pose
@@ -482,7 +482,7 @@ def add_box_obstacle(
     ``Collision.Add kinematic mesh`` action runs, so AutoPhysics and collision
     cleaning treat it as solid. Verify by eye: the action is fire-and-forget.
     """
-    folder = Path(os.environ.get("LOCALAPPDATA", ".")) / "cascadeur-mcp" / "obstacles"
+    folder = Path(os.environ.get("LOCALAPPDATA", ".")) / "marionette" / "obstacles"
     folder.mkdir(parents=True, exist_ok=True)
     safe = re.sub(r"[^A-Za-z0-9_-]", "_", name)
     path = folder / f"{safe}.glb"
@@ -1007,7 +1007,7 @@ def render_frames(
 
 
 # Measurement and lint tools build on the helpers above.
-from poppet_mcp import (  # noqa: E402,F401
+from marionette_mcp import (  # noqa: E402,F401
     motion_checks,
     pass_tools,
     rig_tools,

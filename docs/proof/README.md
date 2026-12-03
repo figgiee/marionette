@@ -1,4 +1,4 @@
-# cascadeur-mcp 1.0.0 — full capability proof
+# Marionette 1.0.0 — full capability proof
 
 Live run against **Cascadeur 2026.2.3** through the real MCP stdio server
 (`cascadeur-mcp 1.0.0`, 45 tools registered).
@@ -6,7 +6,7 @@ Raw results: [proof.json](proof.json).
 
 ## How this was captured
 
-`scripts/live_proof_mcp.py` starts `cascadeur-mcp` over stdio (the way a real client
+`scripts/live_proof_mcp.py` starts `marionette-mcp` over stdio (the way a real client
 does), performs the MCP handshake, calls **every registered tool**, and captures the
 visible result of the interesting steps with `screenshot_viewport` into
 [`screenshots/`](screenshots/). The FBX and .casc files written during the run are in

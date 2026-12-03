@@ -6,9 +6,9 @@ import struct
 
 import pytest
 
-from poppet_mcp import fbx_axis
-from poppet_mcp.roundtrip_tools import compare_to_unreal, fast_frames
-from poppet_mcp.take_tools import summarize_keys
+from marionette_mcp import fbx_axis
+from marionette_mcp.roundtrip_tools import compare_to_unreal, fast_frames
+from marionette_mcp.take_tools import summarize_keys
 
 
 def _node(name: str, props: list[tuple[str, object]], children: list[bytes], offset: int) -> bytes:
@@ -156,7 +156,7 @@ def test_fast_frames_marks_the_peak_of_a_swing():
 
 
 def test_remap_frames_compresses_a_windup_and_shifts_the_rest():
-    from poppet_mcp.roundtrip_tools import remap_frames
+    from marionette_mcp.roundtrip_tools import remap_frames
 
     keys = [0, 7, 14, 21, 30, 80]
     m = remap_frames(keys, [[0, 0], [21, 13], [80, 72]])
@@ -168,7 +168,7 @@ def test_remap_frames_compresses_a_windup_and_shifts_the_rest():
 
 
 def test_remap_frames_can_drop_keys_that_collide():
-    from poppet_mcp.roundtrip_tools import remap_frames
+    from marionette_mcp.roundtrip_tools import remap_frames
 
     # 40..120 compressed to 40..96: keys 61 and 62 both land on 55.
     keys = [0, 40, 61, 62, 120]
