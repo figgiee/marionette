@@ -1,4 +1,4 @@
-"""``python -m poppet_mcp.server`` must serve the pipeline tools, not just the core set."""
+"""``python -m marionette_mcp.server`` must serve the pipeline tools, not just the core set."""
 
 from __future__ import annotations
 
@@ -13,16 +13,16 @@ from mcp.client.stdio import stdio_client
 SRC = str(Path(__file__).resolve().parents[1] / "src")
 
 
-def _served_tools(toolsets: str | None) -> set[str]:
+def _served_tools(
+    toolsets: str | None, module: str = "marionette_mcp.server", var: str = "MARIONETTE_TOOLSETS"
+) -> set[str]:
     async def names():
         env = {**os.environ, "PYTHONPATH": SRC}
-        env.pop("CASCADEUR_MCP_TOOLSETS", None)
-        env.pop("POPPET_TOOLSETS", None)
+        for old in ("MARIONETTE_TOOLSETS", "POPPET_TOOLSETS", "CASCADEUR_MCP_TOOLSETS"):
+            env.pop(old, None)
         if toolsets is not None:
-            env["CASCADEUR_MCP_TOOLSETS"] = toolsets
-        params = StdioServerParameters(
-            command=sys.executable, args=["-m", "poppet_mcp.server"], env=env
-        )
+            env[var] = toolsets
+        params = StdioServerParameters(command=sys.executable, args=["-m", module], env=env)
         async with stdio_client(params) as (read, write):
             async with ClientSession(read, write) as session:
                 init = await session.initialize()
@@ -36,6 +36,12 @@ def test_module_entry_point_serves_pipeline_tools():
     tools = _served_tools("all")
     for name in ("cascadeur_preflight", "block_poses", "render_frames", "lint_take", "retime_take"):
         assert name in tools
+
+
+def test_the_old_module_name_and_settings_still_work():
+    # The project was poppet_mcp (settings POPPET_*) before it was renamed marionette.
+    tools = _served_tools("all", module="poppet_mcp.server", var="POPPET_TOOLSETS")
+    assert "retime_take" in tools and "cascadeur_preflight" in tools
 
 
 def test_default_serves_core_and_discovery_tools():

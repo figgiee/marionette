@@ -1,4 +1,4 @@
-"""``cascadeur-bench``: run the tutorial benchmark on this PC (Cascadeur must be open)."""
+"""``marionette-bench``: run the tutorial benchmark on this PC (Cascadeur must be open)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from poppet_mcp import bench
+from marionette_mcp import bench
 
 
 def _run_dir(task: dict, given: str | None) -> Path:
@@ -17,7 +17,7 @@ def _run_dir(task: dict, given: str | None) -> Path:
 
 
 def _parity(only: list[str] | None, given: str | None) -> int:
-    from poppet_mcp.bench import parity
+    from marionette_mcp.bench import parity
 
     run_dir = Path(given) if given else bench.new_run_dir("parity")
     results = parity.run_parity(run_dir, only)
@@ -56,7 +56,7 @@ def _judge(args, task, run_dir):
 
 def main(argv: list[str] | None = None) -> int:
     _utf8_console()
-    ap = argparse.ArgumentParser(prog="cascadeur-bench", description=__doc__)
+    ap = argparse.ArgumentParser(prog="marionette-bench", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="list tasks and what is still TODO in each")
     for name, text in (

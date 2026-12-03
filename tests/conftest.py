@@ -1,10 +1,10 @@
-"""Shared pytest fixtures for cascadeur-mcp.
+"""Shared pytest fixtures for marionette-mcp.
 
 The in-app runtime imports `csc` lazily (inside handler bodies), so we install a
 MagicMock into sys.modules['csc'] BEFORE any test loads the runtime source. That
 lets handlers run outside Cascadeur for unit tests.
 
-We also expose `src/` on sys.path so `poppet_mcp` is importable. The temporary
+We also expose `src/` on sys.path so `marionette_mcp` is importable. The temporary
 pytest directory is redirected into the repo (`.pytest-tmp/`) because the host
 sandbox denies directory creation under the OS temp root.
 """
@@ -110,9 +110,9 @@ def _no_autosave(monkeypatch, request):
     Tests that count requests run with it off; tests marked ``autosave`` keep it on.
     """
     if "autosave" in request.keywords:
-        monkeypatch.delenv("POPPET_AUTOSAVE", raising=False)
+        monkeypatch.delenv("MARIONETTE_AUTOSAVE", raising=False)
     else:
-        monkeypatch.setenv("POPPET_AUTOSAVE", "0")
+        monkeypatch.setenv("MARIONETTE_AUTOSAVE", "0")
 
 
 @pytest.fixture(autouse=True)
@@ -120,7 +120,7 @@ def _no_pass_ledger(monkeypatch, request):
     """Keep tests off the real pass ledger. Tests marked ``ledger`` get a private file."""
     if "ledger" in request.keywords:
         monkeypatch.setenv(
-            "POPPET_LEDGER", str(request.getfixturevalue("tmp_path") / "ledger.json")
+            "MARIONETTE_LEDGER", str(request.getfixturevalue("tmp_path") / "ledger.json")
         )
     else:
-        monkeypatch.setenv("POPPET_LEDGER", "off")
+        monkeypatch.setenv("MARIONETTE_LEDGER", "off")

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build + publish cascadeur-mcp to PyPI.
+# Build + publish marionette-mcp to PyPI.
 #
 # Usage:
 #   scripts/publish.sh test    # publishes to TestPyPI
@@ -31,14 +31,14 @@ case "$REPO" in
         python -m twine upload --repository testpypi dist/*
         echo
         echo "Verify install:"
-        echo "  uvx --index-url https://test.pypi.org/simple/ cascadeur-mcp"
+        echo "  uvx --index-url https://test.pypi.org/simple/ marionette-mcp"
         ;;
     prod)
         echo "Uploading to PyPI..."
         python -m twine upload dist/*
         echo
         echo "Verify install:"
-        echo "  uvx cascadeur-mcp"
+        echo "  uvx marionette-mcp"
         ;;
     *)
         echo "unknown target: $REPO (use 'test' or 'prod')" >&2

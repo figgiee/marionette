@@ -7,7 +7,7 @@ records those steps per scene, and the export tools refuse to run until they are
 than the last edit (or the caller states why one is skipped, which the reply repeats).
 
 The ledger is a small JSON file so it survives MCP server restarts:
-``%LOCALAPPDATA%\\poppet\\pass-ledger.json`` (override with ``POPPET_LEDGER``).
+``%LOCALAPPDATA%\\marionette\\pass-ledger.json`` (override with ``MARIONETTE_LEDGER``).
 """
 
 from __future__ import annotations
@@ -59,15 +59,15 @@ REQUIRED = {
 
 
 def enabled() -> bool:
-    return os.environ.get("POPPET_LEDGER", "").lower() not in ("off", "0", "false")
+    return os.environ.get("MARIONETTE_LEDGER", "").lower() not in ("off", "0", "false")
 
 
 def _path() -> Path:
-    env = os.environ.get("POPPET_LEDGER")
+    env = os.environ.get("MARIONETTE_LEDGER")
     if env:
         return Path(env)
     base = os.environ.get("LOCALAPPDATA") or str(Path.home())
-    return Path(base) / "poppet" / "pass-ledger.json"
+    return Path(base) / "marionette" / "pass-ledger.json"
 
 
 def _load() -> dict[str, Any]:
@@ -139,7 +139,7 @@ def status(scene: str | None) -> dict[str, Any]:
 def gate(scene: str | None, skip_reason: str | None) -> dict[str, Any]:
     """Raise unless the full pass is current, or return the override record."""
     if not enabled():
-        return {"pass_gate": "ledger off (POPPET_LEDGER=off)"}
+        return {"pass_gate": "ledger off (MARIONETTE_LEDGER=off)"}
     st = status(scene)
     if st["ready"]:
         return {"pass_gate": "passed"}

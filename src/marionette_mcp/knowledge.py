@@ -2,7 +2,7 @@
 
 Two sources, both local:
 
-- ``knowledge/*.md``: short explainers shipped with cascadeur-mcp (workflow, AutoPosing,
+- ``knowledge/*.md``: short explainers shipped with marionette-mcp (workflow, AutoPosing,
   contacts, AutoPhysics, collision, IK/FK, timing, the csc API, troubleshooting). Served by
   the ``cascadeur_guide`` tool and the ``cascadeur://guide/{topic}`` resources.
 - The Cascadeur install on this PC: the ``.pyi`` stubs Cascadeur ships in
@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from poppet_mcp.server import mcp
+from marionette_mcp.server import mcp
 
 KNOWLEDGE_DIR = Path(__file__).with_name("knowledge")
 

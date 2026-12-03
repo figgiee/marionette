@@ -3,11 +3,11 @@
 Nothing here hits the network beyond loopback, and no Cascadeur GUI is involved.
 The chain under test is the production one:
 
-* ``poppet_mcp.server`` (FastMCP tool function)
-* ``poppet_mcp.cascadeur_connection`` (HTTP + expression building)
+* ``marionette_mcp.server`` (FastMCP tool function)
+* ``marionette_mcp.cascadeur_connection`` (HTTP + expression building)
 * Cascadeur's **shipped** ``scripts/mcp/script_server/server.py`` (loaded by the
   harness with fake ``csc``/``events``)
-* ``poppet_rt`` (the real in-app runtime source)
+* ``marionette_rt`` (the real in-app runtime source)
 * mocked ``csc`` / ``scene`` objects
 
 This is the layer that caught the ``{"transform": ...}`` envelope mismatch: unit
@@ -20,7 +20,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from poppet_mcp.cascadeur_connection import CascadeurConnection
+from marionette_mcp.cascadeur_connection import CascadeurConnection
 
 from .native_server_harness import available, native_server
 
@@ -30,7 +30,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def _scene() -> MagicMock:
-    """csc.domain.Scene-shaped mock with the defaults cascadeur-mcp's handlers read."""
+    """csc.domain.Scene-shaped mock with the defaults marionette-mcp's handlers read."""
     scene = MagicMock(name="scene")
     scene.get_current_frame.return_value = 7
     scene.model_viewer.return_value.get_objects.return_value = []
@@ -57,7 +57,7 @@ def test_tool_layer_round_trip_through_real_transport(stack):
     """The FastMCP tool wrappers reach real handlers through the whole chain."""
     _, client, _ = stack
 
-    from poppet_mcp import server as srv
+    from marionette_mcp import server as srv
 
     original = srv._connection
     srv._connection = lambda: client

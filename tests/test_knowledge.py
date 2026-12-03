@@ -7,8 +7,8 @@ import textwrap
 
 import pytest
 
-from poppet_mcp import knowledge
-from poppet_mcp.instructions import INSTRUCTIONS
+from marionette_mcp import knowledge
+from marionette_mcp.instructions import INSTRUCTIONS
 
 TOPICS = {
     "workflow",
@@ -49,7 +49,7 @@ def test_guide_names_only_tools_that_exist():
     """Every `tool_name(` the explainers tell the model to call must be a real tool."""
     import re
 
-    from poppet_mcp.server import mcp
+    from marionette_mcp.server import mcp
 
     tools = {t.name for t in asyncio.run(mcp.list_tools())}
     for topic in TOPICS:
@@ -58,7 +58,7 @@ def test_guide_names_only_tools_that_exist():
 
 
 def test_guide_resources_registered():
-    from poppet_mcp.server import mcp
+    from marionette_mcp.server import mcp
 
     uris = {str(r.uri) for r in asyncio.run(mcp.list_resources())}
     assert "cascadeur://guide" in uris
@@ -232,7 +232,7 @@ def test_posing_guide_documents_every_key_the_solver_reads():
     import inspect
     import re
 
-    from poppet_mcp import pipeline_tools, posing
+    from marionette_mcp import pipeline_tools, posing
 
     text = knowledge.cascadeur_guide("walk")["text"]  # alias for "posing"
     doc = pipeline_tools.block_poses.__doc__

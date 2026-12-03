@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from poppet_mcp.bench import cli, parity
+from marionette_mcp.bench import cli, parity
 
 NAMES = [
     "EdgeView_hand_MainPoint_r<->forearm_MainPoint_r",  # a helper object, not a point
@@ -178,11 +178,11 @@ def test_inbetween_wants_a_step_not_a_slide_or_a_jump():
 def test_run_parity_reports_every_status(monkeypatch, tmp_path):
     sample = tmp_path / "Cascy.casc"
     sample.write_text("scene", encoding="utf-8")
-    from poppet_mcp import bench
+    from marionette_mcp import bench
 
     monkeypatch.setattr(bench, "find_scene", lambda spec: sample)
-    monkeypatch.setenv("POPPET_LEDGER", str(tmp_path / "ledger.json"))
-    monkeypatch.setenv("POPPET_CLOSE_TABS", "0")  # run_parity sets a default; keep it local
+    monkeypatch.setenv("MARIONETTE_LEDGER", str(tmp_path / "ledger.json"))
+    monkeypatch.setenv("MARIONETTE_CLOSE_TABS", "0")  # run_parity sets a default; keep it local
 
     class Opened:
         def __init__(self, sample, run_dir, check_id):

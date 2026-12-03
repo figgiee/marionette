@@ -1,4 +1,4 @@
-"""cascadeur-mcp's Cascadeur-side bootstrap — run once per Cascadeur 2026.2 session.
+"""marionette-mcp's Cascadeur-side bootstrap — run once per Cascadeur 2026.2 session.
 
 Cascadeur 2026.2's embedded interpreter keeps the GIL in its Qt idle loop, so the
 built-in MCP script server's background HTTP thread starves whenever Cascadeur is
@@ -9,14 +9,14 @@ anything:
 2. installs a 10 ms PySide ``QTimer`` that keeps the interpreter ticking and
    drives ``scene_idle`` events, which both unblocks the server thread and lets
    queued ``run_script`` calls execute,
-3. records the chosen port in ``%LOCALAPPDATA%\\cascadeur-mcp\\server.json`` so the
-   ``cascadeur-mcp`` client can find it without configuration.
+3. records the chosen port in ``%LOCALAPPDATA%\\marionette-mcp\\server.json`` so the
+   ``marionette-mcp`` client can find it without configuration.
 
 Usage — in Cascadeur: **Window → Python Console**, paste and Execute::
 
     exec(open(r"C:\\path\\to\\cascadeur_bootstrap.py").read())
 
-``cascadeur-bootstrap`` writes this file for you and prints the exact line.
+``marionette-bootstrap`` writes this file for you and prints the exact line.
 
 The script is executed *inside* Cascadeur: it must only import Cascadeur's own
 modules (``csc``, ``scripts.*``, ``events``, ``PySide6``) and the standard library.
@@ -30,7 +30,7 @@ import traceback
 
 DEFAULT_PORT = 8765
 PORT_CANDIDATES = 10
-STATE_DIR_NAME = "cascadeur-mcp"
+STATE_DIR_NAME = "marionette-mcp"
 
 
 def _state_dir():
@@ -60,7 +60,7 @@ def _stop_existing(server_module):
     if server_module.is_running():
         try:
             server_module.stop(_domain_scene())
-            print("[cascadeur-mcp] stopped previous script server")
+            print("[marionette-mcp] stopped previous script server")
         except Exception:
             traceback.print_exc()
 
@@ -73,7 +73,7 @@ def _start_on_free_port(server_module, preferred):
             return candidate
         except OSError as exc:  # port already in use
             last_error = exc
-            print(f"[cascadeur-mcp] port {candidate} unavailable: {exc}")
+            print(f"[marionette-mcp] port {candidate} unavailable: {exc}")
         except Exception as exc:  # noqa: BLE001 - report and try the next port
             last_error = exc
             traceback.print_exc()
@@ -85,9 +85,9 @@ def _install_keeper():
     from events import scene_idle_manager
     from PySide6.QtCore import QTimer
 
-    global _poppet_keeper
+    global _marionette_keeper
     try:
-        _poppet_keeper.stop()
+        _marionette_keeper.stop()
     except Exception:
         pass
 
@@ -99,11 +99,11 @@ def _install_keeper():
         except Exception:
             pass
 
-    _poppet_keeper = QTimer()
-    _poppet_keeper.setInterval(10)
-    _poppet_keeper.timeout.connect(_tick)
-    _poppet_keeper.start()
-    return _poppet_keeper
+    _marionette_keeper = QTimer()
+    _marionette_keeper.setInterval(10)
+    _marionette_keeper.timeout.connect(_tick)
+    _marionette_keeper.start()
+    return _marionette_keeper
 
 
 def main():
@@ -114,12 +114,12 @@ def main():
         _stop_existing(server_module)
 
         preferred = DEFAULT_PORT
-        env_port = os.environ.get("POPPET_SERVER_PORT")
+        env_port = os.environ.get("MARIONETTE_SERVER_PORT") or os.environ.get("POPPET_SERVER_PORT")
         if env_port:
             try:
                 preferred = int(env_port)
             except ValueError:
-                print(f"[cascadeur-mcp] ignoring invalid POPPET_SERVER_PORT={env_port!r}")
+                print(f"[marionette-mcp] ignoring invalid MARIONETTE_SERVER_PORT={env_port!r}")
 
         port = _start_on_free_port(server_module, preferred)
         _install_keeper()
@@ -135,11 +135,11 @@ def main():
         with open(os.path.join(_state_dir(), "server.json"), "w", encoding="utf-8") as handle:
             json.dump(ready, handle, indent=2)
 
-        print(f"[cascadeur-mcp] script server ready at http://127.0.0.1:{port}/mcp")
-        print("[cascadeur-mcp] interpreter keeper installed (10 ms); keep Cascadeur open")
+        print(f"[marionette-mcp] script server ready at http://127.0.0.1:{port}/mcp")
+        print("[marionette-mcp] interpreter keeper installed (10 ms); keep Cascadeur open")
         if port != preferred:
             print(
-                f"[cascadeur-mcp] set POPPET_URL=http://127.0.0.1:{port} for the MCP client "
+                f"[marionette-mcp] set MARIONETTE_URL=http://127.0.0.1:{port} for the MCP client "
                 f"(default port {preferred} was busy)"
             )
     except Exception:
@@ -149,7 +149,7 @@ def main():
                 json.dump(ready, handle, indent=2)
         except Exception:
             pass
-        print("[cascadeur-mcp] bootstrap failed:")
+        print("[marionette-mcp] bootstrap failed:")
         traceback.print_exc()
 
 

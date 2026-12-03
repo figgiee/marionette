@@ -9,7 +9,7 @@ import subprocess
 
 import pytest
 
-from poppet_mcp import digest as dg
+from marionette_mcp import digest as dg
 
 FPS = 30.0
 

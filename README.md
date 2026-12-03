@@ -1,13 +1,13 @@
-# cascadeur-mcp — Cascadeur MCP
+# marionette-mcp — Cascadeur MCP
 
-[![CI](https://github.com/figgiee/poppet/actions/workflows/ci.yml/badge.svg)](https://github.com/figgiee/poppet/actions/workflows/ci.yml)
+[![CI](https://github.com/figgiee/marionette/actions/workflows/ci.yml/badge.svg)](https://github.com/figgiee/marionette/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Cascadeur 2026.2.3](https://img.shields.io/badge/Cascadeur-2026.2.3-orange.svg)](https://cascadeur.com/)
 [![Version 1.1.1](https://img.shields.io/badge/version-1.1.1-green.svg)](CHANGELOG.md)
 
 Model Context Protocol server for [Cascadeur](https://cascadeur.com/) **2026.2.3+**.
-cascadeur-mcp gives Claude (or any MCP client) **94 typed tools**, grouped into toolsets, for character animation —
+marionette-mcp gives Claude (or any MCP client) **94 typed tools**, grouped into toolsets, for character animation —
 scene/rig inspection, sparse keyframes, AutoPosing, AutoPhysics, telemetry, layers,
 scene I/O, FBX, viewport capture, escape hatches — and drives Cascadeur through the
 **built-in MCP script server that ships with Cascadeur 2026.2**.
@@ -18,54 +18,54 @@ Requires Cascadeur 2026.2.3+, Python 3.11+ (`uvx` is enough), the MCP SDK 1.x
 (`mcp>=1.0.0,<2`; the 2.x SDK renamed `FastMCP`) and an MCP client.
 
 > **Cascadeur 2025.3.x is not supported in 1.0.** The file-queue 0.6 line is preserved
-> at the [v0.6.0 release](https://github.com/figgiee/poppet/releases/tag/v0.6.0).
+> at the [v0.6.0 release](https://github.com/figgiee/marionette/releases/tag/v0.6.0).
 
 ## Quickstart (three steps)
 
-1. **Install cascadeur-mcp** in your MCP client's environment:
+1. **Install marionette-mcp** in your MCP client's environment:
 
    ```bash
-   uvx cascadeur-mcp                 # zero-install; or: pip install cascadeur-mcp
+   uvx marionette-mcp                 # zero-install; or: pip install marionette-mcp
    ```
 
 2. **In Cascadeur, once per launch:** open a scene, then **Window → Python Console**,
-   paste and Execute the line that `cascadeur-bootstrap` prints:
+   paste and Execute the line that `marionette-bootstrap` prints:
 
    ```bash
-   uvx cascadeur-bootstrap           # writes the bootstrap file and prints the line
+   uvx marionette-bootstrap           # writes the bootstrap file and prints the line
    ```
 
    It looks like:
 
    ```python
-   exec(open(r"C:\Users\<you>\AppData\Local\cascadeur-mcp\cascadeur_bootstrap.py").read())
+   exec(open(r"C:\Users\<you>\AppData\Local\marionette-mcp\cascadeur_bootstrap.py").read())
    ```
 
    Event Log then shows:
 
    ```
-   [cascadeur-mcp] script server ready at http://127.0.0.1:8765/mcp
-   [cascadeur-mcp] interpreter keeper installed (10 ms); keep Cascadeur open
+   [marionette-mcp] script server ready at http://127.0.0.1:8765/mcp
+   [marionette-mcp] interpreter keeper installed (10 ms); keep Cascadeur open
    ```
 
    The same file works after every Cascadeur restart — re-run that one line.
 
-3. **In your MCP client:** register cascadeur-mcp.
+3. **In your MCP client:** register marionette-mcp.
 
    ```bash
-   claude mcp add cascadeur-mcp -- uvx cascadeur-mcp       # Claude Code
+   claude mcp add marionette-mcp -- uvx marionette-mcp       # Claude Code
    ```
 
    ```json
    // Claude Desktop — claude_desktop_config.json
-   { "mcpServers": { "cascadeur-mcp": { "command": "uvx", "args": ["cascadeur-mcp"] } } }
+   { "mcpServers": { "marionette-mcp": { "command": "uvx", "args": ["marionette-mcp"] } } }
    ```
 
    Cursor / Windsurf / VS Code: [docs/mcp_client_configs.md](docs/mcp_client_configs.md).
 
-No `POPPET_URL` needed: the bootstrap records the chosen port in
-`%LOCALAPPDATA%\cascadeur-mcp\server.json` and `cascadeur-mcp` picks it up. Ask "what's in
-my Cascadeur scene?". The **first tool call bootstraps cascadeur-mcp's ~70 KB in-app
+No `MARIONETTE_URL` needed: the bootstrap records the chosen port in
+`%LOCALAPPDATA%\marionette-mcp\server.json` and `marionette-mcp` picks it up. Ask "what's in
+my Cascadeur scene?". The **first tool call bootstraps marionette-mcp's ~70 KB in-app
 runtime** into Cascadeur (slower); later calls are small JSON round trips. Failures:
 [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
@@ -87,13 +87,13 @@ Nothing is wrong with a Cascadeur-side add-on — it is just not required. If yo
 prefer no per-session paste, install the optional **autostart** package:
 
 ```bash
-uvx cascadeur-autostart --install
+uvx marionette-autostart --install
 ```
 
-It writes a ~3-file `user_scripts/poppet_autostart` event package (plus one entry in
+It writes a ~3-file `user_scripts/marionette_autostart` event package (plus one entry in
 Cascadeur's `Python.Events`, backed up first) that starts the script server and keeper
 whenever Cascadeur launches. Restart Cascadeur once after installing; after that no
-console step is needed. Remove it with `uvx cascadeur-autostart --uninstall`.
+console step is needed. Remove it with `uvx marionette-autostart --uninstall`.
 The core integration stays install-free — the add-on is purely optional convenience.
 
 ## The brain: guide, API search and toolsets
@@ -106,7 +106,7 @@ The tools are the hands; these give the model the knowledge to use them well.
 - **`cascadeur_guide(topic)`** and the `cascadeur://guide/{topic}` resources: short
   explainers for `workflow`, `reference`, `autoposing`, `contacts` (fulcrums), `autophysics`,
   `collision`, `ik_fk`, `timing`, `api` and `troubleshooting`, each tied to the tools that
-  act on it. Source: [`src/poppet_mcp/knowledge/`](src/poppet_mcp/knowledge/).
+  act on it. Source: [`src/marionette_mcp/knowledge/`](src/marionette_mcp/knowledge/).
 - **`search_cascadeur_api(query)` → `get_cascadeur_api(name)`**: search the `.pyi` stubs
   Cascadeur 2026.2+ ships in `resources/scripts/stubs`, and Nekki's bundled Python for real
   usage, then read exact signatures. Reads the install on this PC, so it always matches
@@ -119,23 +119,23 @@ The tools are the hands; these give the model the knowledge to use them well.
 - **Toolsets.** The model starts with the ~35 `core` tools (the animation loop) instead
   of all 94. `list_toolsets` shows the rest (`blocking`, `physics`, `takes`, `layers`,
   `selection`, `scene`, `review`, `unreal`, `raw`) and `enable_toolset(name)` turns a set
-  on mid-session. Set `CASCADEUR_MCP_TOOLSETS=all` to get every tool from the start.
+  on mid-session. Set `MARIONETTE_TOOLSETS=all` to get every tool from the start.
 
 ## The tutorial benchmark
 
-`cascadeur-bench` measures what matters: can the AI, through this server, get the
+`marionette-bench` measures what matters: can the AI, through this server, get the
 result a person gets by following Cascadeur's own tutorials? Each task in
-[`src/poppet_mcp/bench/tasks/`](src/poppet_mcp/bench/tasks/) is one official tutorial.
+[`src/marionette_mcp/bench/tasks/`](src/marionette_mcp/bench/tasks/) is one official tutorial.
 The tutorial's finished animation is the bar.
 
 ```text
-cascadeur-bench list                  # tasks, and what is still TODO in each
-cascadeur-bench prepare walk_cycle    # download the tutorial, cut + digest its clips
-cascadeur-bench run walk_cycle        # headless Claude animates a copy of the scene, then score
-cascadeur-bench judge walk_cycle --run-dir <run>   # vision review against the rubric
+marionette-bench list                  # tasks, and what is still TODO in each
+marionette-bench prepare walk_cycle    # download the tutorial, cut + digest its clips
+marionette-bench run walk_cycle        # headless Claude animates a copy of the scene, then score
+marionette-bench judge walk_cycle --run-dir <run>   # vision review against the rubric
 ```
 
-`cascadeur-bench parity` runs smaller checks, one capability at a time, each taken from a
+`marionette-bench parity` runs smaller checks, one capability at a time, each taken from a
 tutorial step a person does by hand (T1 reach, T2 crouch, T3 grounded physics, T4 jump
 arc, T5 two-pose in-between, T6 penetration cleaning, T7 unbaking, T8 video mocap). Each
 has a pass bar in centimetres and runs on its own copy of the Cascy sample; `--only T3 T4`
@@ -151,8 +151,8 @@ A run is scored on four things:
 - **A side-by-side sheet:** the tutorial's frames on top, the AI's below.
 - **What the agent did:** its tool calls, the guides it read, its errors and its cost.
 
-Everything lands in `%LOCALAPPDATA%\poppet\bench\runs\<date>\<task>-<time>\` (`report.md`,
-`scores.json`, `side_by_side.png`, `transcript.jsonl`). `POPPET_BENCH_DIR` moves it: point it
+Everything lands in `%LOCALAPPDATA%\marionette\bench\runs\<date>\<task>-<time>\` (`report.md`,
+`scores.json`, `side_by_side.png`, `transcript.jsonl`). `MARIONETTE_BENCH_DIR` moves it: point it
 under `%TEMP%` when the shell is sandboxed, because Cascadeur must be able to open the run's
 scene, and a sandbox can hide files written under `%LOCALAPPDATA%`. Needs Cascadeur open, `ffmpeg`, the
 `claude` CLI, and `yt-dlp` for `prepare`.
@@ -160,12 +160,12 @@ scene, and a sandbox can hide files written under `%LOCALAPPDATA%`. Needs Cascad
 ## Architecture
 
 ```
-MCP client ──stdio──▶ cascadeur-mcp ──HTTP 127.0.0.1:<port>──▶ Cascadeur script server
+MCP client ──stdio──▶ marionette-mcp ──HTTP 127.0.0.1:<port>──▶ Cascadeur script server
                                                                 │ scene_idle (driven
-                                                                │ by cascadeur-mcp's 10 ms
+                                                                │ by marionette-mcp's 10 ms
                                                                 │ QTimer keeper)
                                                                 ▼
-                                                       poppet_rt (in-app runtime)
+                                                       marionette_rt (in-app runtime)
                                                                 │  csc.* / scene.*
                                                                 ▼
                                                        the running Cascadeur scene
@@ -173,22 +173,22 @@ MCP client ──stdio──▶ cascadeur-mcp ──HTTP 127.0.0.1:<port>──�
 
 Cascadeur's script server exposes one primitive: run Python on the next
 `scene_idle`, on the Qt main thread — a safe point for scene mutations. On the first
-call cascadeur-mcp embeds `src/poppet_mcp/runtime/inapp.py` in a single expression, executes
-it inside Cascadeur as private module `poppet_rt`, then sends compact
+call marionette-mcp embeds `src/marionette_mcp/runtime/inapp.py` in a single expression, executes
+it inside Cascadeur as private module `marionette_rt`, then sends compact
 `{"command", "params"}` JSON through it. The runtime's SHA-256 is stamped in-app, so
-an upgraded cascadeur-mcp re-bootstraps automatically instead of using stale handlers.
+an upgraded marionette-mcp re-bootstraps automatically instead of using stale handlers.
 
 | Env var | Default | Meaning |
 |---|---|---|
-| `POPPET_URL` | auto-discovered, else `http://127.0.0.1:8765` | Script server base URL. |
-| `POPPET_TIMEOUT` | `35` | Seconds the MCP server waits for a tool response (must stay above Cascadeur's ~30 s cap). |
-| `POPPET_SERVER_PORT` | `8765` | Preferred port the **bootstrap** tries first; it walks upward if taken. |
-| `CASCADEUR_MCP_TOOLSETS` | `core` | Toolsets on at start, comma-separated, or `all` for every tool (alias `POPPET_TOOLSETS`). |
+| `MARIONETTE_URL` | auto-discovered, else `http://127.0.0.1:8765` | Script server base URL. |
+| `MARIONETTE_TIMEOUT` | `35` | Seconds the MCP server waits for a tool response (must stay above Cascadeur's ~30 s cap). |
+| `MARIONETTE_SERVER_PORT` | `8765` | Preferred port the **bootstrap** tries first; it walks upward if taken. |
+| `MARIONETTE_TOOLSETS` | `core` | Toolsets on at start, comma-separated, or `all` for every tool (alias `MARIONETTE_TOOLSETS`). |
 | `CASCADEUR_DIR` | auto-detected | The Cascadeur install whose stubs and scripts `search_cascadeur_api` reads. |
 
-The `POPPET_*` env names and the `poppet-mcp` / `poppet-bootstrap` console scripts
-are kept as compatibility aliases (the project shipped as *poppet* before this
-release); the Python package is still `poppet_mcp`.
+The `MARIONETTE_*` env names and the `marionette-mcp` / `marionette-bootstrap` console scripts
+are kept as compatibility aliases (the project shipped as *marionette* before this
+release); the Python package is still `marionette_mcp`.
 
 ## Tools
 
@@ -287,7 +287,7 @@ the authored key range; use `list_layers` to inspect the scene range first.
 
 | Tools | Status |
 |---|---|
-| `execute_csc_code(code)` | live — in-app Python via `poppet_rt`; `csc`, `scene`, `app` in scope |
+| `execute_csc_code(code)` | live — in-app Python via `marionette_rt`; `csc`, `scene`, `app` in scope |
 | `call_action(action_id)` | live — any menu/toolbar action ID, fire-and-forget |
 | `run_script(code)` | live — raw script-server pass-through, returns `{ok, value, messages, error}` |
 | `get_script_server_status()` | live — `connected`, `url`, `server_version`, `runtime_version`, `python`, `has_scene`, or `error` |
@@ -303,14 +303,14 @@ sample scene:
 - `scripts/live_verify.py` — **45/45** end-to-end tool steps passed; read + mutation
   (including `duplicate_object`), export and screenshot all exercised. Report:
   [docs/verification/live-verify.json](docs/verification/live-verify.json).
-- `scripts/live_e2e_mcp.py` — full **MCP stdio → cascadeur-mcp → Cascadeur** path: 45
+- `scripts/live_e2e_mcp.py` — full **MCP stdio → marionette-mcp → Cascadeur** path: 45
   tools registered, status/scene/layers/frame/`run_script`/`execute_csc_code` passed.
   Transcript: [docs/verification/live-e2e-mcp.txt](docs/verification/live-e2e-mcp.txt).
 - `python -m pytest tests` — 219 passed, 1 skipped; protocol tests run Cascadeur's
   *shipped* `script_server.py` offline with fake `csc`/`events`.
-- **Optional add-on zero-touch:** installed `cascadeur-autostart`, relaunched
+- **Optional add-on zero-touch:** installed `marionette-autostart`, relaunched
   Cascadeur cold with no console/menu action, and the server came up
-  (`[cascadeur-mcp] autostart: script server ready` in the Event Log) with a working
+  (`[marionette-mcp] autostart: script server ready` in the Event Log) with a working
   `ping`.
 - **Independent validation:** current public implementations were re-cloned and
   re-inspected at their HEADs (commits in the report):
@@ -327,6 +327,17 @@ sample scene:
   exports may need splitting or a retry; timeouts are not proof the operation failed.
 - **AutoPhysics / FBX import** were not re-verified live in 1.0.
 
+## Renamed: poppet / cascadeur-mcp is now marionette
+
+The package is `marionette_mcp` (distribution `marionette-mcp`), the commands are
+`marionette-mcp`, `marionette-bootstrap`, `marionette-autostart` and `marionette-bench`,
+and settings are `MARIONETTE_*`. The old names keep working: `cascadeur-*` and `poppet-*`
+commands, `python -m poppet_mcp.server`, and `POPPET_*` / `CASCADEUR_MCP_*` settings.
+To move over: `pip install -e .` again in your checkout, run
+`marionette-autostart --install` once (it removes the old `poppet_autostart` handler), and
+point your MCP client at `marionette-mcp` when convenient. Saves now go to
+`Documents/Cascadeur/marionette-projects`; earlier saves stay where they are.
+
 ## Migrating from 0.6 (file queue) to 1.0
 
 1. Delete the old Cascadeur-side package (skip if you never used 0.6):
@@ -335,21 +346,21 @@ sample scene:
 2. Optionally remove cascadeur-mcp entries from `Python.Path` / `Python.Commands` /
    `Python.Events` in Cascadeur's `settings.json` (harmless if left; no longer used).
    Restart Cascadeur once so the old menu commands disappear.
-3. `uvx cascadeur-bootstrap` and run the printed line in Cascadeur's Python Console.
+3. `uvx marionette-bootstrap` and run the printed line in Cascadeur's Python Console.
 4. Keep your MCP client entry as-is. Tool names/parameters are unchanged; new tools are
    `get_script_server_status` and `run_script`.
 5. Forget the old drain step, focus nudge and queue directories.
 
 Cascadeur 2025.3.x users: stay on
-[v0.6.0](https://github.com/figgiee/poppet/releases/tag/v0.6.0).
+[v0.6.0](https://github.com/figgiee/marionette/releases/tag/v0.6.0).
 
-## Why cascadeur-mcp?
+## Why marionette-mcp?
 
-Cascadeur's built-in server exposes one tool (`run_script`) and two resources. cascadeur-mcp
+Cascadeur's built-in server exposes one tool (`run_script`) and two resources. marionette-mcp
 adds the typed, verified layer: 45 named tools, a live API schema, structured errors,
 and an in-app runtime that keeps handler logic out of prompts. Of the public Cascadeur
 MCP servers surveyed in [docs/research/github-landscape.md](docs/research/github-landscape.md),
-cascadeur-mcp is the only typed implementation built on the native server (the others ship
+marionette-mcp is the only typed implementation built on the native server (the others ship
 their own Cascadeur-side bridges).
 
 ## Docs
@@ -360,4 +371,4 @@ their own Cascadeur-side bridges).
 [docs/publishing.md](docs/publishing.md) ·
 [docs/research/](docs/research/README.md) ·
 [independent validation](docs/research/independent-validation.md). License: MIT — see [LICENSE](LICENSE).
-cascadeur-mcp is independent of Nekki; Cascadeur is a trademark of Nekki Limited.
+marionette-mcp is independent of Nekki; Cascadeur is a trademark of Nekki Limited.

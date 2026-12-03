@@ -21,9 +21,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-from poppet_mcp import pass_ledger
-from poppet_mcp.posing import Rig
-from poppet_mcp.server import _call, _connection, ledger_key, mcp
+from marionette_mcp import pass_ledger
+from marionette_mcp.posing import Rig
+from marionette_mcp.server import _call, _connection, ledger_key, mcp
 
 DATA_DIR = Path(__file__).with_name("data")
 CASCADEUR_LOG = (
@@ -131,8 +131,10 @@ def use_scene(scene_name: str | None) -> dict:
 # ----------------------------------------------------------------------------
 
 
-# The oldest Cascadeur this project is checked against (POPPET_MIN_CASCADEUR overrides).
-MIN_CASCADEUR = tuple(int(n) for n in os.environ.get("POPPET_MIN_CASCADEUR", "2026.3").split("."))
+# The oldest Cascadeur this project is checked against (MARIONETTE_MIN_CASCADEUR overrides).
+MIN_CASCADEUR = tuple(
+    int(n) for n in os.environ.get("MARIONETTE_MIN_CASCADEUR", "2026.3").split(".")
+)
 
 
 def version_tuple(text: str | None) -> tuple[int, ...] | None:
@@ -190,7 +192,7 @@ def cascadeur_preflight() -> dict:
         report["connected"] = False
         problems.append(
             "Script server not reachable. In Cascadeur: Window > Python Console, run the "
-            "cascadeur-bootstrap line (or install the autostart add-on). Detail: " + str(exc)
+            "marionette-bootstrap line (or install the autostart add-on). Detail: " + str(exc)
         )
     if report["connected"]:
         try:
@@ -392,14 +394,17 @@ def _autoposing_table(fresh: bool = True) -> tuple[dict[str, dict] | None, str |
     scene first, which lock state needs (it changes with every drag); the controller ids
     never change, so ``fresh=False`` reads the file as it is and works with autosave off.
     """
-    from poppet_mcp import autoposing_file, server
+    from marionette_mcp import autoposing_file, server
 
     path = ledger_key(_target_scene)
     if not path or not path.lower().endswith(".casc") or not os.path.isfile(path):
         return None, "the scene is not saved to a .casc file yet (save_scene first)"
     if fresh:
         if not server.autosave_enabled():
-            return None, "autosave is off (POPPET_AUTOSAVE=0), so the file may be behind the scene"
+            return (
+                None,
+                "autosave is off (MARIONETTE_AUTOSAVE=0), so the file may be behind the scene",
+            )
         server._autosave()
     try:
         points = autoposing_file.autoposing_points(path)
@@ -441,7 +446,7 @@ def lock_controllers(points: list[str], frame: int | None = None, locked: bool =
     everything you want kept before you look at the pose. The frame gets a key first.
     Only points whose state differs are toggled, and the result is read back from the file.
     """
-    from poppet_mcp.digest import is_main_point
+    from marionette_mcp.digest import is_main_point
 
     if frame is not None:
         _scall("frame_set", frame=int(frame), _save=False)
@@ -533,8 +538,8 @@ def drag_controller(
     Pose a body with a few drags, biggest first: pelvis, then feet and hands, then the head.
     Look at a render after, and ``undo`` a drag that went wrong.
     """
-    from poppet_mcp import server
-    from poppet_mcp.digest import is_main_point
+    from marionette_mcp import server
+    from marionette_mcp.digest import is_main_point
 
     if (to is None) == (delta is None):
         raise ValueError("give exactly one of to=[x, y, z] or delta=[dx, dy, dz]")
@@ -888,7 +893,7 @@ def add_box_obstacle(
     was unknown with the Collision panel closed on 2026-12-02); the reply's
     ``kinematic_collision`` says whether it was accepted.
     """
-    folder = Path(os.environ.get("LOCALAPPDATA", ".")) / "cascadeur-mcp" / "obstacles"
+    folder = Path(os.environ.get("LOCALAPPDATA", ".")) / "marionette-mcp" / "obstacles"
     folder.mkdir(parents=True, exist_ok=True)
     safe = re.sub(r"[^A-Za-z0-9_-]", "_", name)
     path = folder / f"{safe}.glb"
@@ -1526,7 +1531,7 @@ def render_frames(
 
 
 # Measurement and lint tools build on the helpers above.
-from poppet_mcp import (  # noqa: E402,F401
+from marionette_mcp import (  # noqa: E402,F401
     digest,
     motion_checks,
     pass_tools,

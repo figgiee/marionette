@@ -7,7 +7,7 @@ These tests verify that:
      params for each tool (we don't drive a real Cascadeur — that's the
      job of the mcp_smoke_test + the manual demos).
 
-We monkeypatch poppet_mcp.server._connection() to return a stub that
+We monkeypatch marionette_mcp.server._connection() to return a stub that
 records calls, so we can assert on what each @mcp.tool() forwards.
 """
 
@@ -17,14 +17,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
-# The MCP server module reads POPPET_TIMEOUT etc. at first _call invocation
+# The MCP server module reads MARIONETTE_TIMEOUT etc. at first _call invocation
 # but we never let it reach that path because we stub _connection() instead.
 
 
 @pytest.fixture
 def stub_conn(monkeypatch):
     """Replace server._connection() with a stub that records request() calls."""
-    from poppet_mcp import server as srv
+    from marionette_mcp import server as srv
 
     stub = MagicMock(name="stub-conn")
     stub.request = MagicMock(return_value={"ok": True})
@@ -44,7 +44,7 @@ def test_at_least_45_tools_registered():
     """
     import asyncio
 
-    from poppet_mcp.server import mcp
+    from marionette_mcp.server import mcp
 
     tools = asyncio.run(mcp.list_tools())
     assert len(tools) >= 45, f"only {len(tools)} tools: {[t.name for t in tools]}"
@@ -54,7 +54,7 @@ def test_csc_schema_resource_registered():
     """The csc://schema MCP resource must be advertised."""
     import asyncio
 
-    from poppet_mcp.server import mcp
+    from marionette_mcp.server import mcp
 
     resources = asyncio.run(mcp.list_resources())
     uris = [str(r.uri) for r in resources]
@@ -75,7 +75,7 @@ def test_get_scene_info_forwards_to_scene_info(stub_conn):
 def test_get_scene_info_is_about_the_pinned_scene(stub_conn, monkeypatch):
     # Live: with one scene pinned and another tab on screen, get_scene_info described the
     # tab on screen, while every data tool read and wrote the pinned one.
-    from poppet_mcp import pipeline_tools
+    from marionette_mcp import pipeline_tools
 
     stub, srv = stub_conn
     monkeypatch.setattr(pipeline_tools, "_target_scene", "C:/runs/walk-E15/take.casc")
@@ -268,7 +268,7 @@ def test_get_script_server_status_reports_link(stub_conn):
 
 
 def test_get_script_server_status_reports_unreachable(monkeypatch):
-    from poppet_mcp import server as srv
+    from marionette_mcp import server as srv
 
     class _Down:
         url = "http://127.0.0.1:8765"
@@ -288,7 +288,7 @@ def test_get_script_server_status_reports_unreachable(monkeypatch):
 def test_tool_surface_includes_new_tools():
     import asyncio
 
-    from poppet_mcp.server import mcp
+    from marionette_mcp.server import mcp
 
     names = {tool.name for tool in asyncio.run(mcp.list_tools())}
     assert {"run_script", "get_script_server_status"} <= names

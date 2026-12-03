@@ -9,7 +9,7 @@ import pytest
 
 @pytest.fixture
 def stub(monkeypatch):
-    from poppet_mcp import server as srv
+    from marionette_mcp import server as srv
 
     conn = MagicMock(name="conn")
     conn.request = MagicMock(return_value={"repr": "[]"})
@@ -50,7 +50,7 @@ def test_failed_autosave_does_not_fail_the_tool(stub):
 
 
 def test_autosave_can_be_switched_off(stub):
-    conn, srv = stub  # the autouse fixture sets POPPET_AUTOSAVE=0
+    conn, srv = stub  # the autouse fixture sets MARIONETTE_AUTOSAVE=0
     srv._call("pose_keys_set", keys={})
     assert [c.args[0] for c in conn.request.call_args_list] == ["pose_keys_set"]
 
@@ -86,13 +86,13 @@ class Tabs:
 
 @pytest.fixture
 def tabs(monkeypatch):
-    from poppet_mcp import server as srv
+    from marionette_mcp import server as srv
 
     fake = Tabs(
         [["mine", ""], ["walk-v01.casc", "/w/walk-v01.casc"], ["T1.casc", "/r/T1.casc"]], "T1.casc"
     )
     monkeypatch.setattr(srv, "_connection", lambda: fake)
-    monkeypatch.setenv("POPPET_CLOSE_TABS", "1")
+    monkeypatch.setenv("MARIONETTE_CLOSE_TABS", "1")
     return fake, srv
 
 
@@ -118,19 +118,19 @@ def test_close_tab_shows_another_tab_before_closing_the_visible_one(tabs):
 
 def test_tabs_are_not_closed_from_a_script_by_default(tabs, monkeypatch):
     fake, srv = tabs
-    monkeypatch.delenv("POPPET_CLOSE_TABS")
+    monkeypatch.delenv("MARIONETTE_CLOSE_TABS")
     out = srv.close_spare_tabs()
     assert out["closed"] == [] and out["spare"] == ["mine", "walk-v01.casc"]
-    assert "POPPET_CLOSE_TABS=1" in out["note"]
+    assert "MARIONETTE_CLOSE_TABS=1" in out["note"]
     assert srv.close_tab(name="mine") == {"closed": False, "why": srv.CLOSING_OFF}
     assert not any("remove_application_scene" in c for c in fake.codes)
     assert len(fake.tabs) == 3
 
 
 def test_close_tab_leaves_the_only_tab_open(monkeypatch):
-    from poppet_mcp import server as srv
+    from marionette_mcp import server as srv
 
-    monkeypatch.setenv("POPPET_CLOSE_TABS", "1")
+    monkeypatch.setenv("MARIONETTE_CLOSE_TABS", "1")
 
     fake = Tabs([["only", ""]], "only")
     monkeypatch.setattr(srv, "_connection", lambda: fake)

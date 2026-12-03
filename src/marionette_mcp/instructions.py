@@ -6,7 +6,7 @@ changing text), so clients can cache it.
 """
 
 INSTRUCTIONS = """\
-cascadeur-mcp drives a running Cascadeur (physics-aware 3D character animation) on this PC.
+marionette-mcp drives a running Cascadeur (physics-aware 3D character animation) on this PC.
 
 Cascadeur does the hard parts with three engines. Direct them; don't replace them:
 - AutoPosing: a neural net builds a natural full-body pose from a few main points when

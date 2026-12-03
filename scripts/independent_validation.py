@@ -1,4 +1,4 @@
-"""Independent re-validation of the public Cascadeur-MCP landscape.
+"""Independent re-validation of the public Marionette-MCP landscape.
 
 Clones each public implementation at its current default branch, records the exact
 commit, and statically inventories its tool registrations and architecture markers
@@ -24,12 +24,12 @@ WORK = ROOT / ".validation" / "repos"
 OUT = ROOT / ".validation" / "landscape.json"
 
 REPOS = {
-    "gprethesh/cascadeur-mcp": "https://github.com/gprethesh/cascadeur-mcp.git",
-    "MnxD2A6/cascadeur-mcp": "https://github.com/MnxD2A6/cascadeur-mcp.git",
+    "gprethesh/marionette-mcp": "https://github.com/gprethesh/marionette-mcp.git",
+    "MnxD2A6/marionette-mcp": "https://github.com/MnxD2A6/marionette-mcp.git",
     "Karylcode/cascadeur-mcp-plus": "https://github.com/Karylcode/cascadeur-mcp-plus.git",
     "BrianFinch-1/cascadeur-codex-bridge": "https://github.com/BrianFinch-1/cascadeur-codex-bridge.git",
     "muhwagwa0112/cascadeur-complete": "https://github.com/muhwagwa0112/cascadeur-complete.git",
-    "ysk424/cascadeur-mcp": "https://github.com/ysk424/cascadeur-mcp.git",
+    "ysk424/marionette-mcp": "https://github.com/ysk424/marionette-mcp.git",
 }
 
 TOOL_PATTERNS = [
