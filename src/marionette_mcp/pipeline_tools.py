@@ -23,6 +23,7 @@ from typing import Any
 
 from marionette_mcp import pass_ledger
 from marionette_mcp.posing import Rig
+from marionette_mcp.results import PhysicsPassResult, RigAuditResult, typed
 from marionette_mcp.server import _call, _connection, ledger_key, mcp
 
 DATA_DIR = Path(__file__).with_name("data")
@@ -188,6 +189,7 @@ def cascadeur_preflight() -> dict:
     try:
         connection.health()
         report["connected"] = True
+        report["url"] = connection.url  # the port may have moved with a Cascadeur restart
     except Exception as exc:
         report["connected"] = False
         problems.append(
@@ -247,8 +249,10 @@ def _expected_joints(expected: str | list[str] | None) -> list[str]:
 
 @mcp.tool()
 def rig_audit(
-    expected_joints: str | list[str] = "ue5_quinn", contact_points: list[str] | None = None
-) -> dict:
+    expected_joints: str | list[str] = "ue5_quinn",
+    contact_points: list[str] | None = None,
+    detail: bool = False,
+) -> RigAuditResult:
     """Audit the open scene's rig before posing or exporting.
 
     Compares joint objects against a reference list (``"ue5_quinn"`` ships with the
@@ -256,7 +260,10 @@ def rig_audit(
     and checks that the hand and foot controllers carry FulcrumPoint behaviours so
     contacts can be pinned. ``passed`` is false when reference joints are missing
     or a contact point lacks its fulcrum behaviour. Extra joints (twist, corrective,
-    facial) are listed but do not fail the audit.
+    facial) are counted but do not fail the audit.
+
+    The reply is a summary: the verdict, counts per type, what is missing. ``detail=True``
+    adds every extra joint and the object names per type (hundreds of names on a full rig).
     """
     expected = _expected_joints(expected_joints)
     points = contact_points
@@ -272,7 +279,12 @@ def rig_audit(
     ]
     result["contact_points_without_fulcrum"] = missing_fulcrum
     result["passed"] = not result["missing_joints"] and not missing_fulcrum
-    return result
+    if "extra_joints" in result:
+        result["extra_joint_count"] = len(result["extra_joints"])
+    if not detail:
+        result.pop("extra_joints", None)
+        result.pop("names_by_type", None)
+    return typed(RigAuditResult, result)
 
 
 def _rig(rest_file: str | None = None, refresh: bool = False) -> tuple[Rig, str]:
@@ -1139,7 +1151,7 @@ def physics_pass(
     apply_to: str = "all_frames",
     frame_step: int = 1,
     timeout_sec: float = 30.0,
-) -> dict:
+) -> PhysicsPassResult:
     """Run Cascadeur's physics tools and report what they changed.
 
     ``steps`` run in order from: ``autophysics_on`` (toggle AutoPhysics and its
@@ -1244,7 +1256,7 @@ def physics_pass(
     stale = stale_contacts_note(scene_key())
     if stale:
         report["contacts_stale"] = stale
-    return report
+    return typed(PhysicsPassResult, report)
 
 
 def stale_contacts_note(key: str | None) -> str | None:

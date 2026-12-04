@@ -1,9 +1,12 @@
 name: release
 
-# Builds the wheel + sdist on every tag push (v*) and uploads to PyPI.
-# PyPI needs either a PYPI_API_TOKEN repo secret or a Trusted Publisher for the
-# `marionette-mcp` project (see docs/publishing.md). Without either, the GitHub
-# release still succeeds and only the pypi-publish job fails.
+# On a v* tag: build the wheel and sdist, check them, publish to PyPI with Trusted
+# Publishing (OIDC, no stored token) and attach them to a GitHub release.
+#
+# PyPI accepts the upload only after a trusted publisher is set up for the
+# `marionette-mcp` project: owner `figgiee`, repository `marionette`, workflow
+# `release.yml`, environment `pypi` (see docs/publishing.md). Until then the
+# pypi-publish job fails and nothing is uploaded; the GitHub release is still made.
 
 on:
   push:
@@ -11,8 +14,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write   # for creating the GitHub release
-  id-token: write   # for PyPI Trusted Publishing (if enabled)
+  contents: read
 
 jobs:
   build:
@@ -21,15 +23,19 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
-      - name: Install build deps
+          python-version: "3.12"
+      - name: Install the package and build tools
         run: |
           python -m pip install --upgrade pip
-          python -m pip install build twine
+          python -m pip install -e ".[dev]"
+      - name: Run the tests
+        run: pytest tests/ -q
       - name: Build wheel + sdist
         run: python -m build --wheel --sdist
-      - name: Validate distributions
-        run: python -m twine check dist/*
+      - name: Check metadata
+        run: python -m twine check --strict dist/*
+      - name: Check contents and that the tag matches the version
+        run: python scripts/check_dist.py dist --tag "${GITHUB_REF_NAME}"
       - name: Upload dist artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -43,6 +49,8 @@ jobs:
     environment:
       name: pypi
       url: https://pypi.org/project/marionette-mcp/
+    permissions:
+      id-token: write   # the OIDC identity PyPI trusts; this job holds no other permission
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -50,16 +58,12 @@ jobs:
           path: dist/
       - name: Publish to PyPI (Trusted Publishing)
         uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          # Token path — set PYPI_API_TOKEN in repo secrets. If you've
-          # configured Trusted Publishing on PyPI, drop the `password:`
-          # line and PyPI will use the workflow's OIDC identity.
-          password: ${{ secrets.PYPI_API_TOKEN }}
-          skip-existing: true
 
   github-release:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # to create the release
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4

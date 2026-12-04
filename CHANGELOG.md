@@ -25,9 +25,45 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   same on every connection. `list_toolsets` stays as a read-only map with a `served` flag
   per set. A client without tool search can still narrow the list with
   `MARIONETTE_TOOLSETS=<sets>`, fixed when the server starts.
+- **Unknown arguments are refused.** A call that names an argument a tool does not declare
+  (`physics_pass(frame_strat=0)`) used to run with the default. It now fails before the
+  tool runs, with the declared names and the closest match, and every tool's input schema
+  says `additionalProperties: false`.
+- **Typed results.** `take_audit`, `lint_take`, `pass_status`, `physics_pass`,
+  `digest_take`, `compare_digests` and `rig_audit` declare an `outputSchema` and send
+  `structuredContent` with the reply, so a client can check a result's shape. Optional
+  fields a call did not set are left out. Python callers still read results by key.
+- **`rig_audit` replies with a summary** (the verdict, counts per type, what is missing);
+  `detail=True` adds every extra joint and the object names per type. On a full rig the
+  default reply had 340 names on every call.
+- **`get_physics_settings` replies with `settings`: `{group: {label: value}}`**, the names
+  `set_physics_setting` takes. `group="AutoPhysics"` keeps one group; `detail=True` returns
+  the panel's rows as before.
+- **In-app errors lead with the real exception.** The runtime tries `eval` before `exec`,
+  so every in-app traceback began with an unrelated `SyntaxError: invalid syntax`. That
+  probe is dropped from the error text.
+- **The server follows Cascadeur to a new port.** The bootstrap takes the first free port
+  from 8765 and the server read it once, at its own start. After Cascadeur restarted on
+  another port every tool said "not reachable" until the MCP server was restarted too
+  (live, 2026-12-03: asking 8766 while Cascadeur listened on 8765). A refused connection
+  now re-reads `server.json` and retries once on the new port. A URL set with
+  `MARIONETTE_URL` is never changed.
+- **Tool schemas are about 11 KB smaller**: pydantic's generated `title` fields are
+  removed from the schemas a client receives.
+- **Requires `mcp>=1.22,<2`** (was `>=1.0.0`): older 1.x releases fail to import with
+  current pydantic. Tested on 1.22.0 and 1.30.0.
+- **Packaging.** The version is read from `marionette_mcp.__version__` alone; the licence
+  is declared as an SPDX expression; the sdist carries the source, tests and reference
+  docs only (362 KB; the proof and research folders had made it 24 MB). The release
+  workflow publishes with PyPI Trusted Publishing and no stored token, after running the
+  tests and `scripts/check_dist.py` (version matches the tag, the wheel has its data files,
+  no file names a home directory). CI builds and installs the wheel on every push.
 
 ### Added
 
+- `docs/tools.md`, the tool reference, generated from the registered tools by
+  `python -m marionette_mcp.tools_doc`. A test fails when it or the README's tool count
+  falls behind the code.
 - `block_walk_cycle(style="tutorial")` ends the ball's contact span where the back foot
   goes onto its toe tip (was 4 frames later at 32 frames): live, `lint_take` read the
   ball 7 cm off its glide on the rest of the span. A test lints both styles at 24 to 64
