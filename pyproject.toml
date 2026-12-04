@@ -1,28 +1,33 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "marionette-mcp"
-version = "1.2.0"
+dynamic = ["version"]
 description = "Typed MCP tool layer for Cascadeur 2026.2+ — drives the built-in MCP script server with a shipped in-app runtime, so there is nothing to install inside Cascadeur."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Brandon Figarella" }]
-keywords = ["mcp", "cascadeur", "animation", "claude", "autoposing", "autophysics", "autodesk"]
+keywords = ["mcp", "model-context-protocol", "cascadeur", "animation", "autoposing", "autophysics", "claude"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
-    "License :: OSI Approved :: MIT License",
+    "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Topic :: Multimedia :: Graphics :: 3D Modeling",
 ]
 dependencies = [
     # MCP SDK 2.x renamed FastMCP to MCPServer; this server targets the 1.x API.
-    "mcp>=1.0.0,<2",
+    # 1.22 is the oldest 1.x that imports with current pydantic (older ones use a private
+    # pydantic helper that is gone); typed results need 1.10 or later.
+    "mcp>=1.22,<2",
     "pydantic>=2.0.0",
     "numpy>=1.24",
     "pillow>=10",
@@ -35,6 +40,8 @@ dev = [
     "pytest>=7",
     "pytest-mock>=3",
     "ruff>=0.5",
+    "build>=1.2",
+    "twine>=6",
 ]
 
 [project.scripts]
@@ -53,22 +60,32 @@ poppet-autostart = "marionette_mcp.autostart_cli:main"
 
 [project.urls]
 Homepage = "https://github.com/figgiee/marionette"
+Repository = "https://github.com/figgiee/marionette"
+Documentation = "https://github.com/figgiee/marionette/blob/main/USAGE.md"
 Issues = "https://github.com/figgiee/marionette/issues"
 Changelog = "https://github.com/figgiee/marionette/blob/main/CHANGELOG.md"
+
+[tool.hatch.version]
+path = "src/marionette_mcp/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/marionette_mcp", "src/poppet_mcp"]
 
+# The source distribution carries what is needed to build and test the package. The
+# proof screenshots, research notes and live-verification logs under docs/ (24 MB) stay
+# in the repository.
 [tool.hatch.build.targets.sdist]
 include = [
     "/src",
     "/tests",
-    "/scripts",
-    "/docs",
+    "/docs/tools.md",
+    "/docs/architecture.md",
+    "/docs/mcp_client_configs.md",
     "/README.md",
+    "/USAGE.md",
+    "/TROUBLESHOOTING.md",
     "/CHANGELOG.md",
     "/LICENSE",
-    "/Makefile",
     "/pyproject.toml",
 ]
 

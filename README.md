@@ -7,7 +7,7 @@
 [![Version 1.1.1](https://img.shields.io/badge/version-1.1.1-green.svg)](CHANGELOG.md)
 
 Model Context Protocol server for [Cascadeur](https://cascadeur.com/) **2026.2.3+**.
-marionette-mcp gives Claude (or any MCP client) **94 typed tools**, grouped into toolsets, for character animation —
+marionette-mcp gives Claude (or any MCP client) **97 typed tools** ([the full list](docs/tools.md)), grouped into toolsets, for character animation —
 scene/rig inspection, sparse keyframes, AutoPosing, AutoPhysics, telemetry, layers,
 scene I/O, FBX, viewport capture, escape hatches — and drives Cascadeur through the
 **built-in MCP script server that ships with Cascadeur 2026.2**.

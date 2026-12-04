@@ -1,71 +1,103 @@
-# Publishing
+# Publish a release
 
-Releases are built by `.github/workflows/release.yml` on every `v*` tag push: it
-builds the wheel + sdist, creates the GitHub release, and publishes to PyPI.
+This page shows how to publish marionette-mcp to PyPI. A release is built and uploaded by
+`.github/workflows/release.yml` when you push a `v*` tag. The workflow uses PyPI Trusted
+Publishing: GitHub proves its identity to PyPI for that one run, so no API token is stored
+anywhere.
 
-The GitHub release step works with the default `GITHUB_TOKEN`. The PyPI step needs
-one of these, configured once in the repository/PyPI:
+## Before the first release
 
-## Option A — PyPI Trusted Publishing (recommended, no secrets)
+Do this once. Until it is done, the `pypi-publish` job fails and nothing is uploaded; the
+GitHub release is still created.
 
-1. Sign in to <https://pypi.org> and add a **pending trusted publisher** for the
-   *new* project name:
+1. Sign in to <https://pypi.org> and open **Publishing** in your account settings.
+2. Add a pending trusted publisher with these values:
 
    | Field | Value |
    |---|---|
    | PyPI project name | `marionette-mcp` |
    | Owner | `figgiee` |
-   | Repository | `marionette` |
+   | Repository name | `marionette` |
    | Workflow name | `release.yml` |
-   | Environment | `pypi` |
+   | Environment name | `pypi` |
 
-2. In the GitHub repository, keep the `pypi` environment
-   (Settings → Environments → `pypi`).
-3. Remove the `password:` line from the `pypi-publish` step in
-   `.github/workflows/release.yml` so the OIDC identity is used:
+3. In the GitHub repository, open **Settings → Environments** and create an environment
+   named `pypi`. To approve each upload by hand, add yourself as a required reviewer.
 
-   ```yaml
-   - uses: pypa/gh-action-pypi-publish@release/v1
-     with:
-       skip-existing: true
+The pending publisher reserves nothing until the first upload. If someone else registers
+`marionette-mcp` first, the upload fails and you need another name.
+
+## Release a version
+
+1. Set the version in `src/marionette_mcp/__init__.py` (`__version__`). It is the only
+   place the version is written; the build reads it from there.
+2. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [<version>] — <date>` and start a new
+   empty `## [Unreleased]` above it. The GitHub release notes are that section.
+3. Check the build locally:
+
+   ```bash
+   python -m pip install -e ".[dev]"
+   python -m build --wheel --sdist
+   python -m twine check --strict dist/*
+   python scripts/check_dist.py dist --tag v<version>
    ```
 
-Then re-run the failed job:
+4. Merge to `main`, then tag and push:
+
+   ```bash
+   git tag v<version>
+   git push origin v<version>
+   ```
+
+The workflow runs the tests, builds the wheel and sdist, runs the same checks as step 3,
+uploads to PyPI and attaches both files to a GitHub release.
+
+## What the checks cover
+
+`twine check --strict` validates the metadata and that the README renders on PyPI.
+
+`scripts/check_dist.py` validates the contents:
+
+- one wheel and one sdist, both at the package's version, and that version matches the tag;
+- the wheel contains the files the server needs at run time: the in-app runtime, the
+  knowledge pages, the rig data and the `poppet_mcp` compatibility package;
+- no file in either archive names a home directory (`C:\Users\<name>`, `/home/<name>`);
+- the sdist is under 2 MB and leaves out `docs/proof`, `docs/research` and
+  `docs/verification`.
+
+CI runs the build and both checks on every push (the `package` job), then installs the
+wheel into a clean environment and starts the server from it.
+
+## Verify a release
 
 ```bash
-gh run list  -R figgiee/marionette --workflow release.yml --limit 1
+gh release view v<version> -R figgiee/marionette
+pip install --dry-run marionette-mcp==<version>
+```
+
+## If a release fails
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `pypi-publish` fails with `invalid-publisher` | The trusted publisher's fields do not match the workflow | Compare the five values above with the publisher on PyPI, then re-run the job |
+| `check_dist.py` reports `tag v… does not match the package version` | `__version__` was not updated before tagging | Delete the tag, fix the version, tag again |
+| `pypi-publish` fails with `File already exists` | That version is already on PyPI; PyPI never accepts the same version twice | Release the next version |
+
+To re-run only the failed job:
+
+```bash
+gh run list -R figgiee/marionette --workflow release.yml --limit 1
 gh run rerun <run-id> --failed -R figgiee/marionette
 ```
 
-## Option B — PyPI API token secret
+## Publish by hand
 
-1. Create a PyPI API token that can upload the `marionette-mcp` project (an
-   account-scoped token works for a brand-new project name).
-2. Add it as the repository secret `PYPI_API_TOKEN`
-   (Settings → Secrets and variables → Actions).
-3. Re-run the failed `release.yml` run as above.
-
-The workflow already passes `password: ${{ secrets.PYPI_API_TOKEN }}`; the token
-path is used when that secret is non-empty.
-
-## Option C — publish manually
-
-Build and upload from a machine that has a token:
+Use this only when GitHub Actions is unavailable. It needs a PyPI API token.
 
 ```bash
 python -m build --wheel --sdist
-uv publish --token "$env:UV_PUBLISH_TOKEN" dist/*
-# or: twine upload dist/*
+python scripts/check_dist.py dist
+uv publish --token "$UV_PUBLISH_TOKEN" dist/*
 ```
 
-`scripts/publish.sh` wraps this flow.
-
-## Verifying a release
-
-```bash
-gh release view v1.0.0 -R figgiee/marionette
-pip install --dry-run marionette-mcp==1.0.0
-```
-
-The release assets are named `marionette_mcp-1.0.0-py3-none-any.whl` and
-`marionette_mcp-1.0.0.tar.gz`.
+`scripts/publish.sh` wraps the same steps with twine.

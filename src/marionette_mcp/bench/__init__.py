@@ -869,7 +869,7 @@ def score(task: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         "task": task["id"],
         "hard_checks": hard,
         "hard_passed": all(hard.values()),
-        "audit_problems": audit.get("problems", [])[:20],
+        "audit_problems": audit.model_dump()["problems"][:20],
         "foot_slides": slides,
         "lowest_point_cm": round(lowest, 2),
         "pops": popped[:20],

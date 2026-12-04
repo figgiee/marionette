@@ -16,6 +16,7 @@ from __future__ import annotations
 import enum
 import importlib.util
 import itertools
+import os
 import sys
 import threading
 import time
@@ -27,9 +28,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-NATIVE_SERVER_PATH = Path(
-    r"C:\Users\sandv\AppData\Local\Cascadeur\resources\scripts\python"
-    r"\scripts\mcp\script_server\server.py"
+NATIVE_SERVER_PATH = (
+    Path(os.environ.get("CASCADEUR_DIR") or Path(os.environ.get("LOCALAPPDATA", "")) / "Cascadeur")
+    / "resources/scripts/python/scripts/mcp/script_server/server.py"
 )
 
 _module_counter = itertools.count(1)

@@ -12,6 +12,7 @@ from typing import Any
 
 from marionette_mcp import pass_ledger
 from marionette_mcp import pipeline_tools as pt
+from marionette_mcp.results import TakeAuditResult, typed
 from marionette_mcp.server import mcp
 
 FLOOR_POINTS = ["foot_l", "foot_r", "ball_l", "ball_r", "hand_l", "hand_r", "head", "pelvis"]
@@ -129,7 +130,7 @@ def take_audit(
     blade_length_cm: float = 176.0,
     blade_half_width_cm: float = 15.0,
     slide_tolerance_cm: float = 2.0,
-) -> dict:
+) -> TakeAuditResult:
     """Check the visible take for what reads as wrong in the game, and record the result.
 
     Run it after the physics pass and before any export (the export tools require a
@@ -270,16 +271,19 @@ def take_audit(
     passed = not problems
     scene = pt.scene_key()
     pass_ledger.mark(scene, "audit", {"passed": passed, "problems": len(problems)})
-    return {
-        "scene": scene,
-        "frames": [frame_start, last],
-        "passed": passed,
-        "problems": problems,
-        "floor": floor,
-        "foot_slides": slides,
-        "held_jumps": len(jumps),
-        "last_frame_keyed": last_keyed,
-        "pass_status": pass_ledger.status(scene),
-        "note": "Passing means no floor, sliding or stepping faults. It does not mean "
-        "the take reads well.",
-    }
+    return typed(
+        TakeAuditResult,
+        {
+            "scene": scene,
+            "frames": [frame_start, last],
+            "passed": passed,
+            "problems": problems,
+            "floor": floor,
+            "foot_slides": slides,
+            "held_jumps": len(jumps),
+            "last_frame_keyed": last_keyed,
+            "pass_status": pass_ledger.status(scene),
+            "note": "Passing means no floor, sliding or stepping faults. It does not mean "
+            "the take reads well.",
+        },
+    )
