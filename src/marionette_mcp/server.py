@@ -22,15 +22,16 @@ import os
 import sys
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
 from marionette_mcp import __version__, pass_ledger
 from marionette_mcp.cascadeur_connection import CascadeurConnection
 from marionette_mcp.instructions import INSTRUCTIONS
+from marionette_mcp.results import PassStatus, typed
 from marionette_mcp.runtime import runtime_version
+from marionette_mcp.strict import StrictFastMCP
 
-mcp = FastMCP("marionette-mcp", instructions=INSTRUCTIONS)
+mcp = StrictFastMCP("marionette-mcp", instructions=INSTRUCTIONS)
 # Report the real package version in the MCP handshake when the SDK allows it.
 try:  # pragma: no cover - depends on the installed MCP SDK internals
     mcp._mcp_server.version = __version__
@@ -740,14 +741,14 @@ def export_fbx(path: str, skip_pass_reason: str | None = None) -> dict:
 
 
 @mcp.tool()
-def pass_status() -> dict:
+def pass_status() -> PassStatus:
     """Which steps of the full Cascadeur pass are missing (pinned scene, else the visible tab).
 
     Every take, and every edit of an existing or library clip, needs contacts
     (setup_contacts), AutoPhysics with collision cleaning (physics_pass) and a passing
     take_audit, each run after the last edit. The export tools refuse until then.
     """
-    return pass_ledger.status(current_scene_name(pinned_scene()))
+    return typed(PassStatus, pass_ledger.status(current_scene_name(pinned_scene())))
 
 
 # ----------------------------------------------------------------------------

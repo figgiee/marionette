@@ -102,3 +102,105 @@ def test_bootstrap_marker_is_defined_and_used_by_expression():
     assert _expression.BOOTSTRAP_MARKER.startswith("__marionette_mcp")
     expression = _expression.dispatch_expression("{}", source_digest())
     assert _expression.BOOTSTRAP_MARKER in expression
+
+
+class _Server:
+    """A local HTTP server that answers /run like the script server does."""
+
+    def __init__(self):
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):  # noqa: N802
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                body = b'{"ok": true, "value": "\\"pong\\""}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        self.httpd = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def _free_port() -> int:
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_a_restarted_cascadeur_on_another_port_is_followed(monkeypatch, tmp_path):
+    # Live, 2026-12-03: the server kept asking port 8766 after Cascadeur restarted on 8765.
+    import json
+
+    from marionette_mcp import cascadeur_connection as cc
+
+    monkeypatch.delenv("MARIONETTE_URL", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    state = tmp_path / cc.STATE_DIR_NAME
+    state.mkdir()
+    old_port = _free_port()
+    (state / "server.json").write_text(json.dumps({"port": old_port}))
+    conn = cc.CascadeurConnection(timeout=3)
+    assert conn.url == f"http://127.0.0.1:{old_port}"
+
+    server = _Server()
+    try:
+        (state / "server.json").write_text(json.dumps({"port": server.port}))
+        out = conn._request_json("POST", "/run", {"code": "1"}, 3)
+        assert out == {"ok": True, "value": '"pong"'}
+        assert conn.url == f"http://127.0.0.1:{server.port}"
+    finally:
+        server.close()
+
+
+def test_a_chosen_url_is_never_swapped(monkeypatch, tmp_path):
+    import json
+
+    from marionette_mcp import cascadeur_connection as cc
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    state = tmp_path / cc.STATE_DIR_NAME
+    state.mkdir()
+    server = _Server()
+    try:
+        (state / "server.json").write_text(json.dumps({"port": server.port}))
+        pinned = f"http://127.0.0.1:{_free_port()}"
+        conn = cc.CascadeurConnection(timeout=3, url=pinned)
+        with pytest.raises(cc.CascadeurNotRunning):
+            conn._request_json("POST", "/run", {"code": "1"}, 3)
+        assert conn.url == pinned
+    finally:
+        server.close()
+
+
+def test_a_stale_server_json_does_not_strand_the_connection(monkeypatch, tmp_path):
+    # server.json names a port nobody listens on (a second Cascadeur wrote it and closed).
+    # One refused connection must not move this client there for good.
+    import json
+
+    from marionette_mcp import cascadeur_connection as cc
+
+    monkeypatch.delenv("MARIONETTE_URL", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    state = tmp_path / cc.STATE_DIR_NAME
+    state.mkdir()
+    live_port = _free_port()
+    (state / "server.json").write_text(json.dumps({"port": live_port}))
+    conn = cc.CascadeurConnection(timeout=3)
+    (state / "server.json").write_text(json.dumps({"port": _free_port()}))
+    with pytest.raises(cc.CascadeurNotRunning):
+        conn._request_json("POST", "/run", {"code": "1"}, 3)
+    assert conn.url == f"http://127.0.0.1:{live_port}"

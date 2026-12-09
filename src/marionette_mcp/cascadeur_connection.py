@@ -98,8 +98,29 @@ class CascadeurScriptError(CascadeurConnectionError):
 
     def __str__(self) -> str:
         if self.traceback_text:
-            return f"{super().__str__()}\n\nIn-app traceback:\n{self.traceback_text}"
+            shown = real_traceback(self.traceback_text)
+            return f"{super().__str__()}\n\nIn-app traceback:\n{shown}"
         return super().__str__()
+
+
+_CHAINED = "During handling of the above exception, another exception occurred:"
+
+
+def real_traceback(text: str) -> str:
+    """The traceback of the error that matters, without the runtime's own probe.
+
+    The in-app runtime tries ``eval`` on the code it is given and falls back to ``exec``
+    when that is a ``SyntaxError``. An error raised by the executed code is therefore
+    chained after a ``SyntaxError: invalid syntax`` that says nothing about it, and that
+    one came first in every in-app traceback. It is dropped here; any other chain is kept.
+    """
+    head, sep, tail = text.partition(_CHAINED)
+    if not sep:
+        return text
+    lines = head.strip().splitlines()
+    if lines and lines[-1].startswith("SyntaxError") and 'File "<string>"' in head:
+        return tail.lstrip("\n")
+    return text
 
 
 class CascadeurProtocolError(CascadeurConnectionError):
@@ -123,9 +144,10 @@ class CascadeurConnection:
         runtime_version_str: str | None = None,
         poll_interval: float | None = None,  # accepted for backwards compatibility
     ):
-        self.url = (
-            url or os.environ.get("MARIONETTE_URL") or _discovered_url() or DEFAULT_URL
-        ).rstrip("/")
+        pinned = url or os.environ.get("MARIONETTE_URL")
+        # A URL nobody chose follows Cascadeur: see _follow_restart.
+        self._url_is_pinned = bool(pinned)
+        self.url = (pinned or _discovered_url() or DEFAULT_URL).rstrip("/")
         self.timeout = float(os.environ.get("MARIONETTE_TIMEOUT", timeout))
         self._runtime_source = runtime_source
         self._runtime_version = runtime_version_str
@@ -248,7 +270,25 @@ class CascadeurConnection:
             )
         raise CascadeurScriptError(f"script server failed to run the script: {error}")
 
-    def _request_json(self, method: str, path: str, payload: dict | None, timeout: float) -> Any:
+    def _follow_restart(self) -> bool:
+        """Point at the port Cascadeur's script server listens on now, if it moved.
+
+        The bootstrap picks the first free port from 8765 up and writes it to
+        ``server.json``. This server outlives Cascadeur, so after a restart the port it
+        read at its own start can be stale (live, 2026-12-03: still asking 8766 while the
+        restarted Cascadeur listened on 8765, and every tool said "not reachable").
+        """
+        if self._url_is_pinned:
+            return False
+        fresh = (_discovered_url() or "").rstrip("/")
+        if not fresh or fresh == self.url:
+            return False
+        self.url = fresh
+        return True
+
+    def _request_json(
+        self, method: str, path: str, payload: dict | None, timeout: float, _retry: bool = True
+    ) -> Any:
         url = self.url + path
         data = None
         headers = {"Accept": "application/json"}
@@ -263,7 +303,17 @@ class CascadeurConnection:
             body = exc.read()
             raise CascadeurProtocolError(self._describe_http_error(url, exc, body)) from exc
         except urllib.error.URLError as exc:
-            raise self._describe_url_error(url, exc) from exc
+            error = self._describe_url_error(url, exc)
+            if _retry and isinstance(error, CascadeurNotRunning):
+                previous = self.url
+                if self._follow_restart():
+                    try:
+                        return self._request_json(method, path, payload, timeout, _retry=False)
+                    except CascadeurNotRunning:
+                        # server.json was stale too: stay where we were, so the next call
+                        # can reach a Cascadeur that was only busy.
+                        self.url = previous
+            raise error from exc
         except TimeoutError as exc:
             raise CascadeurTimeout(
                 f"Cascadeur did not answer {url} within {timeout:.0f}s."

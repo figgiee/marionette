@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from marionette_mcp.pipeline_tools import _sample, _scall, make_contact_sheet_file
+from marionette_mcp.results import CompareDigestsResult, DigestTakeResult, typed
 from marionette_mcp.server import mcp
 
 BARS = "▁▂▃▄▅▆▇█"
@@ -961,7 +962,7 @@ def digest_take(
     contact_speed_cm_s: float = 25.0,
     out_dir: str | None = None,
     in_place: bool | None = None,
-) -> dict:
+) -> DigestTakeResult:
     """Digest the motion in the scene whole: supports, phases, key poses and curves.
 
     Use it on imported mocap or a reference clip before editing, and on your own take
@@ -1003,7 +1004,7 @@ def digest_take(
     digest["body_speed_cm_s"] = f"{len(frames)} values in digest_json"
     if "com_height_cm" in digest:
         digest["com_height_cm"] = f"{len(frames)} values in digest_json"
-    return digest
+    return typed(DigestTakeResult, digest)
 
 
 def _write(digest: dict[str, Any], out: Path) -> Path:
@@ -1014,7 +1015,9 @@ def _write(digest: dict[str, Any], out: Path) -> Path:
 
 
 @mcp.tool()
-def compare_digests(reference_json: str, take_json: str, cyclic: bool = False) -> dict:
+def compare_digests(
+    reference_json: str, take_json: str, cyclic: bool = False
+) -> CompareDigestsResult:
     """Score a take against a reference, from two ``digest.json`` files.
 
     Works on whatever both digests have: duration, the motion curve (body speed vs the
@@ -1027,4 +1030,4 @@ def compare_digests(reference_json: str, take_json: str, cyclic: bool = False) -
     """
     ref = json.loads(Path(reference_json).read_text(encoding="utf-8"))
     take = json.loads(Path(take_json).read_text(encoding="utf-8"))
-    return compare(ref, take, cyclic=cyclic)
+    return typed(CompareDigestsResult, compare(ref, take, cyclic=cyclic))

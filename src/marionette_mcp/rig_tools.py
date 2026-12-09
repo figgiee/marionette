@@ -734,7 +734,9 @@ def capture_finger_rest(save_to: str, frame: int = 0) -> dict:
 
 
 @mcp.tool()
-def get_physics_settings(panel: str = "physics") -> dict:
+def get_physics_settings(
+    panel: str = "physics", group: str | None = None, detail: bool = False
+) -> dict:
     """Read Cascadeur's settings panels for this scene.
 
     ``panel="physics"``: Gravity, Ragdoll, the AutoPhysics modes (Physics corrector,
@@ -743,8 +745,38 @@ def get_physics_settings(panel: str = "physics") -> dict:
     sub-setting (ballistics, surface friction, pin forces, jerk weights).
     ``panel="scene"``: FPS, Fulcrum Motion Cleaning, Inbetweening, Interval edit
     mode, Motion Generation, Mirror, Trajectory, Collision cleaning and more.
+
+    The reply is ``settings``: ``{group: {label: value}}``, the names
+    ``set_physics_setting`` takes. ``group`` keeps one group (``"AutoPhysics"``).
+    ``detail=True`` returns the panel's rows instead, each with its control ``kind``.
     """
-    return pt._scall("settings_panel_get", panel=panel)
+    out = pt._scall("settings_panel_get", panel=panel)
+    rows = out.get("rows") or []
+    if group is not None:
+        rows = [r for r in rows if str(r.get("group") or "").lower() == group.lower()]
+        if not rows:
+            known = sorted({str(r.get("group") or "") for r in out.get("rows") or []})
+            raise ValueError(f"no group {group!r} in the {panel} panel; groups: {known}")
+    if detail:
+        return {**out, "rows": rows}
+    return {**{k: v for k, v in out.items() if k != "rows"}, "settings": settings_by_group(rows)}
+
+
+def settings_by_group(rows: list[dict]) -> dict[str, dict[str, Any]]:
+    """Panel rows as ``{group: {label: value}}``. Rows that share a label keep every value."""
+    grouped: dict[str, dict[str, Any]] = {}
+    repeated: set[tuple[str, str]] = set()
+    for row in rows:
+        group, label = str(row.get("group") or ""), str(row.get("label"))
+        values = grouped.setdefault(group, {})
+        if label not in values:
+            values[label] = row.get("value")
+        elif (group, label) in repeated:
+            values[label].append(row.get("value"))
+        else:
+            values[label] = [values[label], row.get("value")]
+            repeated.add((group, label))
+    return grouped
 
 
 @mcp.tool()

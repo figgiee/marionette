@@ -12,6 +12,7 @@ import math
 from typing import Any
 
 from marionette_mcp.pipeline_tools import _sample, _scall
+from marionette_mcp.results import LintTakeResult, typed
 from marionette_mcp.server import mcp
 
 GRAVITY_CM_S2 = 981.0
@@ -258,7 +259,7 @@ def lint_take(
     ballistic_tolerance: float = 0.35,
     in_place: bool | None = None,
     min_arc_error_cm: float = 3.0,
-) -> dict:
+) -> LintTakeResult:
     """Check a blocked take for physically impossible motion before running physics.
 
     For a walk or run on the spot (a treadmill cycle) the planted feet glide backward at
@@ -343,4 +344,4 @@ def lint_take(
         out["contacts_read_from_scene"] = read_back
     if detected is not None:
         out["in_place_detected"] = detected
-    return out
+    return typed(LintTakeResult, out)
