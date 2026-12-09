@@ -9,6 +9,8 @@ Fails when:
 - the wheel lacks files the server needs at run time (the in-app runtime, the knowledge
   pages, the rig data, the ``poppet_mcp`` shim);
 - any file in either archive names somebody's home directory;
+- the wheel's description (the PyPI page) lacks the ``mcp-name`` marker for the server
+  named in ``server.json``, which the MCP registry needs to verify ownership;
 - the sdist carries the repository's proof and research folders, or is over 2 MB.
 
 ``twine check`` covers the metadata; this covers the contents.
@@ -17,6 +19,7 @@ Fails when:
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 import tarfile
@@ -85,6 +88,14 @@ def check(dist: Path, tag: str | None = None) -> list[str]:
     with zipfile.ZipFile(wheels[0]) as wheel:
         names = set(wheel.namelist())
         problems += [f"wheel lacks {n}" for n in REQUIRED_IN_WHEEL if n not in names]
+        server = json.loads(
+            (Path(__file__).resolve().parents[1] / "server.json").read_text("utf-8")
+        )
+        metadata = next(n for n in names if n.endswith(".dist-info/METADATA"))
+        if f"mcp-name: {server['name']}".encode() not in wheel.read(metadata):
+            problems.append(f"the wheel's description lacks 'mcp-name: {server['name']}'")
+        if server["version"] != version:
+            problems.append(f"server.json is version {server['version']}, the package {version}")
         for name in sorted(names):
             problems += home_paths(f"wheel {name}", wheel.read(name))
 

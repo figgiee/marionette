@@ -29,8 +29,8 @@ The pending publisher reserves nothing until the first upload. If someone else r
 
 ## Release a version
 
-1. Set the version in `src/marionette_mcp/__init__.py` (`__version__`). It is the only
-   place the version is written; the build reads it from there.
+1. Set the version in `src/marionette_mcp/__init__.py` (`__version__`); the build reads
+   it from there. Set the same version twice in `server.json`. A test fails if they differ.
 2. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [<version>] — <date>` and start a new
    empty `## [Unreleased]` above it. The GitHub release notes are that section.
 3. Check the build locally:
@@ -62,6 +62,8 @@ uploads to PyPI and attaches both files to a GitHub release.
 - the wheel contains the files the server needs at run time: the in-app runtime, the
   knowledge pages, the rig data and the `poppet_mcp` compatibility package;
 - no file in either archive names a home directory (`C:\Users\<name>`, `/home/<name>`);
+- the README inside the wheel carries the registry's `mcp-name` marker, and `server.json`
+  is at the same version;
 - the sdist is under 2 MB and leaves out `docs/proof`, `docs/research` and
   `docs/verification`.
 
@@ -74,6 +76,14 @@ wheel into a clean environment and starts the server from it.
 gh release view v<version> -R figgiee/marionette
 pip install --dry-run marionette-mcp==<version>
 ```
+
+## List the release in the MCP registry
+
+The registry entry is `server.json` at the repository root. The registry verifies that
+you own the PyPI package by finding `mcp-name: io.github.figgiee/marionette` in the
+package's README on PyPI, so publish to PyPI first. Then follow the registry's
+[publishing guide](https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/quickstart.mdx)
+with this file. The registry is in preview and its format can change.
 
 ## If a release fails
 

@@ -61,6 +61,11 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Added
 
+- `server.json` and an `mcp-name` marker in the README, ready for a listing in the MCP
+  registry after the first PyPI release. Nothing is listed yet.
+- A shorter README: what it is, requirements, a quickstart that matches how the package
+  is installed today, limits. Its links are absolute, so they work on PyPI. Migration
+  notes moved to `docs/migration.md`.
 - `docs/tools.md`, the tool reference, generated from the registered tools by
   `python -m marionette_mcp.tools_doc`. A test fails when it or the README's tool count
   falls behind the code.
