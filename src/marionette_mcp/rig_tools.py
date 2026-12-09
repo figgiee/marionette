@@ -221,15 +221,23 @@ def _span_frames(spans: list[list[int]]) -> list[int]:
     return sorted({f for a, b in spans for f in range(int(a), int(b) + 1)})
 
 
-def _to_rig_names(contacts: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+def _scene_names() -> set[str]:
+    """Names of the objects in the open scene; empty when they cannot be read."""
+    listed = pt._scall("objects_list")
+    objects = listed.get("objects") if isinstance(listed, dict) else None
+    return {o["name"] for o in objects or [] if o.get("name")}
+
+
+def _to_rig_names(
+    contacts: dict[str, Any], have: set[str] | None = None
+) -> tuple[dict[str, Any], dict[str, str]]:
     """Map point names between Cascadeur's and Unreal's spelling, whichever the rig has."""
     from marionette_mcp.posing import UE_NAMES
 
     if not contacts:
         return contacts, {}
-    listed = pt._scall("objects_list")
-    objects = listed.get("objects") if isinstance(listed, dict) else None
-    have = {o["name"] for o in objects or [] if o.get("name")}
+    if have is None:
+        have = _scene_names()
     if not have:
         return contacts, {}
     out: dict[str, Any] = {}
@@ -268,20 +276,63 @@ def setup_contacts(
     Typical feet: ``{"foot_MainPoint_l": [[0, 11]], "toe_MainPoint_l": [[0, 11]]}``
     (heel and toe together). Hands on a vault box: ``{"hand_MainPoint_l": [[25, 29]]}``.
     After an edit every contact has to be set again. Until the points set since the edit
-    include all the points that had contacts before it, ``pass_status`` keeps ``contacts``
-    missing and names the ones left out. Give a point an empty list (``{"hand_MainPoint_l":
-    []}``) when it no longer touches anything.
+    include every point that has a contact, ``pass_status`` keeps ``contacts`` missing and
+    names the ones left out. Give a point an empty list (``{"hand_MainPoint_l": []}``) when
+    it no longer touches anything: that releases it, and it is not asked for again.
 
     Rigs name the same points differently: Cascadeur's own rigs (the Cascy sample) say
     ``toe_`` and ``forearm_``, Unreal rigs say ``ball_`` and ``lowerarm_``. Either spelling
     is accepted and mapped to the open rig; ``renamed`` in the reply lists what was mapped.
     """
-    contacts, renamed = _to_rig_names(contacts)
-    # Not an edit of its own: this call records the contacts step below, and the physics
-    # pass has to be newer than that step.
-    report: dict[str, Any] = {"fulcrums": pt.apply_fulcrum_spans(contacts, ledger_edit=False)}
+    have = _scene_names() if contacts else set()
+    contacts, renamed = _to_rig_names(contacts, have)
+    key = pt.scene_key()
+    try:
+        report = _apply_contacts(
+            contacts, keep_translation, keep_rotation, collision_radius, max_speed
+        )
+    except Exception:
+        # The scene may be half changed (span keys added, some fulcrums rewritten) and the
+        # contacts step is not recorded. Count it as an edit, so a pass that was complete
+        # before this call is not taken as still complete.
+        pass_ledger.mark(key, "edited", "setup_contacts failed partway")
+        raise
     if renamed:
         report["renamed"] = renamed
+    pass_ledger.mark(
+        key,
+        "contacts",
+        {
+            "points": sorted(contacts),
+            "released": sorted(p for p, spans in contacts.items() if not spans),
+            "in_scene": sorted(have) if have else None,
+        },
+    )
+    return report
+
+
+def _apply_contacts(
+    contacts: dict[str, list[list[int]]],
+    keep_translation: float,
+    keep_rotation: float | None,
+    collision_radius: float | None,
+    max_speed: float | None,
+) -> dict[str, Any]:
+    """Send the commands for ``setup_contacts``. None of them counts as an edit: the caller
+    records the contacts step, and the physics pass has to be newer than that step."""
+
+    def weight(point: str, prop: str, value: float, frames: list[int], behaviour: str) -> None:
+        pt._scall(
+            "behaviour_set",
+            _ledger_edit=False,
+            object_names=[point],
+            behaviour=behaviour,
+            property=prop,
+            value=value,
+            frames=frames,
+        )
+
+    report: dict[str, Any] = {"fulcrums": pt.apply_fulcrum_spans(contacts, ledger_edit=False)}
     all_frames = None
     for point, spans in contacts.items():
         on = _span_frames(spans)
@@ -289,50 +340,21 @@ def setup_contacts(
             all_frames = pt._scall("scene_timing")["frames"]
         off = [f for f in range(all_frames) if f not in set(on)]
         if on:
-            pt._scall(
-                "behaviour_set",
-                _ledger_edit=False,
-                object_names=[point],
-                behaviour="AutoPhysicsApply",
-                property="keep_global_translation",
-                value=keep_translation,
-                frames=on,
-            )
+            weight(point, "keep_global_translation", keep_translation, on, "AutoPhysicsApply")
         if off:
-            pt._scall(
-                "behaviour_set",
-                _ledger_edit=False,
-                object_names=[point],
-                behaviour="AutoPhysicsApply",
-                property="keep_global_translation",
-                value=0.0,
-                frames=off,
-            )
+            weight(point, "keep_global_translation", 0.0, off, "AutoPhysicsApply")
         if not on:
-            # An empty span list says the point no longer touches anything: the fulcrum is
-            # off on every frame, and there are no contact frames to tune.
+            # An empty span list says the point no longer touches anything. Its fulcrum is
+            # off on every frame; a rotation weight left from when it was a contact would
+            # still hold it, so that goes to 0 as well.
+            if off:
+                weight(point, "keep_global_rotation", 0.0, off, "AutoPhysicsApply")
             continue
         if keep_rotation is not None:
-            pt._scall(
-                "behaviour_set",
-                _ledger_edit=False,
-                object_names=[point],
-                behaviour="AutoPhysicsApply",
-                property="keep_global_rotation",
-                value=keep_rotation,
-                frames=on,
-            )
+            weight(point, "keep_global_rotation", keep_rotation, on, "AutoPhysicsApply")
         for prop, val in (("collision_radius", collision_radius), ("max_speed", max_speed)):
             if val is not None:
-                pt._scall(
-                    "behaviour_set",
-                    _ledger_edit=False,
-                    object_names=[point],
-                    behaviour="FulcrumPoint",
-                    property=prop,
-                    value=val,
-                    frames=on,
-                )
+                weight(point, prop, val, on, "FulcrumPoint")
     report["readback"] = {
         p: pt._scall(
             "behaviours_get",
@@ -342,7 +364,6 @@ def setup_contacts(
         )["objects"][p]
         for p, s in contacts.items()
     }
-    pass_ledger.mark(pt.scene_key(), "contacts", {"points": sorted(contacts)})
     return report
 
 

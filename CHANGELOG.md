@@ -44,12 +44,15 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
   probe is dropped from the error text.
 - **Contacts for one foot no longer cover the whole take.** After an edit every contact
   has to be set again, but one `setup_contacts` call for one point marked the whole step
-  current and the export gate opened. `pass_status` now keeps `contacts` missing until the
-  points set since the edit include every point that had contacts before it, and names
-  the ones left out. Calls add up, so the points can be set over several calls.
-  `setup_contacts({"hand_MainPoint_l": []})` says a point no longer touches anything: its
-  fulcrum goes off on every frame. `setup_contacts` no longer counts as an edit itself; the
-  physics pass still has to be newer than it.
+  current and the export gate opened. The ledger now tracks which points have a contact.
+  `pass_status` keeps `contacts` missing until every one of them has been set again since
+  the edit, and names the ones left out. Calls add up, so the points can be set over
+  several calls, and a second edit does not forget what the first left owing.
+  `setup_contacts({"hand_MainPoint_l": []})` releases a point that no longer touches
+  anything: fulcrum and hold weights go to 0 on every frame, and it is not asked for again.
+  A point the open scene does not have is dropped from the record. `setup_contacts` no
+  longer counts as an edit itself (the physics pass and the audit still have to be newer
+  than it), but a call that fails partway does, so a half-applied change never passes.
 - **The server follows Cascadeur to a new port.** The bootstrap takes the first free port
   from 8765 and the server read it once, at its own start. After Cascadeur restarted on
   another port every tool said "not reachable" until the MCP server was restarted too

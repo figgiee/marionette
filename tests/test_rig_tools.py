@@ -281,7 +281,10 @@ def test_setup_contacts_with_an_empty_span_list_turns_the_contact_off(monkeypatc
     monkeypatch.setattr(pt, "_call", rec)
     rt.setup_contacts({"hand_MainPoint_l": []}, keep_rotation=1.0, collision_radius=3.0)
     sets = [p for c, p in rec.calls if c == "behaviour_set"]
-    # Off on every frame, and nothing written for "contact frames" that do not exist.
+    # Released on every frame: no hold on its position, and none on its rotation left
+    # over from when it was a contact. Nothing is written for contact frames, as there
+    # are none.
     assert [(p["property"], p["value"], p["frames"]) for p in sets] == [
-        ("keep_global_translation", 0.0, [0, 1, 2, 3, 4, 5])
+        ("keep_global_translation", 0.0, [0, 1, 2, 3, 4, 5]),
+        ("keep_global_rotation", 0.0, [0, 1, 2, 3, 4, 5]),
     ]

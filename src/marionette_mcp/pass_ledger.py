@@ -96,27 +96,36 @@ def mark(scene: str | None, step: str, detail: Any = None) -> None:
 
 
 def _contacts_detail(entry: dict[str, Any], detail: Any) -> Any:
-    """Add up the points ``setup_contacts`` has covered since the last edit.
+    """Keep track of which points have contacts, and which were set since the last edit.
 
     An edit makes every contact stale, so all of them have to be set again. One call for
-    one foot used to mark the whole step current (live, 2026-12-03). The record now keeps
-    ``points`` (covered since the last edit, over one call or several) and ``expected``
-    (what was covered before that edit); ``status`` reports the step as missing until the
-    first holds everything in the second.
+    one foot used to mark the whole step current (live, 2026-12-03). The record keeps:
+
+    - ``active``: the points that have a contact. A call adds the points it sets and
+      removes the ones it releases (an empty span list). It outlives edits, so a second
+      edit does not make the gate forget what a first one left owing.
+    - ``points``: the points set or released since the last edit, over one call or several.
+
+    ``status`` reports the step as missing while a point in ``active`` is not in ``points``.
+    ``in_scene``, when the caller gives it, drops points the open scene does not have: a
+    record can outlive its rig (another file saved at the same path, a rig that spells
+    its points differently), and such a point could never be set again.
     """
     if not isinstance(detail, dict) or "points" not in detail:
         return detail
-    points = set(detail.get("points") or [])
+    called = set(detail.get("points") or [])
+    released = set(detail.get("released") or [])
     before = entry.get("contacts") or {}
     old = before.get("detail") if isinstance(before.get("detail"), dict) else {}
     edited = entry.get("edited", {}).get("at", 0.0)
-    if before and before.get("at", 0.0) >= edited:
-        # Still the same round of contacts: this call adds to it.
-        points |= set(old.get("points") or [])
-        expected = set(old.get("expected") or [])
-    else:
-        expected = set(old.get("points") or [])
-    return {**detail, "points": sorted(points), "expected": sorted(expected)}
+    same_round = bool(before) and before.get("at", 0.0) >= edited
+    points = called | (set(old.get("points") or []) if same_round else set())
+    # A record written before ``active`` existed: every point it lists had a contact.
+    active = set(old.get("active", old.get("points") or []))
+    active = (active | called) - released
+    if detail.get("in_scene") is not None:
+        active &= set(detail["in_scene"])
+    return {"points": sorted(points), "active": sorted(active)}
 
 
 def rename(old: str | None, new: str | None) -> bool:
@@ -136,9 +145,9 @@ def rename(old: str | None, new: str | None) -> bool:
 
 
 def _contacts_left_out(rec: dict[str, Any]) -> list[str]:
-    """Points that had contacts before the last edit and have not been set again since."""
+    """Points that have a contact and have not been set again since the last edit."""
     detail = rec.get("detail") if isinstance(rec.get("detail"), dict) else {}
-    return sorted(set(detail.get("expected") or []) - set(detail.get("points") or []))
+    return sorted(set(detail.get("active") or []) - set(detail.get("points") or []))
 
 
 def status(scene: str | None) -> dict[str, Any]:
@@ -160,14 +169,17 @@ def status(scene: str | None) -> dict[str, Any]:
         elif step == "contacts" and _contacts_left_out(rec):
             done = ", ".join((rec.get("detail") or {}).get("points") or []) or "no point"
             missing[step] = (
-                f"set again for {done} only since the last edit; before it they also covered "
-                f"{', '.join(_contacts_left_out(rec))}. Run setup_contacts for those too "
-                "(give a point an empty span list if it no longer touches anything)"
+                f"set again for {done} only since the last edit; "
+                f"{', '.join(_contacts_left_out(rec))} had contacts before it too. Run "
+                "setup_contacts for those as well (give a point an empty span list if it no "
+                "longer touches anything)"
             )
         elif step == "physics" and rec["at"] < inputs:
             missing[step] = f"older than the latest contacts or physics settings: run {why} again"
         elif step == "audit" and rec["at"] < entry.get("physics", {}).get("at", 0.0):
             missing[step] = "older than the physics pass: run take_audit on the result"
+        elif step == "audit" and rec["at"] < entry.get("contacts", {}).get("at", 0.0):
+            missing[step] = "older than the latest contacts: run the physics pass, then take_audit"
         elif step == "audit" and not (rec.get("detail") or {}).get("passed"):
             missing[step] = "the last take_audit found problems; fix them and run it again"
         elif step == "physics" and not (rec.get("detail") or {}).get("complete"):
