@@ -23,6 +23,8 @@ from pathlib import Path
 
 from marionette_mcp.cascadeur_connection import CascadeurConnection
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
 RESULTS: list[dict] = []
 
 
@@ -171,13 +173,13 @@ def _mutations(connection: CascadeurConnection, names: list[str], layer_ids: lis
         connection,
         "export_fbx",
         "fbx_export",
-        {"path": "C:/Users/sandv/Desktop/marionette-mcp/.live-cascy.fbx"},
+        {"path": (REPO_ROOT / ".live-cascy.fbx").as_posix()},
     )
     step(
         connection,
         "save_scene_copy",
         "save_scene",
-        {"path": "C:/Users/sandv/Desktop/marionette-mcp/.live-cascy-copy.casc"},
+        {"path": (REPO_ROOT / ".live-cascy-copy.casc").as_posix()},
     )
     step(connection, "undo_after_mutations", "undo", {})
 
