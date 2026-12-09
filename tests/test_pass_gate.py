@@ -165,3 +165,243 @@ def test_a_pinned_tab_and_the_visible_tab_share_one_ledger_entry(monkeypatch):
     assert server.ledger_key("take.casc") == path
     assert server.ledger_key(None) == path
     assert server.ledger_key("other.casc") == "other.casc"
+
+
+def _contacts(scene: str, *points: str, released: tuple[str, ...] = (), in_scene=None) -> None:
+    time.sleep(0.02)
+    pass_ledger.mark(
+        scene,
+        "contacts",
+        {"points": sorted(points), "released": list(released), "in_scene": in_scene},
+    )
+
+
+def _edit(scene: str) -> None:
+    time.sleep(0.02)
+    pass_ledger.mark(scene, "edited", "pose_keys_set")
+
+
+def _contacts_missing(scene: str) -> str | None:
+    return pass_ledger.status(scene)["missing"].get("contacts")
+
+
+def test_contacts_for_one_foot_do_not_cover_the_take_after_an_edit():
+    # Live, 2026-12-03: after an edit, setup_contacts for the left foot alone marked the
+    # whole step current, and the export gate opened with the right foot unpinned.
+    scene = "walk.casc"
+    _contacts(scene, "foot_MainPoint_l", "foot_MainPoint_r", "ball_MainPoint_l")
+    assert _contacts_missing(scene) is None
+    _edit(scene)
+    assert "older than the last edit" in _contacts_missing(scene)
+
+    _contacts(scene, "foot_MainPoint_l")
+    why = _contacts_missing(scene)
+    assert "foot_MainPoint_l only" in why
+    assert "ball_MainPoint_l, foot_MainPoint_r had contacts" in why and "empty span list" in why
+
+    # A second call adds to the first; the step is current once both cover everything.
+    _contacts(scene, "foot_MainPoint_r")
+    assert "ball_MainPoint_l" in _contacts_missing(scene)
+    _contacts(scene, "ball_MainPoint_l")
+    assert _contacts_missing(scene) is None
+    assert pass_ledger.status(scene)["steps"]["contacts"]["detail"] == {
+        "points": ["ball_MainPoint_l", "foot_MainPoint_l", "foot_MainPoint_r"],
+        "active": ["ball_MainPoint_l", "foot_MainPoint_l", "foot_MainPoint_r"],
+    }
+
+
+def test_a_second_edit_does_not_forget_the_points_still_owed():
+    # The fix-a-pose-and-retry loop: edit, set one foot, edit again, set that foot again.
+    scene = "retry.casc"
+    _contacts(scene, "foot_MainPoint_l", "foot_MainPoint_r")
+    _edit(scene)
+    _contacts(scene, "foot_MainPoint_l")
+    assert "foot_MainPoint_r" in _contacts_missing(scene)
+    _edit(scene)
+    _contacts(scene, "foot_MainPoint_l")
+    assert "foot_MainPoint_r" in _contacts_missing(scene)
+    pass_ledger.mark(scene, "physics", {"complete": True})
+    pass_ledger.mark(scene, "audit", {"passed": True})
+    with pytest.raises(RuntimeError, match="foot_MainPoint_r"):
+        pass_ledger.gate(scene, None)
+
+
+def test_a_take_may_gain_contacts_and_the_first_set_is_taken_as_given():
+    scene = "vault.casc"
+    _edit(scene)
+    _contacts(scene, "foot_MainPoint_l")  # nothing earlier to compare with
+    assert _contacts_missing(scene) is None
+    _edit(scene)
+    _contacts(scene, "foot_MainPoint_l", "hand_MainPoint_l")  # one more than before
+    assert _contacts_missing(scene) is None
+    _edit(scene)
+    _contacts(scene, "foot_MainPoint_l")
+    assert "hand_MainPoint_l" in _contacts_missing(scene)
+
+
+def test_a_released_point_is_not_asked_for_again():
+    scene = "release.casc"
+    _contacts(scene, "foot_MainPoint_l", "hand_MainPoint_l")
+    _edit(scene)
+    _contacts(scene, "foot_MainPoint_l", "hand_MainPoint_l", released=("hand_MainPoint_l",))
+    assert _contacts_missing(scene) is None
+    assert pass_ledger.status(scene)["steps"]["contacts"]["detail"]["active"] == [
+        "foot_MainPoint_l"
+    ]
+    _edit(scene)
+    _contacts(scene, "foot_MainPoint_l")  # the hand was released: the foot is all there is
+    assert _contacts_missing(scene) is None
+
+
+def test_a_point_the_scene_no_longer_has_is_dropped():
+    # A record can outlive its rig: another file saved at the same path, or a rig that
+    # spells its points the other way. Such a point could never be set again.
+    scene = "reused.casc"
+    _contacts(scene, "foot_MainPoint_l", "toe_MainPoint_l", "prop_point")
+    _edit(scene)
+    _contacts(
+        scene, "foot_MainPoint_l", in_scene=["foot_MainPoint_l", "ball_MainPoint_l", "pelvis"]
+    )
+    assert _contacts_missing(scene) is None
+    assert pass_ledger.status(scene)["steps"]["contacts"]["detail"]["active"] == [
+        "foot_MainPoint_l"
+    ]
+
+
+def test_an_audit_older_than_the_contacts_is_stale_at_once():
+    scene = "order.casc"
+    _contacts(scene, "foot_MainPoint_l")
+    pass_ledger.mark(scene, "physics", {"complete": True})
+    pass_ledger.mark(scene, "audit", {"passed": True})
+    assert pass_ledger.status(scene)["ready"]
+    _contacts(scene, "foot_MainPoint_l")
+    # Both, so an export forced with skip_pass_reason reports the audit as skipped too.
+    assert set(pass_ledger.status(scene)["missing"]) == {"physics", "audit"}
+
+
+def test_older_contacts_records_still_count():
+    # Records from before points were tracked, and callers that give no point list.
+    pass_ledger.mark("old.casc", "contacts", {})
+    pass_ledger.mark("old.casc", "contacts", None)
+    assert _contacts_missing("old.casc") is None
+    # A record with points but no "active" list: every listed point had a contact.
+    pass_ledger._save({"mid.casc": {"contacts": {"at": 1.0, "detail": {"points": ["a", "b"]}}}})
+    _edit("mid.casc")
+    _contacts("mid.casc", "a")
+    assert "b had contacts" in _contacts_missing("mid.casc")
+
+
+class _FakeConnection:
+    """Answers the commands setup_contacts sends, so the real ledger marking runs."""
+
+    url = "http://127.0.0.1:0"
+    names = ("foot_MainPoint_l", "ball_MainPoint_l", "hand_MainPoint_l")
+
+    def __init__(self):
+        self.commands: list[tuple[str, dict]] = []
+        self.fail_on: str | None = None
+
+    def request(self, command, params=None):
+        params = params or {}
+        self.commands.append((command, params))
+        if command == self.fail_on:
+            raise RuntimeError(f"{command} failed in Cascadeur")
+        if command == "exec_csc":
+            return {"repr": "'C:/takes/vault.casc'", "stdout": ""}
+        if command == "fulcrum_spans_set":
+            unknown = sorted(set(params["spans"]) - set(self.names))
+            if unknown:
+                raise RuntimeError(f"unknown objects: {', '.join(unknown)}")
+            return {"readback": {n: sorted(map(list, s)) for n, s in params["spans"].items()}}
+        if command == "scene_timing":
+            return {"frames": 20}
+        if command == "behaviours_get":
+            return {"objects": {params["object_names"][0]: {}}}
+        if command == "objects_list":
+            return {"objects": [{"name": n} for n in self.names]}
+        return {}
+
+
+@pytest.fixture
+def live_path(monkeypatch):
+    """setup_contacts through the real server._call, with only the connection faked."""
+    from marionette_mcp import pipeline_tools as pt
+    from marionette_mcp import server
+
+    conn = _FakeConnection()
+    monkeypatch.setattr(server, "_conn", conn)
+    monkeypatch.setattr(pt, "_target_scene", None)
+    return conn
+
+
+SCENE = "C:/takes/vault.casc"
+
+
+def test_contacts_set_over_two_calls_add_up(live_path):
+    # Found live on 2026-12-08: setup_contacts recorded an edit of its own, so its second
+    # call made the first one stale and the two never covered the take together.
+    from marionette_mcp import rig_tools as rt
+    from marionette_mcp import server
+
+    rt.setup_contacts({"foot_MainPoint_l": [[0, 9]], "ball_MainPoint_l": [[0, 9]]})
+    assert _contacts_missing(SCENE) is None
+    assert "edited" not in pass_ledger.status(SCENE)["steps"]  # contacts are not an edit
+
+    time.sleep(0.02)
+    server._call("pose_keys_set", keys={})  # a real edit, through the real ledger path
+    assert "older than the last edit" in _contacts_missing(SCENE)
+
+    time.sleep(0.02)
+    rt.setup_contacts({"foot_MainPoint_l": [[0, 9]]})
+    assert "ball_MainPoint_l" in _contacts_missing(SCENE)
+    time.sleep(0.02)
+    rt.setup_contacts({"ball_MainPoint_l": []})
+    assert _contacts_missing(SCENE) is None
+    assert pass_ledger.status(SCENE)["steps"]["contacts"]["detail"]["active"] == [
+        "foot_MainPoint_l"
+    ]
+    # Changing contacts still means the physics pass has to run again.
+    pass_ledger.mark(SCENE, "physics", {"complete": True})
+    time.sleep(0.02)
+    rt.setup_contacts({"foot_MainPoint_l": [[0, 9]]})
+    assert "contacts or physics settings" in pass_ledger.status(SCENE)["missing"]["physics"]
+
+
+def test_the_ledger_records_the_rigs_own_spelling(live_path):
+    # An Unreal rig says ball_; a caller may say toe_. The record has to hold the name
+    # the scene has, or the same point would be owed under its other name.
+    from marionette_mcp import rig_tools as rt
+
+    out = rt.setup_contacts({"foot_MainPoint_l": [[0, 9]], "toe_MainPoint_l": [[0, 9]]})
+    assert out["renamed"] == {"toe_MainPoint_l": "ball_MainPoint_l"}
+    assert pass_ledger.status(SCENE)["steps"]["contacts"]["detail"]["points"] == [
+        "ball_MainPoint_l",
+        "foot_MainPoint_l",
+    ]
+
+
+@pytest.mark.parametrize(
+    "contacts, fail_on",
+    [
+        # A misspelt point: the span keys are already added when Cascadeur refuses it.
+        ({"foot_MainPoint_l": [[3, 5]], "typo_MainPoint_l": [[12, 15]]}, None),
+        # A later command fails: the fulcrum spans are already rewritten.
+        ({"foot_MainPoint_l": [[3, 5]], "hand_MainPoint_l": []}, "behaviour_set"),
+    ],
+)
+def test_a_call_that_fails_partway_counts_as_an_edit(live_path, contacts, fail_on):
+    from marionette_mcp import rig_tools as rt
+
+    rt.setup_contacts({"foot_MainPoint_l": [[0, 9]]})
+    pass_ledger.mark(SCENE, "physics", {"complete": True})
+    pass_ledger.mark(SCENE, "audit", {"passed": True})
+    assert pass_ledger.gate(SCENE, None) == {"pass_gate": "passed"}
+
+    time.sleep(0.02)
+    live_path.fail_on = fail_on
+    with pytest.raises(RuntimeError):
+        rt.setup_contacts(contacts)
+    # The scene changed and no contacts step was recorded: nothing still passes.
+    assert set(pass_ledger.status(SCENE)["missing"]) == {"contacts", "physics", "audit"}
+    with pytest.raises(RuntimeError, match="Export refused"):
+        pass_ledger.gate(SCENE, None)

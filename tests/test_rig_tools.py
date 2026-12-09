@@ -268,3 +268,23 @@ def test_inapp_new_handlers_registered():
         "keys_add",
     ):
         assert name in runtime._HANDLERS
+
+
+def test_setup_contacts_with_an_empty_span_list_turns_the_contact_off(monkeypatch):
+    replies = {
+        "fulcrum_spans_set": {"frames": 6, "readback": {"hand_MainPoint_l": []}},
+        "scene_timing": {"frames": 6},
+        "behaviours_get": lambda p: {"objects": {p["object_names"][0]: {}}},
+        "behaviour_set": {"written": {}, "readback": {}},
+    }
+    rec = Recorder(replies)
+    monkeypatch.setattr(pt, "_call", rec)
+    rt.setup_contacts({"hand_MainPoint_l": []}, keep_rotation=1.0, collision_radius=3.0)
+    sets = [p for c, p in rec.calls if c == "behaviour_set"]
+    # Released on every frame: no hold on its position, and none on its rotation left
+    # over from when it was a contact. Nothing is written for contact frames, as there
+    # are none.
+    assert [(p["property"], p["value"], p["frames"]) for p in sets] == [
+        ("keep_global_translation", 0.0, [0, 1, 2, 3, 4, 5]),
+        ("keep_global_rotation", 0.0, [0, 1, 2, 3, 4, 5]),
+    ]
