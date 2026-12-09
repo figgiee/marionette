@@ -165,3 +165,118 @@ def test_a_pinned_tab_and_the_visible_tab_share_one_ledger_entry(monkeypatch):
     assert server.ledger_key("take.casc") == path
     assert server.ledger_key(None) == path
     assert server.ledger_key("other.casc") == "other.casc"
+
+
+def _contacts(scene: str, *points: str) -> None:
+    time.sleep(0.02)
+    pass_ledger.mark(scene, "contacts", {"points": sorted(points)})
+
+
+def test_contacts_for_one_foot_do_not_cover_the_take_after_an_edit():
+    # Live, 2026-12-03: after an edit, setup_contacts for the left foot alone marked the
+    # whole step current, and the export gate opened with the right foot unpinned.
+    scene = "walk.casc"
+    _contacts(scene, "foot_MainPoint_l", "foot_MainPoint_r", "ball_MainPoint_l")
+    assert "contacts" not in pass_ledger.status(scene)["missing"]
+    time.sleep(0.02)
+    pass_ledger.mark(scene, "edited", "pose_keys_set")
+    assert "older than the last edit" in pass_ledger.status(scene)["missing"]["contacts"]
+
+    _contacts(scene, "foot_MainPoint_l")
+    why = pass_ledger.status(scene)["missing"]["contacts"]
+    assert "foot_MainPoint_l only" in why
+    assert "ball_MainPoint_l, foot_MainPoint_r" in why and "empty span list" in why
+
+    # A second call adds to the first; the step is current once both cover everything.
+    _contacts(scene, "foot_MainPoint_r")
+    assert "ball_MainPoint_l" in pass_ledger.status(scene)["missing"]["contacts"]
+    _contacts(scene, "ball_MainPoint_l")
+    assert "contacts" not in pass_ledger.status(scene)["missing"]
+    assert pass_ledger.status(scene)["steps"]["contacts"]["detail"]["points"] == [
+        "ball_MainPoint_l",
+        "foot_MainPoint_l",
+        "foot_MainPoint_r",
+    ]
+
+
+def test_a_take_may_gain_contacts_and_the_first_set_is_taken_as_given():
+    scene = "vault.casc"
+    pass_ledger.mark(scene, "edited", "pose_keys_set")
+    _contacts(scene, "foot_MainPoint_l")  # nothing earlier to compare with
+    assert "contacts" not in pass_ledger.status(scene)["missing"]
+    time.sleep(0.02)
+    pass_ledger.mark(scene, "edited", "pose_keys_set")
+    _contacts(scene, "foot_MainPoint_l", "hand_MainPoint_l")  # one more than before
+    assert "contacts" not in pass_ledger.status(scene)["missing"]
+    # The next edit expects both, including the hand that was added.
+    time.sleep(0.02)
+    pass_ledger.mark(scene, "edited", "pose_keys_set")
+    _contacts(scene, "foot_MainPoint_l")
+    assert "hand_MainPoint_l" in pass_ledger.status(scene)["missing"]["contacts"]
+
+
+def test_a_contacts_record_without_points_still_counts():
+    # Older ledger entries, and callers that record no point list, keep working.
+    pass_ledger.mark("old.casc", "contacts", {})
+    pass_ledger.mark("old.casc", "contacts", None)
+    assert "contacts" not in pass_ledger.status("old.casc")["missing"]
+
+
+class _FakeConnection:
+    """Answers the commands setup_contacts sends, so the real ledger marking runs."""
+
+    url = "http://127.0.0.1:0"
+
+    def __init__(self):
+        self.commands: list[str] = []
+
+    def request(self, command, params=None):
+        self.commands.append(command)
+        params = params or {}
+        if command == "exec_csc":
+            return {"repr": "'C:/takes/vault.casc'", "stdout": ""}
+        if command == "fulcrum_spans_set":
+            return {"readback": {n: sorted(map(list, s)) for n, s in params["spans"].items()}}
+        if command == "scene_timing":
+            return {"frames": 20}
+        if command == "behaviours_get":
+            return {"objects": {params["object_names"][0]: {}}}
+        if command == "objects_list":
+            return {"objects": [{"name": "foot_MainPoint_l"}, {"name": "ball_MainPoint_l"}]}
+        if command == "rig_rest_dump":
+            return {"points": {"ball_MainPoint_l": ["Point", 0, 0, 0]}}
+        return {}
+
+
+def test_contacts_set_over_two_calls_add_up(monkeypatch):
+    # Found live on 2026-12-08: setup_contacts recorded an edit of its own, so its second
+    # call made the first one stale and the two never covered the take together.
+    from marionette_mcp import pipeline_tools as pt
+    from marionette_mcp import rig_tools as rt
+    from marionette_mcp import server
+
+    conn = _FakeConnection()
+    monkeypatch.setattr(server, "_conn", conn)
+    monkeypatch.setattr(pt, "_target_scene", None)
+    monkeypatch.setattr(rt, "_to_rig_names", lambda contacts: (contacts, {}))
+    scene = "C:/takes/vault.casc"
+
+    rt.setup_contacts({"foot_MainPoint_l": [[0, 9]], "ball_MainPoint_l": [[0, 9]]})
+    assert "contacts" not in pass_ledger.status(scene)["missing"]
+    assert "edited" not in pass_ledger.status(scene)["steps"]  # contacts are not an edit
+
+    time.sleep(0.02)
+    server._call("pose_keys_set", keys={})  # a real edit, through the real ledger path
+    assert "older than the last edit" in pass_ledger.status(scene)["missing"]["contacts"]
+
+    time.sleep(0.02)
+    rt.setup_contacts({"foot_MainPoint_l": [[0, 9]]})
+    assert "ball_MainPoint_l" in pass_ledger.status(scene)["missing"]["contacts"]
+    time.sleep(0.02)
+    rt.setup_contacts({"ball_MainPoint_l": []})
+    assert "contacts" not in pass_ledger.status(scene)["missing"]
+    # Changing contacts still means the physics pass has to run again.
+    pass_ledger.mark(scene, "physics", {"complete": True})
+    time.sleep(0.02)
+    rt.setup_contacts({"foot_MainPoint_l": [[0, 9]]})
+    assert "contacts or physics settings" in pass_ledger.status(scene)["missing"]["physics"]

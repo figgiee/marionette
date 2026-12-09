@@ -785,13 +785,26 @@ def set_fulcrum_spans(spans: dict[str, list[list[int]]], key_boundaries: bool = 
     default) the tool first adds keys at each span's first frame and the frame
     after its last, keeping the pose at those frames.
     """
+    return apply_fulcrum_spans(spans, key_boundaries)
+
+
+def apply_fulcrum_spans(
+    spans: dict[str, list[list[int]]], key_boundaries: bool = True, *, ledger_edit: bool = True
+) -> dict:
+    """``set_fulcrum_spans`` for callers inside the package.
+
+    ``ledger_edit=False`` is for ``setup_contacts``, which records the ``contacts`` step
+    itself. Left as an edit, each of its calls made the one before it look stale, so
+    contacts set over two calls never added up (live, 2026-12-08).
+    """
+    quiet = {} if ledger_edit else {"_ledger_edit": False}
     if key_boundaries:
         # Fulcrum state only changes at keys (verified live 2026-11-11: a 0-12 span
         # was stored as 0-16, up to the next key). Key each span's first frame and
         # the frame after its last, keeping the pose there, so the span holds.
         boundaries = sorted({f for rs in spans.values() for a, b in rs for f in (a, b + 1)})
-        _scall("keys_add", frames=boundaries)
-    result = _scall("fulcrum_spans_set", spans=spans)
+        _scall("keys_add", frames=boundaries, **quiet)
+    result = _scall("fulcrum_spans_set", spans=spans, **quiet)
     requested = {n: sorted(map(list, r)) for n, r in spans.items()}
     mismatched = {
         n: {"requested": requested[n], "stored": result["readback"].get(n)}

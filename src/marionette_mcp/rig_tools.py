@@ -267,12 +267,19 @@ def setup_contacts(
 
     Typical feet: ``{"foot_MainPoint_l": [[0, 11]], "toe_MainPoint_l": [[0, 11]]}``
     (heel and toe together). Hands on a vault box: ``{"hand_MainPoint_l": [[25, 29]]}``.
+    After an edit every contact has to be set again. Until the points set since the edit
+    include all the points that had contacts before it, ``pass_status`` keeps ``contacts``
+    missing and names the ones left out. Give a point an empty list (``{"hand_MainPoint_l":
+    []}``) when it no longer touches anything.
+
     Rigs name the same points differently: Cascadeur's own rigs (the Cascy sample) say
     ``toe_`` and ``forearm_``, Unreal rigs say ``ball_`` and ``lowerarm_``. Either spelling
     is accepted and mapped to the open rig; ``renamed`` in the reply lists what was mapped.
     """
     contacts, renamed = _to_rig_names(contacts)
-    report: dict[str, Any] = {"fulcrums": pt.set_fulcrum_spans(contacts)}
+    # Not an edit of its own: this call records the contacts step below, and the physics
+    # pass has to be newer than that step.
+    report: dict[str, Any] = {"fulcrums": pt.apply_fulcrum_spans(contacts, ledger_edit=False)}
     if renamed:
         report["renamed"] = renamed
     all_frames = None
@@ -281,15 +288,16 @@ def setup_contacts(
         if all_frames is None:
             all_frames = pt._scall("scene_timing")["frames"]
         off = [f for f in range(all_frames) if f not in set(on)]
-        pt._scall(
-            "behaviour_set",
-            _ledger_edit=False,
-            object_names=[point],
-            behaviour="AutoPhysicsApply",
-            property="keep_global_translation",
-            value=keep_translation,
-            frames=on,
-        )
+        if on:
+            pt._scall(
+                "behaviour_set",
+                _ledger_edit=False,
+                object_names=[point],
+                behaviour="AutoPhysicsApply",
+                property="keep_global_translation",
+                value=keep_translation,
+                frames=on,
+            )
         if off:
             pt._scall(
                 "behaviour_set",
@@ -300,6 +308,10 @@ def setup_contacts(
                 value=0.0,
                 frames=off,
             )
+        if not on:
+            # An empty span list says the point no longer touches anything: the fulcrum is
+            # off on every frame, and there are no contact frames to tune.
+            continue
         if keep_rotation is not None:
             pt._scall(
                 "behaviour_set",

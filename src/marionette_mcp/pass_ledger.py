@@ -89,8 +89,34 @@ def mark(scene: str | None, step: str, detail: Any = None) -> None:
         return
     data = _load()
     entry = data.setdefault(scene, {})
+    if step == "contacts":
+        detail = _contacts_detail(entry, detail)
     entry[step] = {"at": time.time(), "detail": detail}
     _save(data)
+
+
+def _contacts_detail(entry: dict[str, Any], detail: Any) -> Any:
+    """Add up the points ``setup_contacts`` has covered since the last edit.
+
+    An edit makes every contact stale, so all of them have to be set again. One call for
+    one foot used to mark the whole step current (live, 2026-12-03). The record now keeps
+    ``points`` (covered since the last edit, over one call or several) and ``expected``
+    (what was covered before that edit); ``status`` reports the step as missing until the
+    first holds everything in the second.
+    """
+    if not isinstance(detail, dict) or "points" not in detail:
+        return detail
+    points = set(detail.get("points") or [])
+    before = entry.get("contacts") or {}
+    old = before.get("detail") if isinstance(before.get("detail"), dict) else {}
+    edited = entry.get("edited", {}).get("at", 0.0)
+    if before and before.get("at", 0.0) >= edited:
+        # Still the same round of contacts: this call adds to it.
+        points |= set(old.get("points") or [])
+        expected = set(old.get("expected") or [])
+    else:
+        expected = set(old.get("points") or [])
+    return {**detail, "points": sorted(points), "expected": sorted(expected)}
 
 
 def rename(old: str | None, new: str | None) -> bool:
@@ -109,6 +135,12 @@ def rename(old: str | None, new: str | None) -> bool:
     return True
 
 
+def _contacts_left_out(rec: dict[str, Any]) -> list[str]:
+    """Points that had contacts before the last edit and have not been set again since."""
+    detail = rec.get("detail") if isinstance(rec.get("detail"), dict) else {}
+    return sorted(set(detail.get("expected") or []) - set(detail.get("points") or []))
+
+
 def status(scene: str | None) -> dict[str, Any]:
     """What is missing for ``scene``: each required step must be newer than the last edit."""
     entry = _load().get(scene or "", {})
@@ -125,6 +157,13 @@ def status(scene: str | None) -> dict[str, Any]:
             missing[step] = f"never run: {why}"
         elif rec["at"] < edited:
             missing[step] = f"older than the last edit: run {why} again"
+        elif step == "contacts" and _contacts_left_out(rec):
+            done = ", ".join((rec.get("detail") or {}).get("points") or []) or "no point"
+            missing[step] = (
+                f"set again for {done} only since the last edit; before it they also covered "
+                f"{', '.join(_contacts_left_out(rec))}. Run setup_contacts for those too "
+                "(give a point an empty span list if it no longer touches anything)"
+            )
         elif step == "physics" and rec["at"] < inputs:
             missing[step] = f"older than the latest contacts or physics settings: run {why} again"
         elif step == "audit" and rec["at"] < entry.get("physics", {}).get("at", 0.0):
