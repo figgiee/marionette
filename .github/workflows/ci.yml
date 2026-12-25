@@ -82,7 +82,7 @@ jobs:
 
       - name: Run pytest
         if: ${{ !cancelled() }}
-        run: pytest tests/ -v
+        run: pytest tests/ -v -n auto --dist worksteal
 
   package:
     name: package (build, check, install the wheel)

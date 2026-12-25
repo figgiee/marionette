@@ -79,7 +79,9 @@ def csc_mock():
     Returns the module-level mock (it's already in sys.modules) but resets
     the call tracking so each test sees a clean slate.
     """
-    _CSC_MOCK.reset_mock()
+    # Configured return values and side effects too: reset_mock() keeps them by default,
+    # so one test's "refused" answer used to reach whichever test ran next.
+    _CSC_MOCK.reset_mock(return_value=True, side_effect=True)
     # Re-stub the leaves that reset_mock() blew away.
     _CSC_MOCK.model.ObjectId.null = MagicMock(return_value="<null-obj-id>")
     _CSC_MOCK.math.Rotation.from_euler = MagicMock(return_value="<rotation-from-euler>")
