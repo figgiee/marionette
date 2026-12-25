@@ -7,7 +7,7 @@ was validated dynamically instead (MCP `tools/list` + a live capability run), wh
 the stronger direction of evidence.
 
 Raw scan: [`landscape-scan-2026-10-26.json`](landscape-scan-2026-10-26.json) ·
-scanner: [`scripts/independent_validation.py`](../../scripts/independent_validation.py)
+the one-off scanner is in the git history (`scripts/independent_validation.py`, last in d5fe862)
 
 ## Method
 
