@@ -15,7 +15,7 @@ Target: **Cascadeur 2026.2.3.0.16863** (per-user install,
 | Published release artifacts | `python scripts/verify_release_artifacts.py --tag v1.0.0` | wheel + sdist metadata/import/entry point | [`release-artifacts.json`](release-artifacts.json) |
 | Full 45-tool capability proof | `python scripts/live_proof_mcp.py` | all 45 tools called via MCP stdio, **63/63 calls passed**, 8 screenshots, FBX/casc round-trip | [`docs/proof/`](../proof/README.md) |
 | Zero-touch autostart add-on | `cascadeur-autostart --install` + cold Cascadeur launch | server + keeper started with no console/menu action, `ping` OK | Event Log line in `TROUBLESHOOTING.md` |
-| Independent landscape validation | `python scripts/independent_validation.py` | 6 public repos re-cloned at current HEADs and compared | [`docs/research/independent-validation.md`](../research/independent-validation.md) |
+| Independent landscape validation | a one-off scanner, since removed (`git show d5fe862:scripts/independent_validation.py`) | 6 public repos re-cloned at current HEADs and compared | [`docs/research/independent-validation.md`](../research/independent-validation.md) |
 | Clean-venv install from release wheel | `uv venv` + `uv pip install --no-cache <wheel URL>` + `scripts/mcp_smoke_test.py` | `mcp==1.30.0` resolved from the `mcp<2` pin; MCP handshake + 45 tools passed from the installed artifact |
 
 `duplicate_object` was fixed in this release by using Cascadeur's bundled duplicate
