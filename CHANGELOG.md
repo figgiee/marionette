@@ -8,6 +8,9 @@ All notable changes to cascadeur-mcp — Cascadeur MCP. Follows
 
 ### Changed
 
+- **Each server reserves far less memory.** numpy's OpenBLAS set aside work memory for every
+  CPU thread as soon as it loaded. On a 32-thread Windows PC an idle server held 795 MB of
+  committed memory; it now holds 58 MB. Set `OPENBLAS_NUM_THREADS` yourself to override.
 - **Renamed to marionette.** Package `marionette_mcp` (distribution `marionette-mcp`),
   commands `marionette-mcp`, `marionette-bootstrap`, `marionette-autostart` and
   `marionette-bench`, settings `MARIONETTE_*`, repository figgiee/marionette. The old
