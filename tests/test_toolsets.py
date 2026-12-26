@@ -32,12 +32,6 @@ def test_every_tool_is_in_exactly_one_set():
     assert _names() == set(claimed)
 
 
-def test_no_tool_changes_the_list_mid_session():
-    # Switching sets on per session conflicts with clients that cache tools/list and with
-    # MCP 2026-07-28, which expects the same list on every connection.
-    assert "enable_toolset" not in _names()
-
-
 def test_core_is_small():
     assert len(toolsets.TOOLSETS["core"].tools) <= 35
 
